@@ -1,0 +1,69 @@
+[haeckz@galoremotion galoremotion]$ cd ~/galoremotion
+ls -la dist
+curl -I http://localhost:3000
+pm2 logs galoremotion --lines 25 --nostream
+ls: cannot access 'dist': No such file or directory
+HTTP/1.1 404 Not Found
+X-Powered-By: Express
+Content-Security-Policy: default-src 'none'
+X-Content-Type-Options: nosniff
+Content-Type: text/html; charset=utf-8
+Content-Length: 136
+Date: Tue, 08 Dec 2026 13:15:51 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+[TAILING] Tailing last 25 lines for [galoremotion] process (change the value with --lines option)
+/home/haeckz/.pm2/logs/galoremotion-out.log last 25 lines:
+0|galoremo |
+0|galoremo |
+0|galoremo | > react-example@0.0.0 start
+0|galoremo | > node server.ts
+0|galoremo |
+0|galoremo |
+0|galoremo | > react-example@0.0.0 start
+0|galoremo | > node server.ts
+0|galoremo |
+0|galoremo |
+0|galoremo | > react-example@0.0.0 start
+0|galoremo | > node server.ts
+0|galoremo |
+0|galoremo |
+0|galoremo | > react-example@0.0.0 start
+0|galoremo | > node server.ts
+0|galoremo |
+0|galoremo |
+0|galoremo | > react-example@0.0.0 start
+0|galoremo | > node server.ts
+0|galoremo |
+0|galoremo | Galore Motion server running on http://0.0.0.0:3000
+0|galoremo | Galore Motion server running on http://0.0.0.0:3000
+0|galoremo | Galore Motion server running on http://0.0.0.0:3000
+0|galoremo | Galore Motion server running on http://0.0.0.0:3000
+
+/home/haeckz/.pm2/logs/galoremotion-error.log last 25 lines:
+0|galoremo |
+0|galoremo | Node.js v22.23.5
+0|galoremo | node:internal/modules/package_json_reader:314
+0|galoremo |   throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(base), null);
+0|galoremo |         ^
+0|galoremo |
+0|galoremo | Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'dotenv' imported from /home/haeckz/galoremotion/server.ts
+0|galoremo |     at Object.getPackageJSONURL (node:internal/modules/package_json_reader:314:9)
+0|galoremo |     at packageResolve (node:internal/modules/esm/resolve:772:81)
+0|galoremo |     at moduleResolve (node:internal/modules/esm/resolve:859:18)
+0|galoremo |     at defaultResolve (node:internal/modules/esm/resolve:989:11)
+0|galoremo |     at #cachedDefaultResolve (node:internal/modules/esm/loader:747:20)
+0|galoremo |     at ModuleLoader.resolve (node:internal/modules/esm/loader:724:38)
+0|galoremo |     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:320:38)
+0|galoremo |     at ModuleJob._link (node:internal/modules/esm/module_job:182:49) {
+0|galoremo |   code: 'ERR_MODULE_NOT_FOUND'
+0|galoremo | }
+0|galoremo |
+0|galoremo | Node.js v22.23.5
+0|galoremo | Error: ENOENT: no such file or directory, stat '/home/haeckz/galoremotion/dist/index.html'
+0|galoremo | Error: ENOENT: no such file or directory, stat '/home/haeckz/galoremotion/dist/index.html'
+0|galoremo | Error: ENOENT: no such file or directory, stat '/home/haeckz/galoremotion/dist/index.html'
+0|galoremo | Error: ENOENT: no such file or directory, stat '/home/haeckz/galoremotion/dist/index.html'
+0|galoremo | Error: ENOENT: no such file or directory, stat '/home/haeckz/galoremotion/dist/index.html'
+0|galoremo | Error: ENOENT: no such file or directory, stat '/home/haeckz/galoremotion/dist/index.html'
