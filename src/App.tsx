@@ -1,0 +1,501 @@
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, Crown, FolderOpen, Play, Sparkles, X } from "lucide-react";
+import { LandingPage, MembershipTier } from "./components/LandingPage";
+import { ProjectsDrawer } from "./components/ProjectsDrawer";
+import { StepPreviewExport } from "./components/StepPreviewExport";
+import { StepScriptAudio } from "./components/StepScriptAudio";
+import { StepStyleBrand } from "./components/StepStyleBrand";
+import { StepTopicIdeas } from "./components/StepTopicIdeas";
+import { BUILTIN_STYLES, createBlankProject, createSampleProjects } from "./data/presets";
+import { MotionProject, SceneItem, VideoIdea } from "./types/motion";
+import { postJson } from "./utils/apiClient";
+
+const STORAGE_KEY = "galore_motion_projects_v1";
+const LEGACY_STORAGE_KEY = "satset_motion_projects_v1";
+const TIER_STORAGE_KEY = "galore_motion_tier_v1";
+const TRIAL_EXPORTS_STORAGE_KEY = "galore_motion_trial_exports_v1";
+
+type AppView = "beranda" | "studio";
+type StudioStep = 1 | 2 | 3 | 4;
+
+const STEPS: { id: StudioStep; label: string }[] = [
+  { id: 1, label: "Topik & Ide" },
+  { id: 2, label: "Naskah & Suara" },
+  { id: 3, label: "Gaya & Visual" },
+  { id: 4, label: "Preview & Export" },
+];
+
+const LANDING_LINKS: { href: string; label: string }[] = [
+  { href: "#demo", label: "Demo" },
+  { href: "#promo", label: "Promosi UMKM" },
+  { href: "#cara", label: "Cara Kerja" },
+  { href: "#paket", label: "Trial & Paket" },
+];
+
+export default function App() {
+  const [projects, setProjects] = useState<MotionProject[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map((p: Partial<MotionProject>) => ({
+            ...createBlankProject(),
+            ...p,
+          }));
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return createSampleProjects();
+  });
+
+  const [tier, setTier] = useState<MembershipTier>(() => {
+    try {
+      const saved = localStorage.getItem(TIER_STORAGE_KEY);
+      return saved === "member" ? "member" : "trial";
+    } catch {
+      return "trial";
+    }
+  });
+
+  const [trialExportsUsed, setTrialExportsUsed] = useState<number>(() => {
+    try {
+      const raw = Number(localStorage.getItem(TRIAL_EXPORTS_STORAGE_KEY));
+      return Number.isFinite(raw) && raw > 0 ? raw : 0;
+    } catch {
+      return 0;
+    }
+  });
+
+  const [view, setView] = useState<AppView>("beranda");
+  const [activeProjectId, setActiveProjectId] = useState<string>(() => projects[0]?.id ?? "");
+  const [step, setStep] = useState<StudioStep>(1);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [isGeneratingScript, setIsGeneratingScript] = useState(false);
+  const [scriptError, setScriptError] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(projects));
+    } catch {
+      // ignore quota errors
+    }
+  }, [projects]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(TIER_STORAGE_KEY, tier);
+    } catch {
+      // ignore quota errors
+    }
+  }, [tier]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(TRIAL_EXPORTS_STORAGE_KEY, String(trialExportsUsed));
+    } catch {
+      // ignore quota errors
+    }
+  }, [trialExportsUsed]);
+
+  const activeProject = useMemo(
+    () => projects.find((p) => p.id === activeProjectId) || projects[0],
+    [projects, activeProjectId]
+  );
+
+  const activeStyle = useMemo(() => {
+    const all = [...BUILTIN_STYLES, ...(activeProject?.customStyles || [])];
+    return all.find((s) => s.id === activeProject?.styleId) || BUILTIN_STYLES[0];
+  }, [activeProject]);
+
+  const updateActiveProject = (patch: Partial<MotionProject>) => {
+    if (!activeProject) return;
+    setProjects((prev) =>
+      prev.map((p) => (p.id === activeProject.id ? { ...p, ...patch, updatedAt: Date.now() } : p))
+    );
+  };
+
+  const openStudioView = (nextStep?: StudioStep) => {
+    setScriptError(null);
+    if (nextStep) setStep(nextStep);
+    setView("studio");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const openBerandaView = () => {
+    setView("beranda");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleStartTrial = () => {
+    if (tier !== "member") {
+      setTier("trial");
+    }
+    openStudioView(1);
+  };
+
+  const handleEnterMemberStudio = (initialStyleId?: string) => {
+    setTier("member");
+    if (initialStyleId) {
+      updateActiveProject({ styleId: initialStyleId });
+    }
+    openStudioView(1);
+  };
+
+  const handleSelectDemoStyle = (styleId: string) => {
+    updateActiveProject({ styleId });
+    openStudioView((activeProject?.scenes.length ?? 0) > 0 ? 3 : 1);
+  };
+
+  const goToStep = (nextStep: StudioStep) => {
+    setScriptError(null);
+    setStep(nextStep);
+  };
+
+  const handleGenerateScriptFromIdea = async (idea: VideoIdea | null) => {
+    if (!activeProject) return;
+    setScriptError(null);
+    setIsGeneratingScript(true);
+    try {
+      const data = await postJson<{ scenes?: SceneItem[] }>("/api/gemini/script", {
+        topic: activeProject.topic,
+        ideaTitle: idea?.title || activeProject.topic,
+        ideaHook: idea?.hook || "",
+        ideaOutline: idea?.outline || "",
+        goal: activeProject.goal,
+        durationPreset: activeProject.durationPreset,
+        closingNote: activeProject.closingNote,
+        sceneCount: activeProject.sceneCount,
+        photoCount: activeProject.photos.length,
+      });
+      const scenes: SceneItem[] = (data.scenes || []).map((sc: SceneItem, idx: number) => ({
+        ...sc,
+        id: sc.id || `sc-${Date.now()}-${idx}`,
+        bullets: Array.isArray(sc.bullets) ? sc.bullets : [],
+        durationSec: Number(sc.durationSec) || 4,
+      }));
+      updateActiveProject({
+        scenes,
+        title: idea?.title || activeProject.title,
+      });
+      setStep(2);
+    } catch (err) {
+      setScriptError(err instanceof Error ? err.message : "Gagal menyusun naskah.");
+    } finally {
+      setIsGeneratingScript(false);
+    }
+  };
+
+  const userCreatedProjectsCount = useMemo(
+    () => projects.filter((p) => !["proj-pukis-umkm", "proj-fokus-5menit"].includes(p.id)).length,
+    [projects]
+  );
+  const trialProjectLimitReached = tier === "trial" && userCreatedProjectsCount >= 1;
+
+  const handleCreateProject = () => {
+    if (trialProjectLimitReached) {
+      setDrawerOpen(true);
+      return;
+    }
+    const blank = createBlankProject();
+    setProjects((prev) => [blank, ...prev]);
+    setActiveProjectId(blank.id);
+    setStep(1);
+  };
+
+  const handleDuplicateProject = () => {
+    if (!activeProject || trialProjectLimitReached) {
+      if (trialProjectLimitReached) setDrawerOpen(true);
+      return;
+    }
+    const copy: MotionProject = {
+      ...activeProject,
+      id: `proj-${Date.now()}`,
+      title: `${activeProject.title} (Salinan)`,
+      updatedAt: Date.now(),
+    };
+    setProjects((prev) => [copy, ...prev]);
+    setActiveProjectId(copy.id);
+  };
+
+  const handleDeleteProject = (id: string) => {
+    setProjects((prev) => {
+      const filtered = prev.filter((p) => p.id !== id);
+      if (filtered.length === 0) {
+        const fresh = createBlankProject();
+        setActiveProjectId(fresh.id);
+        setStep(1);
+        return [fresh];
+      }
+      if (id === activeProjectId) {
+        setActiveProjectId(filtered[0].id);
+        setStep(1);
+      }
+      return filtered;
+    });
+  };
+
+  const hasScenes = (activeProject?.scenes.length ?? 0) > 0;
+
+  return (
+    <div className="flex min-h-screen flex-col overflow-x-clip text-[#f1f5f9]">
+      {/* Floating Neon 3-Zone Top Bar */}
+      <div className="sticky top-3 z-30 mx-auto w-full max-w-[1240px] px-4 sm:px-6">
+        <header className="flex items-center justify-between gap-6 rounded-[18px] border border-[#00f0ff]/35 bg-[#0e1322]/90 px-4 py-2.5 shadow-[0_0_24px_rgba(0,240,255,0.14),0_12px_28px_rgba(0,0,0,0.6)] backdrop-blur-md">
+          {/* Zone 1: Brand Wordmark */}
+          <button
+            type="button"
+            onClick={openBerandaView}
+            className="flex items-center gap-2.5 font-[var(--font-display)] text-xl font-extrabold tracking-tight text-[#f1f5f9] whitespace-nowrap shrink-0"
+          >
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] border border-[#00f0ff]/60 bg-[#00f0ff] text-[#060913] shadow-[0_0_14px_rgba(0,240,255,0.55)]">
+              <Play className="h-4 w-4 fill-current translate-x-0.5" />
+            </span>
+            Galore Motion
+          </button>
+
+          {/* Zone 2: Beranda Links OR 4-Step Studio Tabs */}
+          {view === "beranda" ? (
+            <nav aria-label="Navigasi Beranda" className="hidden items-center gap-6 md:flex">
+              {LANDING_LINKS.map((item) => (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  className="text-xs font-extrabold text-[#94a3b8] transition hover:text-[#00f0ff] whitespace-nowrap shrink-0"
+                >
+                  {item.label}
+                </a>
+              ))}
+            </nav>
+          ) : (
+            <nav
+              aria-label="Tahapan Studio"
+              className="hidden items-center gap-1 rounded-xl border border-white/10 bg-[#070912]/80 p-1 lg:flex"
+            >
+              {STEPS.map((st) => {
+                const active = step === st.id;
+                const disabled = st.id > 2 && !hasScenes;
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => goToStep(st.id)}
+                    className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-extrabold transition whitespace-nowrap shrink-0 ${
+                      active
+                        ? "bg-[#00f0ff] text-[#060913] shadow-[0_0_16px_rgba(0,240,255,0.45)]"
+                        : "text-[#94a3b8] hover:bg-white/5 hover:text-[#f1f5f9] disabled:cursor-not-allowed disabled:opacity-35"
+                    }`}
+                  >
+                    <span
+                      className={`inline-flex h-5 w-5 items-center justify-center rounded-full font-[var(--font-display)] text-xs tabular-nums ${
+                        active
+                          ? "bg-[#060913] text-[#00f0ff]"
+                          : "border border-white/20 bg-[#141c31] text-[#f1f5f9]"
+                      }`}
+                    >
+                      {st.id}
+                    </span>
+                    {st.label}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+
+          {/* Zone 3: Single Primary Action */}
+          {view === "beranda" ? (
+            <button
+              type="button"
+              onClick={() => openStudioView(1)}
+              className="galore-btn inline-flex items-center gap-2 rounded-xl border-[#00f0ff]/60 bg-[#00f0ff] px-4 py-2 text-xs font-extrabold text-[#060913] shadow-[0_0_16px_rgba(0,240,255,0.4)] whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {tier === "member" ? "Masuk Studio" : "Buka Studio"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="galore-btn inline-flex items-center gap-2 rounded-xl border-[#00f0ff]/35 bg-[#141c31] px-4 py-2 text-xs font-extrabold text-[#f1f5f9] hover:border-[#00f0ff] whitespace-nowrap shrink-0"
+            >
+              <FolderOpen className="h-4 w-4 text-[#00f0ff]" />
+              Proyek Saya
+            </button>
+          )}
+        </header>
+
+        {/* Mobile Stepper in Studio */}
+        {view === "studio" && (
+          <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1 lg:hidden">
+            {STEPS.map((st) => {
+              const active = step === st.id;
+              const disabled = st.id > 2 && !hasScenes;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => goToStep(st.id)}
+                  className={`rounded-xl border px-3 py-1.5 text-xs font-extrabold whitespace-nowrap shrink-0 transition ${
+                    active
+                      ? "border-[#00f0ff] bg-[#00f0ff] text-[#060913] shadow-[0_0_14px_rgba(0,240,255,0.45)]"
+                      : "border-white/15 bg-[#0e1322]/90 text-[#94a3b8] disabled:opacity-35"
+                  }`}
+                >
+                  {st.id}. {st.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Main Content */}
+      <main className="mx-auto w-full min-w-0 max-w-[1240px] flex-1 px-4 pt-6 pb-16 sm:px-6">
+        {view === "beranda" ? (
+          <LandingPage
+            tier={tier}
+            trialExportsUsed={trialExportsUsed}
+            onStartTrial={handleStartTrial}
+            onEnterMemberStudio={handleEnterMemberStudio}
+            onSelectDemoStyle={handleSelectDemoStyle}
+          />
+        ) : (
+          <>
+            {/* Compact Studio Tier & Navigation Bar */}
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0c1120]/90 px-4 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={openBerandaView}
+                  className="inline-flex items-center gap-1.5 font-extrabold text-[#94a3b8] transition hover:text-[#00f0ff]"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Beranda & Demo
+                </button>
+                <span className="text-white/20">·</span>
+                {tier === "member" ? (
+                  <span className="inline-flex items-center gap-1.5 font-extrabold text-[#00f0ff]">
+                    <Crown className="h-3.5 w-3.5" />
+                    Paid Member Aktif · Studio penuh & export 1080p tanpa batas
+                  </span>
+                ) : (
+                  <span className="font-semibold text-[#cbd5e1]">
+                    Mode Trial Gratis ·{" "}
+                    <strong className="text-[#facc15] tabular-nums">
+                      {Math.max(0, 1 - trialExportsUsed)}/1 ekspor (720p)
+                    </strong>
+                  </span>
+                )}
+              </div>
+
+              {tier === "trial" && (
+                <button
+                  type="button"
+                  onClick={() => setTier("member")}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#facc15]/50 bg-[#facc15]/15 px-3 py-1.5 font-extrabold text-[#facc15] transition hover:bg-[#facc15] hover:text-[#060913]"
+                >
+                  <Crown className="h-3.5 w-3.5" />
+                  Aktifkan Paid Member
+                </button>
+              )}
+            </div>
+
+            {scriptError && (
+              <div
+                role="alert"
+                className="mb-5 flex items-start justify-between gap-3 rounded-2xl border border-[#ff2e93]/60 bg-[#2a0c1d] px-4 py-3 text-sm font-bold text-[#ff8ac2] shadow-[0_0_20px_rgba(255,46,147,0.2)]"
+              >
+                <span>{scriptError}</span>
+                <button
+                  type="button"
+                  onClick={() => setScriptError(null)}
+                  aria-label="Tutup pesan error"
+                  className="rounded-lg p-1 text-[#ff8ac2] hover:bg-white/10 shrink-0"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
+            {step === 1 && activeProject && (
+              <StepTopicIdeas
+                project={activeProject}
+                activeStyle={activeStyle}
+                onUpdateProject={updateActiveProject}
+                onGoNext={() => goToStep(2)}
+                onJumpPreview={() => goToStep(4)}
+                onGenerateScriptFromIdea={handleGenerateScriptFromIdea}
+                isGeneratingScript={isGeneratingScript}
+              />
+            )}
+
+            {step === 2 && activeProject && (
+              <StepScriptAudio
+                project={activeProject}
+                onUpdateProject={updateActiveProject}
+                onGenerateScriptFromIdea={handleGenerateScriptFromIdea}
+                onClearScriptError={() => setScriptError(null)}
+                isGeneratingScript={isGeneratingScript}
+                onBack={() => goToStep(1)}
+                onNext={() => goToStep(3)}
+              />
+            )}
+
+            {step === 3 && activeProject && (
+              <StepStyleBrand
+                project={activeProject}
+                activeStyle={activeStyle}
+                onUpdateProject={updateActiveProject}
+                onBack={() => goToStep(2)}
+                onNext={() => goToStep(4)}
+              />
+            )}
+
+            {step === 4 && activeProject && (
+              <StepPreviewExport
+                project={activeProject}
+                activeStyle={activeStyle}
+                onBack={() => goToStep(3)}
+                onDuplicateProject={handleDuplicateProject}
+                tier={tier}
+                trialExportsUsed={trialExportsUsed}
+                onExportCompleted={() => setTrialExportsUsed((n) => n + 1)}
+                onUpgradeToMember={() => setTier("member")}
+              />
+            )}
+          </>
+        )}
+      </main>
+
+      <footer className="border-t border-white/10 bg-[#070912]/80 py-5">
+        <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-4 px-6 text-xs font-medium text-[#94a3b8]">
+          <span className="font-[var(--font-display)] text-sm font-bold text-[#00f0ff]">Galore Motion</span>
+          <span>Video motion graphics neon instan · Semua proyek tersimpan otomatis di browser</span>
+        </div>
+      </footer>
+
+      <ProjectsDrawer
+        open={drawerOpen}
+        projects={projects}
+        activeProjectId={activeProject?.id || ""}
+        onClose={() => setDrawerOpen(false)}
+        onSelectProject={(id) => {
+          setActiveProjectId(id);
+          const found = projects.find((p) => p.id === id);
+          setStep(found && found.scenes.length > 0 ? 4 : 1);
+          setView("studio");
+        }}
+        onCreateProject={handleCreateProject}
+        onDeleteProject={handleDeleteProject}
+        tier={tier}
+        trialProjectLimitReached={trialProjectLimitReached}
+        onUpgradeToMember={() => setTier("member")}
+        onGoBeranda={openBerandaView}
+      />
+    </div>
+  );
+}

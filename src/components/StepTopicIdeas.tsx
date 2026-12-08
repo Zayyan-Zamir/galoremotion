@@ -1,0 +1,745 @@
+import { ChangeEvent, useMemo, useState } from "react";
+import {
+  ArrowRight,
+  Check,
+  ClipboardCopy,
+  ClipboardPaste,
+  ImagePlus,
+  Loader2,
+  Play,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import { ASPECT_RATIO_DIMENSIONS, DURATION_PRESETS, SAMPLE_LIBRARY_PHOTOS } from "../data/presets";
+import { AspectRatio, MotionProject, VideoIdea, VisualStyle } from "../types/motion";
+import { buildIdeasPrompt, parseIdeasResponse } from "../utils/aiRelay";
+import { postJson } from "../utils/apiClient";
+import { AiRelayPanel } from "./AiRelayPanel";
+import { MotionPreviewPlayer } from "./MotionPreviewPlayer";
+
+interface StepTopicIdeasProps {
+  project: MotionProject;
+  activeStyle: VisualStyle;
+  onUpdateProject: (patch: Partial<MotionProject>) => void;
+  onGoNext: () => void;
+  onJumpPreview: () => void;
+  onGenerateScriptFromIdea: (idea: VideoIdea | null) => Promise<void>;
+  isGeneratingScript: boolean;
+}
+
+const GOALS = [
+  "Motivasi & Refleksi",
+  "Edukasi & Konten Harian",
+  "Promosi UMKM & Produk",
+  "Tips & Tutorial Cepat",
+];
+
+const QUICK_TOPICS = [
+  {
+    label: "Promo kue pukis hangat",
+    topic: "Promosi kue pukis cokelat keju hangat untuk sarapan dan cemilan sore",
+    goal: "Promosi UMKM & Produk",
+  },
+  {
+    label: "Aturan 5 menit anti malas",
+    topic: "Cara mengatasi overthinking dan mulai kerja fokus dengan aturan 5 menit",
+    goal: "Edukasi & Konten Harian",
+  },
+  {
+    label: "Es kopi susu gula aren",
+    topic: "Es kopi susu gula aren segar dari biji kopi lokal tanpa bikin kantong jebol",
+    goal: "Promosi UMKM & Produk",
+  },
+  {
+    label: "Kebiasaan pagi biar tenang",
+    topic: "3 kebiasaan pagi 10 menit sebelum buka HP agar pikiran lebih jernih seharian",
+    goal: "Motivasi & Refleksi",
+  },
+];
+
+const IDEA_ACCENTS = ["#00f0ff", "#22ff88", "#ff2e93", "#facc15"];
+
+export function StepTopicIdeas({
+  project,
+  activeStyle,
+  onUpdateProject,
+  onGoNext,
+  onJumpPreview,
+  onGenerateScriptFromIdea,
+  isGeneratingScript,
+}: StepTopicIdeasProps) {
+  const [subTab, setSubTab] = useState<"atur" | "pilih">(() =>
+    project.ideas.length > 0 ? "pilih" : "atur"
+  );
+  const [showRelay, setShowRelay] = useState(false);
+  const [copiedQuick, setCopiedQuick] = useState(false);
+  const [customDurationMode, setCustomDurationMode] = useState(
+    !DURATION_PRESETS.some((d) => d.label === project.durationPreset)
+  );
+  const [isLoadingIdeas, setIsLoadingIdeas] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const ideasPrompt = useMemo(() => buildIdeasPrompt(project), [project]);
+
+  const handleGenerateIdeas = async () => {
+    setError(null);
+    setIsLoadingIdeas(true);
+    try {
+      const data = await postJson<{ ideas?: VideoIdea[] }>("/api/gemini/ideas", {
+        topic: project.topic,
+        goal: project.goal,
+        durationPreset: project.durationPreset,
+        closingNote: project.closingNote,
+        sceneCount: project.sceneCount,
+        photoCount: project.photos.length,
+      });
+      const ideas: VideoIdea[] = data.ideas || [];
+      onUpdateProject({
+        ideas,
+        selectedIdeaId: ideas[0]?.id ?? null,
+        title:
+          project.title === "Proyek Video Baru"
+            ? (project.topic.trim() || ideas[0]?.title || "Proyek Video Baru").slice(0, 48)
+            : project.title,
+      });
+      setSubTab("pilih");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Terjadi kendala jaringan.");
+    } finally {
+      setIsLoadingIdeas(false);
+    }
+  };
+
+  const handleQuickCopyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(ideasPrompt);
+      setCopiedQuick(true);
+      setShowRelay(true);
+      setTimeout(() => setCopiedQuick(false), 2500);
+    } catch {
+      setShowRelay(true);
+    }
+  };
+
+  const handleApplyRelayIdeas = (rawText: string) => {
+    const parsedIdeas = parseIdeasResponse(rawText);
+    onUpdateProject({
+      ideas: parsedIdeas,
+      selectedIdeaId: parsedIdeas[0]?.id ?? null,
+      title:
+        project.title === "Proyek Video Baru"
+          ? (project.topic.trim() || parsedIdeas[0]?.title || "Proyek Video Baru").slice(0, 48)
+          : project.title,
+    });
+    setShowRelay(false);
+    setSubTab("pilih");
+  };
+
+  const handlePhotoUpload = (e: ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    Array.from(files)
+      .slice(0, 4 - project.photos.length)
+      .forEach((file) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === "string") {
+            onUpdateProject({
+              photos: [
+                ...project.photos,
+                {
+                  id: `photo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  name: file.name,
+                  dataUrl: reader.result,
+                },
+              ],
+            });
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+    e.target.value = "";
+  };
+
+  const addSamplePhoto = (sample: { id: string; name: string; dataUrl: string }) => {
+    if (project.photos.some((p) => p.dataUrl === sample.dataUrl)) return;
+    if (project.photos.length >= 4) return;
+    onUpdateProject({
+      photos: [...project.photos, { ...sample, id: `sample-${Date.now()}` }],
+    });
+  };
+
+  const removePhoto = (id: string) => {
+    onUpdateProject({
+      photos: project.photos.filter((p) => p.id !== id),
+    });
+  };
+
+  const selectedIdea = project.ideas.find((i) => i.id === project.selectedIdeaId) || null;
+
+  const scrollToWorkspace = () => {
+    document.getElementById("studio-topic-card")?.scrollIntoView({ behavior: "smooth" });
+  };
+
+  return (
+    <div className="space-y-8">
+      {/* Galore Hero Split */}
+      <section className="grid items-center gap-8 py-2 lg:grid-cols-[1.15fr_0.85fr]">
+        <div className="min-w-0 space-y-4">
+          <p className="text-xs font-extrabold tracking-wide text-[#00f0ff]">
+            Tanpa skill edit video · 4 langkah cepat · Ekspor hingga 1080p
+          </p>
+
+          <h1 className="font-[var(--font-display)] text-2xl font-extrabold leading-[1.12] text-[#f1f5f9] sm:text-3xl lg:text-4xl [text-wrap:balance]">
+            Video animasi pendek,{" "}
+            <span className="galore-hl mt-1">langsung jadi.</span>
+          </h1>
+
+          <p className="max-w-xl text-[13px] leading-relaxed text-[#94a3b8] sm:text-sm">
+            Tulis satu topik atau salin prompt ke AI favoritmu. Galore Motion bantu racik{" "}
+            <strong className="text-[#f1f5f9]">ide</strong>, <strong className="text-[#f1f5f9]">naskah</strong>,{" "}
+            <strong className="text-[#f1f5f9]">suara narator</strong>, <strong className="text-[#f1f5f9]">subtitle</strong>, sampai{" "}
+            <strong className="text-[#f1f5f9]">animasi Full HD</strong> siap upload ke TikTok, Reels, dan Shorts.
+          </p>
+
+          <div className="flex flex-wrap items-center gap-3.5 pt-1">
+            <button
+              type="button"
+              onClick={scrollToWorkspace}
+              className="galore-btn inline-flex items-center gap-2 rounded-2xl border-[#00f0ff]/70 bg-[#00f0ff] px-5 py-3 text-sm font-extrabold text-[#060913] shadow-[0_0_22px_rgba(0,240,255,0.4)] whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="h-4 w-4" />
+              Mulai Tulis Topik
+            </button>
+
+            {project.scenes.length > 0 && (
+              <button
+                type="button"
+                onClick={onJumpPreview}
+                className="galore-btn inline-flex items-center gap-2 rounded-2xl border-white/20 bg-[#141c31] px-5 py-3 text-sm font-extrabold text-[#f1f5f9] hover:border-[#00f0ff] whitespace-nowrap shrink-0"
+              >
+                <Play className="h-4 w-4 text-[#00f0ff]" />
+                Buka Player Video
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Tilted Live Phone Preview */}
+        <div className="flex w-full min-w-0 flex-col items-center justify-center">
+          {project.scenes.length > 0 ? (
+            <MotionPreviewPlayer project={project} style={activeStyle} compact tilted />
+          ) : (
+            <div className="galore-card flex aspect-[9/16] w-[250px] rotate-[1.5deg] flex-col items-center justify-center bg-gradient-to-br from-[#0e172d] to-[#1a0f2e] p-6 text-center">
+              <span className="font-[var(--font-display)] text-xl font-extrabold text-[#00f0ff]">
+                Preview Animasi
+              </span>
+              <p className="mt-2 font-[var(--font-hand)] text-lg leading-snug text-[#cbd5e1]">
+                Tulis topik di bawah, lalu lihat hasilnya langsung bergerak di sini.
+              </p>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Galore Neon Marquee Feature Strip */}
+      <div
+        aria-hidden="true"
+        className="-mx-2 overflow-hidden border-y border-[#00f0ff]/35 bg-[#0a0f1e] py-3 text-[#00f0ff] shadow-[0_0_24px_rgba(0,240,255,0.12)] -rotate-[0.6deg]"
+      >
+        <div className="galore-ticker-track items-center gap-7 font-[var(--font-display)] text-lg font-extrabold">
+          <span>Ide otomatis</span>
+          <span className="text-[#ff2e93]">✦</span>
+          <span>Salin prompt ke AI</span>
+          <span className="text-[#22ff88]">✦</span>
+          <span>Naskah per scene</span>
+          <span className="text-[#ff2e93]">✦</span>
+          <span>Suara narator AI</span>
+          <span className="text-[#22ff88]">✦</span>
+          <span>Subtitle bergaya</span>
+          <span className="text-[#ff2e93]">✦</span>
+          <span>Render 1080p Full HD</span>
+          <span className="text-[#22ff88]">✦</span>
+          <span>Ide otomatis</span>
+          <span className="text-[#ff2e93]">✦</span>
+          <span>Salin prompt ke AI</span>
+          <span className="text-[#22ff88]">✦</span>
+          <span>Naskah per scene</span>
+          <span className="text-[#ff2e93]">✦</span>
+          <span>Suara narator AI</span>
+          <span className="text-[#22ff88]">✦</span>
+          <span>Subtitle bergaya</span>
+          <span className="text-[#ff2e93]">✦</span>
+          <span>Render 1080p Full HD</span>
+          <span className="text-[#22ff88]">✦</span>
+        </div>
+      </div>
+
+      {/* Main Step 1 Studio Card with Atur | Pilih Ide Tabs */}
+      <section id="studio-topic-card" className="galore-card p-6 sm:p-7">
+        {/* Segmented Tab Switch: Atur | Pilih ide */}
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
+          <div className="grid w-full max-w-sm grid-cols-2 rounded-2xl border border-white/15 bg-[#070912] p-1">
+            <button
+              type="button"
+              onClick={() => setSubTab("atur")}
+              className={`rounded-xl py-2 font-[var(--font-display)] text-sm font-extrabold transition ${
+                subTab === "atur"
+                  ? "bg-[#00f0ff] text-[#060913] shadow-[0_0_16px_rgba(0,240,255,0.4)]"
+                  : "text-[#94a3b8] hover:text-[#f1f5f9]"
+              }`}
+            >
+              Atur
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab("pilih")}
+              className={`rounded-xl py-2 font-[var(--font-display)] text-sm font-extrabold transition ${
+                subTab === "pilih"
+                  ? "bg-[#00f0ff] text-[#060913] shadow-[0_0_16px_rgba(0,240,255,0.4)]"
+                  : "text-[#94a3b8] hover:text-[#f1f5f9]"
+              }`}
+            >
+              Pilih ide ({project.ideas.length})
+            </button>
+          </div>
+
+          {subTab === "atur" && (
+            <div className="flex flex-wrap items-center gap-2">
+              {QUICK_TOPICS.map((q) => (
+                <button
+                  key={q.label}
+                  type="button"
+                  onClick={() => onUpdateProject({ topic: q.topic, goal: q.goal })}
+                  className="rounded-xl border border-[#00f0ff]/35 bg-[#00f0ff]/10 px-3 py-1.5 text-xs font-extrabold text-[#7cf6ff] transition hover:bg-[#00f0ff] hover:text-[#060913] whitespace-nowrap shrink-0"
+                >
+                  {q.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {subTab === "atur" && (
+          <div className="space-y-6">
+            <div className="grid gap-6 lg:grid-cols-[1.55fr_1fr]">
+              <div className="space-y-5">
+                {/* Jenis konten + Rasio */}
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="goal-select" className="mb-1.5 block text-xs font-extrabold text-[#cbd5e1]">
+                      Jenis konten
+                    </label>
+                    <select
+                      id="goal-select"
+                      value={project.goal}
+                      onChange={(e) => onUpdateProject({ goal: e.target.value })}
+                      className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                    >
+                      {GOALS.map((g) => (
+                        <option key={g} value={g}>
+                          {g}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="ratio-select" className="mb-1.5 block text-xs font-extrabold text-[#cbd5e1]">
+                      Ukuran video
+                    </label>
+                    <select
+                      id="ratio-select"
+                      value={project.aspectRatio}
+                      onChange={(e) => onUpdateProject({ aspectRatio: e.target.value as AspectRatio })}
+                      className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                    >
+                      {(Object.keys(ASPECT_RATIO_DIMENSIONS) as AspectRatio[]).map((ratio) => (
+                        <option key={ratio} value={ratio}>
+                          {ASPECT_RATIO_DIMENSIONS[ratio].label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Topik video */}
+                <div>
+                  <label htmlFor="topic-input" className="mb-1.5 block text-xs font-extrabold text-[#cbd5e1]">
+                    Topik video
+                  </label>
+                  <input
+                    id="topic-input"
+                    type="text"
+                    value={project.topic}
+                    onChange={(e) => onUpdateProject({ topic: e.target.value })}
+                    placeholder="contoh: disiplin, overthinking, mulai dari nol"
+                    className="w-full rounded-2xl border border-white/15 bg-[#070912] px-4 py-3 text-sm font-semibold text-[#f1f5f9] placeholder:text-[#64748b] transition focus:border-[#00f0ff] focus:outline-none"
+                  />
+                  <p className="mt-1.5 text-xs text-[#94a3b8]">
+                    Satu-dua kata cukup. Boleh dikosongkan kalau mau ide bebas.
+                  </p>
+                </div>
+
+                {/* Durasi video buttons */}
+                <div>
+                  <span className="mb-2 block text-xs font-extrabold text-[#cbd5e1]">Durasi video</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {DURATION_PRESETS.map((preset) => {
+                      const active = !customDurationMode && project.durationPreset === preset.label;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => {
+                            setCustomDurationMode(false);
+                            onUpdateProject({
+                              durationPreset: preset.label,
+                              sceneCount: preset.scenes,
+                            });
+                          }}
+                          className={`rounded-full border px-3.5 py-1.5 text-xs font-extrabold transition whitespace-nowrap shrink-0 ${
+                            active
+                              ? "border-[#00f0ff] bg-[#00f0ff] text-[#060913] shadow-[0_0_14px_rgba(0,240,255,0.45)]"
+                              : "border-white/15 bg-[#141c31] text-[#cbd5e1] hover:border-[#00f0ff]/60 hover:text-[#f1f5f9]"
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+
+                    <button
+                      type="button"
+                      onClick={() => setCustomDurationMode(true)}
+                      className={`rounded-full border px-3.5 py-1.5 text-xs font-extrabold transition whitespace-nowrap shrink-0 ${
+                        customDurationMode
+                          ? "border-[#facc15] bg-[#facc15] text-[#060913] shadow-[0_0_14px_rgba(250,204,21,0.4)]"
+                          : "border-white/15 bg-[#141c31] text-[#cbd5e1] hover:border-[#facc15]/60"
+                      }`}
+                    >
+                      Custom
+                    </button>
+                  </div>
+
+                  {customDurationMode && (
+                    <div className="mt-3 flex items-center gap-3 rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5">
+                      <span className="text-xs font-bold text-[#94a3b8]">Jumlah scene:</span>
+                      <input
+                        type="range"
+                        min={3}
+                        max={8}
+                        value={project.sceneCount}
+                        onChange={(e) => {
+                          const sc = Number(e.target.value);
+                          onUpdateProject({
+                            sceneCount: sc,
+                            durationPreset: `${sc * 5} dtk`,
+                          });
+                        }}
+                        className="flex-1 accent-[#00f0ff]"
+                      />
+                      <span className="font-[var(--font-display)] text-sm font-extrabold text-[#00f0ff] tabular-nums">
+                        {project.sceneCount} scene
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Catatan & ajakan penutup */}
+                <div>
+                  <label htmlFor="closing-note" className="mb-1.5 block text-xs font-extrabold text-[#cbd5e1]">
+                    Catatan & ajakan penutup (opsional)
+                  </label>
+                  <textarea
+                    id="closing-note"
+                    rows={2}
+                    value={project.closingNote}
+                    onChange={(e) => onUpdateProject({ closingNote: e.target.value })}
+                    placeholder="Jangan lupa follow buat video² menarik lainnya"
+                    className="w-full rounded-2xl border border-white/15 bg-[#070912] px-4 py-2.5 text-sm font-medium text-[#f1f5f9] placeholder:text-[#64748b] transition focus:border-[#00f0ff] focus:outline-none"
+                  />
+                  <p className="mt-1 text-xs text-[#94a3b8]">
+                    Dipakai AI saat menulis ide dan naskah penutup.
+                  </p>
+                </div>
+              </div>
+
+              {/* Product Photo Upload Panel */}
+              <div className="flex flex-col justify-between rounded-2xl border border-white/15 bg-[#0a0f1e] p-4">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-[#f1f5f9]">Foto Produk / Visual (Opsional)</span>
+                    <span className="font-mono text-xs font-semibold text-[#00f0ff] tabular-nums">
+                      {project.photos.length}/4 foto
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-[#94a3b8]">
+                    Foto asli otomatis masuk ke dalam adegan animasi.
+                  </p>
+
+                  <div className="mt-3 grid grid-cols-4 gap-2">
+                    {project.photos.map((photo) => (
+                      <div
+                        key={photo.id}
+                        className="group relative aspect-square overflow-hidden rounded-xl border border-[#00f0ff]/40 bg-[#070912]"
+                      >
+                        <img
+                          src={photo.dataUrl}
+                          alt={photo.name}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removePhoto(photo.id)}
+                          aria-label={`Hapus ${photo.name}`}
+                          className="absolute right-1 top-1 rounded-md bg-[#070912]/85 p-1 text-white opacity-0 transition group-hover:opacity-100 focus:opacity-100"
+                        >
+                          <Trash2 className="h-3 w-3 text-[#ff2e93]" />
+                        </button>
+                      </div>
+                    ))}
+
+                    {project.photos.length < 4 && (
+                      <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-white/25 bg-[#11182c] text-[#94a3b8] transition hover:border-[#00f0ff] hover:text-[#00f0ff]">
+                        <ImagePlus className="h-4 w-4" />
+                        <span className="text-[11px] font-bold">Unggah</span>
+                        <input type="file" accept="image/*" multiple onChange={handlePhotoUpload} className="hidden" />
+                      </label>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-white/10 pt-3">
+                  <span className="text-[11px] font-bold text-[#94a3b8]">Contoh cepat:</span>
+                  {SAMPLE_LIBRARY_PHOTOS.map((sp) => (
+                    <button
+                      key={sp.id}
+                      type="button"
+                      onClick={() => addSamplePhoto(sp)}
+                      className="text-[11px] font-extrabold text-[#00f0ff] underline-offset-2 hover:underline"
+                    >
+                      + {sp.name.replace(".jpg", "")}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[#ff2e93]/60 bg-[#2a0c1d] px-4 py-3 text-sm font-bold text-[#ff8ac2]"
+              >
+                {error}
+              </div>
+            )}
+
+            {/* AI Relay Paste Panel */}
+            {showRelay && (
+              <AiRelayPanel
+                title="Salin Prompt & Tempel Jawaban AI"
+                promptText={ideasPrompt}
+                placeholder='Tempel jawaban dari Gemini, ChatGPT, atau Claude di sini (format JSON { "ideas": [...] } atau daftar bernomor)...'
+                onApplyResponse={handleApplyRelayIdeas}
+                onClose={() => setShowRelay(false)}
+              />
+            )}
+
+            {/* Action Dock: Direct AI + Salin Prompt + Tempel Jawaban */}
+            <div className="flex flex-col gap-3 rounded-2xl border border-white/15 bg-[#0a0f1e] p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleQuickCopyPrompt}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-[#141c31] px-3.5 py-2 text-xs font-extrabold text-[#f1f5f9] transition hover:border-[#00f0ff] hover:text-[#00f0ff] whitespace-nowrap shrink-0"
+                >
+                  {copiedQuick ? <Check className="h-3.5 w-3.5 text-[#22ff88]" /> : <ClipboardCopy className="h-3.5 w-3.5 text-[#00f0ff]" />}
+                  {copiedQuick ? "Prompt Tersalin!" : "Salin prompt"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowRelay((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition whitespace-nowrap shrink-0 ${
+                    showRelay
+                      ? "border-[#ff2e93] bg-[#ff2e93]/20 text-[#ff8ac2]"
+                      : "border-white/20 bg-[#141c31] text-[#f1f5f9] hover:border-[#ff2e93]/70"
+                  }`}
+                >
+                  <ClipboardPaste className="h-3.5 w-3.5 text-[#ff2e93]" />
+                  Tempel jawaban AI
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                {project.scenes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={onGoNext}
+                    className="galore-btn rounded-xl border-white/20 bg-[#141c31] px-4 py-2.5 text-xs font-extrabold text-[#f1f5f9] hover:border-[#00f0ff] whitespace-nowrap shrink-0"
+                  >
+                    Lanjut ke Naskah ({project.scenes.length} scene)
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleGenerateIdeas}
+                  disabled={isLoadingIdeas}
+                  className="galore-btn inline-flex items-center gap-2 rounded-xl border-[#00f0ff]/70 bg-[#00f0ff] px-5 py-2.5 text-sm font-extrabold text-[#060913] shadow-[0_0_20px_rgba(0,240,255,0.4)] disabled:opacity-60 whitespace-nowrap shrink-0"
+                >
+                  {isLoadingIdeas ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                  {isLoadingIdeas ? "Membuat Ide..." : "Buat Ide Langsung (AI)"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {subTab === "pilih" && (
+          <div className="space-y-5">
+            {isLoadingIdeas ? (
+              <div className="grid gap-5 md:grid-cols-2">
+                {[0, 1, 2, 3].map((idx) => (
+                  <div key={idx} className="h-52 animate-pulse rounded-[20px] border border-white/10 bg-[#141c31]" />
+                ))}
+              </div>
+            ) : project.ideas.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-white/25 bg-[#0a0f1e] p-8 text-center">
+                <p className="font-[var(--font-display)] text-lg font-extrabold text-[#f1f5f9]">
+                  Belum ada ide video di proyek ini
+                </p>
+                <p className="mt-1 text-sm text-[#94a3b8]">
+                  Kembali ke tab <strong className="text-[#f1f5f9]">Atur</strong> untuk membuat ide langsung atau menempel jawaban dari Gemini, ChatGPT, atau Claude.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSubTab("atur")}
+                  className="galore-btn mt-4 rounded-xl border-[#00f0ff]/60 bg-[#00f0ff] px-5 py-2.5 text-xs font-extrabold text-[#060913]"
+                >
+                  Buka Pengaturan Ide
+                </button>
+              </div>
+            ) : (
+              <>
+                {/* Confirmation Banner */}
+                {selectedIdea && (
+                  <div
+                    id="selected-idea-banner"
+                    className="rounded-2xl border border-[#22ff88]/50 bg-[#0b191d] p-4 shadow-[0_0_22px_rgba(34,255,136,0.16)]"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#22ff88] text-[#060913] shadow-[0_0_12px_rgba(34,255,136,0.5)]">
+                        <Check className="h-4 w-4 stroke-[3]" />
+                      </span>
+                      <p className="text-sm font-extrabold text-[#f1f5f9]">
+                        Ide terpilih: <span className="text-[#22ff88]">{selectedIdea.title}</span>
+                      </p>
+                    </div>
+
+                    <div className="mt-3 flex flex-col gap-2.5 sm:flex-row">
+                      <button
+                        type="button"
+                        onClick={onGoNext}
+                        className="galore-btn flex flex-1 items-center justify-center gap-2 rounded-xl border-[#00f0ff]/70 bg-[#00f0ff] px-5 py-3 text-sm font-extrabold text-[#060913] shadow-[0_0_18px_rgba(0,240,255,0.4)]"
+                      >
+                        Lanjut ke Narasi
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isGeneratingScript}
+                        onClick={() => onGenerateScriptFromIdea(selectedIdea)}
+                        className="galore-btn inline-flex items-center justify-center gap-2 rounded-xl border-[#ff2e93]/70 bg-[#ff2e93] px-4 py-3 text-xs font-extrabold text-white shadow-[0_0_16px_rgba(255,46,147,0.35)] disabled:opacity-50 whitespace-nowrap shrink-0"
+                      >
+                        {isGeneratingScript ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                        {isGeneratingScript ? "Menyusun..." : "Buat Naskah Otomatis (AI)"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="flex items-baseline gap-2.5">
+                    <h2 className="font-[var(--font-display)] text-lg font-extrabold text-[#f1f5f9] sm:text-xl">
+                      Pilih ide
+                    </h2>
+                    <span className="text-xs font-bold text-[#94a3b8] tabular-nums">
+                      {project.ideas.length} ide
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSubTab("atur")}
+                    className="rounded-xl border border-white/20 bg-[#141c31] px-3.5 py-1.5 text-xs font-extrabold text-[#f1f5f9] transition hover:border-[#00f0ff] hover:text-[#00f0ff]"
+                  >
+                    Ubah Topik / Tempel Lagi
+                  </button>
+                </div>
+
+                <div className="grid gap-5 md:grid-cols-2">
+                  {project.ideas.map((idea, idx) => {
+                    const isSelected = idea.id === project.selectedIdeaId;
+                    const accent = IDEA_ACCENTS[idx % IDEA_ACCENTS.length];
+                    return (
+                      <button
+                        key={idea.id}
+                        type="button"
+                        onClick={() => {
+                          onUpdateProject({ selectedIdeaId: idea.id });
+                          document.getElementById("selected-idea-banner")?.scrollIntoView({
+                            behavior: "smooth",
+                            block: "nearest",
+                          });
+                        }}
+                        className={`relative flex flex-col gap-3 rounded-[20px] border p-5 text-left transition ${
+                          isSelected
+                            ? "border-[#00f0ff] bg-[#101c33] shadow-[0_0_24px_rgba(0,240,255,0.22)] -translate-y-0.5"
+                            : "border-white/15 bg-[#0a0f1e] hover:border-white/30 hover:-translate-y-0.5"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className="rounded-lg px-2.5 py-0.5 font-[var(--font-display)] text-xs font-extrabold text-[#060913] tabular-nums"
+                            style={{ backgroundColor: accent }}
+                          >
+                            IDE {String(idx + 1).padStart(2, "0")}
+                          </span>
+                          {isSelected && (
+                            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#00f0ff] text-[#060913] shadow-[0_0_10px_rgba(0,240,255,0.6)]">
+                              <Check className="h-3.5 w-3.5 stroke-[3]" />
+                            </span>
+                          )}
+                        </div>
+
+                        <h3 className="font-[var(--font-display)] text-xl font-extrabold leading-snug text-[#f1f5f9]">
+                          {idea.title}
+                        </h3>
+
+                        <p className="rounded-xl border border-dashed border-white/20 bg-[#070912] px-3.5 py-2.5 font-[var(--font-hand)] text-xl leading-snug text-[#e2e8f0]">
+                          “{idea.hook}”
+                        </p>
+
+                        <p className="text-sm leading-relaxed text-[#94a3b8]">{idea.outline}</p>
+
+                        <div className="mt-auto flex flex-wrap items-center gap-2 pt-1 text-xs font-semibold text-[#94a3b8]">
+                          <span>{idea.angle}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-[#00f0ff]">{idea.emotion}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

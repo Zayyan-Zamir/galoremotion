@@ -1,0 +1,148 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Baloo 2", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-hand: "Patrick Hand", cursive;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  :root {
+    --ink: #f1f5f9;
+    --bg: #070912;
+    --surface: #0e1322;
+    --surface-2: #141c31;
+    --neon-cyan: #00f0ff;
+    --neon-pink: #ff2e93;
+    --neon-lime: #22ff88;
+    --neon-volt: #facc15;
+    --neon-violet: #a855f7;
+    --muted: #94a3b8;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    color: var(--ink);
+    background-color: var(--bg);
+    color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    color: var(--ink);
+    background-color: var(--bg);
+    background-image:
+      radial-gradient(circle at 86% 8%, rgba(0, 240, 255, 0.14), transparent 36%),
+      radial-gradient(circle at 12% 32%, rgba(255, 46, 147, 0.11), transparent 38%),
+      radial-gradient(circle at 52% 92%, rgba(168, 85, 247, 0.1), transparent 42%),
+      linear-gradient(rgba(0, 240, 255, 0.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0, 240, 255, 0.045) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 100% 100%, 34px 34px, 34px 34px;
+    overflow-x: clip;
+  }
+
+  h1, h2, h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.01em;
+  }
+
+  ::selection {
+    background-color: #00f0ff;
+    color: #060913;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible,
+  a:focus-visible {
+    outline: 2px solid #00f0ff;
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.galore-card {
+  background-color: #0e1322;
+  border: 1.5px solid rgba(0, 240, 255, 0.28);
+  border-radius: 20px;
+  box-shadow:
+    0 0 28px rgba(0, 240, 255, 0.08),
+    0 14px 34px rgba(0, 0, 0, 0.55);
+}
+
+.galore-card-sm {
+  background-color: #11182c;
+  border: 1.5px solid rgba(148, 163, 184, 0.22);
+  border-radius: 16px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+}
+
+.galore-btn {
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.14s cubic-bezier(0.16, 1, 0.3, 1), filter 0.15s, border-color 0.15s;
+}
+
+.galore-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 0 20px rgba(0, 240, 255, 0.32), 0 8px 20px rgba(0, 0, 0, 0.55);
+}
+
+.galore-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.galore-hl {
+  position: relative;
+  display: inline-block;
+  color: #060913;
+  padding: 0 14px;
+  z-index: 0;
+}
+
+.galore-hl::before {
+  content: "";
+  position: absolute;
+  inset: 4% -2px -2px -2px;
+  background: linear-gradient(120deg, #00f0ff 0%, #22ff88 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.5);
+  box-shadow: 0 0 26px rgba(0, 240, 255, 0.45);
+  border-radius: 12px;
+  transform: rotate(-1.2deg);
+  z-index: -1;
+}
+
+@keyframes galore-ticker {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.galore-ticker-track {
+  display: flex;
+  width: max-content;
+  animation: galore-ticker 32s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .galore-ticker-track {
+    animation: none;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

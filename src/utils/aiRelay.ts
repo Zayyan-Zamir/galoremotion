@@ -1,0 +1,204 @@
+import { MotionPreset, MotionProject, SceneItem, VideoIdea } from "../types/motion";
+
+const VALID_PRESETS: MotionPreset[] = [
+  "kinetic_type",
+  "flowchart",
+  "stat_counter",
+  "split_compare",
+  "photo_showcase",
+  "checklist",
+  "quote_callout",
+];
+
+export function buildIdeasPrompt(project: MotionProject): string {
+  const topicLine = project.topic.trim()
+    ? project.topic.trim()
+    : "(bebas: pilihkan topik segar yang paling relevan dengan jenis konten ini)";
+  const noteLine = project.closingNote.trim()
+    ? `Catatan / ajakan penutup: "${project.closingNote.trim()}"`
+    : "Catatan penutup: Buat CTA singkat yang natural.";
+
+  return `Kamu adalah creative director video pendek Galore Motion.
+Buatkan 4 ide video motion graphics dalam bahasa Indonesia yang natural, segar, dan engaging.
+
+Detail proyek:
+- Jenis konten: ${project.goal}
+- Topik: ${topicLine}
+- Target durasi: ${project.durationPreset} (${project.sceneCount} scene)
+- Rasio layar: ${project.aspectRatio}
+- Foto produk tersedia: ${project.photos.length} foto
+- ${noteLine}
+
+PENTING: Balas HANYA dengan blok JSON valid dengan format persis seperti di bawah ini (tanpa teks tambahan di luar blok JSON):
+\`\`\`json
+{
+  "ideas": [
+    {
+      "id": "ide-1",
+      "title": "Judul konsep singkat 4-8 kata",
+      "hook": "Kalimat pembuka 3 detik pertama yang bikin penasaran",
+      "angle": "Sudut pandang / format penyampaian",
+      "emotion": "Nuansa emosi audiens",
+      "outline": "Ringkasan alur cerita dari awal sampai CTA akhir"
+    }
+  ]
+}
+\`\`\``;
+}
+
+export function buildScriptPrompt(project: MotionProject, selectedIdea: VideoIdea | null): string {
+  const ideaBlock = selectedIdea
+    ? `- Judul konsep: ${selectedIdea.title}\n- Hook: ${selectedIdea.hook}\n- Alur: ${selectedIdea.outline}`
+    : `- Topik: ${project.topic || project.title}`;
+
+  return `Kamu adalah penulis naskah dan sutradara visual Galore Motion.
+Susun naskah video motion graphics tepat ${project.sceneCount} scene dalam bahasa Indonesia.
+
+Detail proyek:
+- Jenis konten: ${project.goal}
+${ideaBlock}
+- Target durasi total: ${project.durationPreset}
+- Catatan & ajakan penutup: "${project.closingNote || "Ikuti untuk video bermanfaat lainnya."}"
+- Foto produk tersedia: ${project.photos.length} (gunakan photoIndex 0..${Math.max(0, project.photos.length - 1)} bila ada, atau -1 jika tidak ada)
+
+Pilihan motionPreset yang valid:
+"kinetic_type", "flowchart", "stat_counter", "split_compare", "photo_showcase", "checklist", "quote_callout".
+
+PENTING: Balas HANYA dengan blok JSON valid seperti format berikut:
+\`\`\`json
+{
+  "scenes": [
+    {
+      "id": "sc-1",
+      "headline": "Teks besar di layar (2-5 kata)",
+      "narasi": "Kalimat ucapan narator yang natural (8-22 kata)",
+      "visualCue": "Deskripsi elemen visual singkat",
+      "motionPreset": "kinetic_type",
+      "statValue": "",
+      "statLabel": "",
+      "bullets": [],
+      "photoIndex": -1,
+      "durationSec": 4.5
+    }
+  ]
+}
+\`\`\``;
+}
+
+function extractJsonBlock(raw: string): unknown {
+  const trimmed = raw.trim();
+  const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fencedMatch ? fencedMatch[1].trim() : trimmed;
+
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    const firstBrace = candidate.indexOf("{");
+    const lastBrace = candidate.lastIndexOf("}");
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      return JSON.parse(candidate.slice(firstBrace, lastBrace + 1));
+    }
+    const firstBracket = candidate.indexOf("[");
+    const lastBracket = candidate.lastIndexOf("]");
+    if (firstBracket !== -1 && lastBracket > firstBracket) {
+      return JSON.parse(candidate.slice(firstBracket, lastBracket + 1));
+    }
+    throw new Error("Format jawaban belum terbaca sebagai JSON.");
+  }
+}
+
+export function parseIdeasResponse(rawText: string): VideoIdea[] {
+  const text = rawText.trim();
+  if (!text) throw new Error("Jawaban AI masih kosong.");
+
+  try {
+    const parsed = extractJsonBlock(text);
+    const list = Array.isArray(parsed)
+      ? parsed
+      : (parsed as { ideas?: unknown[] })?.ideas;
+
+    if (Array.isArray(list) && list.length > 0) {
+      return list.map((item, idx) => {
+        const obj = (item || {}) as Record<string, unknown>;
+        return {
+          id: String(obj.id || `ide-${Date.now()}-${idx}`),
+          title: String(obj.title || obj.judul || `Ide Video ${idx + 1}`),
+          hook: String(obj.hook || obj.pembuka || "Pernah merasakan hal ini setiap hari?"),
+          angle: String(obj.angle || obj.sudut || "Edukasi Praktis"),
+          emotion: String(obj.emotion || obj.emosi || "Relatable"),
+          outline: String(obj.outline || obj.alur || obj.ringkasan || ""),
+        };
+      });
+    }
+  } catch {
+    // Fallback to plain numbered text parsing if user pasted non-JSON response
+  }
+
+  // Plain-text fallback parser (numbered sections like "1. ...")
+  const blocks = text
+    .split(/\n(?=\s*(?:\d+[\.\)]|\*\*Ide\s*\d+|Ide\s*\d+))/i)
+    .map((b) => b.trim())
+    .filter((b) => b.length > 12);
+
+  if (blocks.length > 0) {
+    return blocks.slice(0, 6).map((block, idx) => {
+      const lines = block
+        .split("\n")
+        .map((l) => l.replace(/^\s*(?:\d+[\.\)]|[-*•])\s*/, "").replace(/\*\*/g, "").trim())
+        .filter(Boolean);
+      const title = lines[0]?.slice(0, 75) || `Ide Video ${idx + 1}`;
+      const hookLine = lines.find((l) => /hook|pembuka/i.test(l));
+      const hook = hookLine
+        ? hookLine.replace(/^[^:]+:\s*/i, "").replace(/^[“"]|[”"]$/g, "")
+        : lines[1] || title;
+      const outline = lines.slice(1).join(" ").slice(0, 220);
+
+      return {
+        id: `ide-txt-${Date.now()}-${idx}`,
+        title,
+        hook,
+        angle: "Hasil Tempel AI",
+        emotion: "Praktis",
+        outline: outline || title,
+      };
+    });
+  }
+
+  throw new Error(
+    "Format jawaban belum dikenali. Pastikan kamu menyalin seluruh jawaban JSON dari Gemini, ChatGPT, atau Claude."
+  );
+}
+
+export function parseScriptResponse(rawText: string): SceneItem[] {
+  const text = rawText.trim();
+  if (!text) throw new Error("Jawaban AI masih kosong.");
+
+  const parsed = extractJsonBlock(text);
+  const list = Array.isArray(parsed)
+    ? parsed
+    : (parsed as { scenes?: unknown[] })?.scenes;
+
+  if (!Array.isArray(list) || list.length === 0) {
+    throw new Error("Tidak ditemukan daftar scene di jawaban AI. Pastikan memakai prompt naskah Galore Motion.");
+  }
+
+  return list.map((item, idx) => {
+    const obj = (item || {}) as Record<string, unknown>;
+    const rawPreset = String(obj.motionPreset || "kinetic_type") as MotionPreset;
+    const motionPreset = VALID_PRESETS.includes(rawPreset) ? rawPreset : "kinetic_type";
+    const bullets = Array.isArray(obj.bullets) ? obj.bullets.map((b) => String(b)) : [];
+
+    return {
+      id: String(obj.id || `sc-${Date.now()}-${idx}`),
+      headline: String(obj.headline || obj.judul || `Scene ${idx + 1}`),
+      narasi: String(obj.narasi || obj.script || obj.text || ""),
+      visualCue: String(obj.visualCue || obj.visual || ""),
+      motionPreset,
+      statValue: String(obj.statValue || ""),
+      statLabel: String(obj.statLabel || ""),
+      bullets,
+      photoIndex: typeof obj.photoIndex === "number" ? obj.photoIndex : -1,
+      durationSec: Math.max(2, Math.min(15, Number(obj.durationSec) || 4.5)),
+    };
+  });
+}

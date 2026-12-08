@@ -1,0 +1,211 @@
+import { ChangeEvent, useState } from "react";
+import { Check, ClipboardCopy, ClipboardPaste, Eye, EyeOff, FileUp, X } from "lucide-react";
+
+interface AiRelayPanelProps {
+  title: string;
+  promptText: string;
+  placeholder: string;
+  onApplyResponse: (rawText: string) => void;
+  onClose?: () => void;
+}
+
+const AI_AGENTS = ["Gemini", "ChatGPT", "Claude", "AI Lainnya"] as const;
+
+export function AiRelayPanel({
+  title,
+  promptText,
+  placeholder,
+  onApplyResponse,
+  onClose,
+}: AiRelayPanelProps) {
+  const [selectedAgent, setSelectedAgent] = useState<(typeof AI_AGENTS)[number]>("Gemini");
+  const [copied, setCopied] = useState(false);
+  const [showPromptPreview, setShowPromptPreview] = useState(false);
+  const [pastedText, setPastedText] = useState("");
+  const [parseError, setParseError] = useState<string | null>(null);
+
+  const handleCopyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(promptText);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      setShowPromptPreview(true);
+    }
+  };
+
+  const tryApply = (text: string) => {
+    setParseError(null);
+    try {
+      onApplyResponse(text);
+    } catch (err) {
+      setParseError(err instanceof Error ? err.message : "Format jawaban belum sesuai.");
+    }
+  };
+
+  const handlePasteFromClipboard = async () => {
+    setParseError(null);
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (!clip.trim()) {
+        setParseError("Clipboard masih kosong. Salin dulu jawaban dari AI Agent.");
+        return;
+      }
+      setPastedText(clip);
+      tryApply(clip);
+    } catch {
+      setParseError("Browser membatasi akses clipboard otomatis. Tahan kotak di bawah lalu pilih Tempel (Ctrl+V).");
+    }
+  };
+
+  const handleTxtUpload = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setPastedText(reader.result);
+        tryApply(reader.result);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  };
+
+  return (
+    <div className="rounded-2xl border border-[#00f0ff]/35 bg-[#0b1120] p-5 shadow-[0_0_24px_rgba(0,240,255,0.12)]">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+        <div>
+          <h3 className="font-[var(--font-display)] text-lg font-extrabold text-[#f1f5f9]">{title}</h3>
+          <p className="text-xs text-[#94a3b8]">
+            Salin prompt ke Gemini, ChatGPT, atau Claude lalu tempel jawabannya di kotak bawah.
+          </p>
+        </div>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup panel tempel AI"
+            className="rounded-lg border border-white/15 bg-[#141c31] p-1.5 text-[#94a3b8] hover:border-[#00f0ff] hover:text-[#f1f5f9]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+
+      {/* Step A: Copy Prompt Bar */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#11182c] p-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {AI_AGENTS.map((ag) => (
+            <button
+              key={ag}
+              type="button"
+              onClick={() => setSelectedAgent(ag)}
+              className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                selectedAgent === ag
+                  ? "border-[#00f0ff] bg-[#00f0ff] text-[#060913] shadow-[0_0_12px_rgba(0,240,255,0.35)]"
+                  : "border-white/10 bg-[#0a0f1d] text-[#94a3b8] hover:border-white/25 hover:text-[#f1f5f9]"
+              }`}
+            >
+              {ag}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowPromptPreview((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0a0f1d] px-3 py-1.5 text-xs font-bold text-[#f1f5f9] hover:border-[#00f0ff]/60"
+          >
+            {showPromptPreview ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            {showPromptPreview ? "Tutup Prompt" : "Lihat Prompt"}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCopyPrompt}
+            className={`galore-btn inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold whitespace-nowrap shrink-0 ${
+              copied
+                ? "border-[#22ff88]/60 bg-[#22ff88] text-[#060913]"
+                : "border-[#00f0ff]/60 bg-[#00f0ff] text-[#060913]"
+            }`}
+          >
+            {copied ? <Check className="h-3.5 w-3.5" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
+            {copied ? `Prompt Disalin untuk ${selectedAgent}` : `Salin Prompt (${selectedAgent})`}
+          </button>
+        </div>
+      </div>
+
+      {showPromptPreview && (
+        <div className="mt-3">
+          <textarea
+            readOnly
+            rows={7}
+            value={promptText}
+            onFocus={(e) => e.target.select()}
+            className="w-full rounded-xl border border-white/15 bg-[#070912] p-3 font-mono text-xs leading-relaxed text-[#cbd5e1] focus:border-[#00f0ff] focus:outline-none"
+          />
+        </div>
+      )}
+
+      {/* Step B: Paste AI Response Drop/Paste Box */}
+      <div className="mt-4 rounded-2xl border border-dashed border-[#ff2e93]/60 bg-[#140e24]/80 p-4">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-extrabold text-[#f1f5f9]">
+            Tempel jawaban dari {selectedAgent} di sini
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePasteFromClipboard}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#00f0ff]/35 bg-[#0a0f1d] px-3 py-1 text-xs font-extrabold text-[#00f0ff] hover:bg-[#00f0ff]/15"
+            >
+              <ClipboardPaste className="h-3.5 w-3.5" />
+              Tempel Otomatis
+            </button>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/20 bg-[#0a0f1d] px-3 py-1 text-xs font-extrabold text-[#f1f5f9] hover:border-[#00f0ff]/50">
+              <FileUp className="h-3.5 w-3.5 text-[#ff2e93]" />
+              Unggah file .txt
+              <input type="file" accept=".txt,.json,text/plain,application/json" onChange={handleTxtUpload} className="hidden" />
+            </label>
+          </div>
+        </div>
+
+        <textarea
+          rows={5}
+          value={pastedText}
+          onChange={(e) => {
+            setPastedText(e.target.value);
+            if (parseError) setParseError(null);
+          }}
+          onPaste={(e) => {
+            const clip = e.clipboardData.getData("text");
+            if (clip && clip.trim().length > 20) {
+              setTimeout(() => tryApply(clip), 60);
+            }
+          }}
+          placeholder={placeholder}
+          className="w-full rounded-xl border border-white/15 bg-[#070912] p-3 font-mono text-xs leading-relaxed text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
+        />
+
+        {parseError && (
+          <p role="alert" className="mt-2 text-xs font-bold text-[#ff70b5]">
+            {parseError}
+          </p>
+        )}
+
+        <div className="mt-3 flex justify-end">
+          <button
+            type="button"
+            disabled={!pastedText.trim()}
+            onClick={() => tryApply(pastedText)}
+            className="galore-btn rounded-xl border-[#22ff88]/50 bg-[#22ff88] px-4 py-2 text-xs font-extrabold text-[#060913] disabled:opacity-45"
+          >
+            Pakai Jawaban AI Ini
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

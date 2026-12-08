@@ -1,0 +1,6 @@
+{
+  "name": "Satset Motion",
+  "description": "Studio animasi motion graphics AI dalam 4 langkah cepat: tulis topik, buat naskah & suara narator, pilih gaya visual, dan export video.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

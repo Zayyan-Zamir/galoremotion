@@ -1,0 +1,355 @@
+import { getExportDimensions } from "../data/presets";
+import { ExportResolution, MotionProject, VisualStyle } from "../types/motion";
+import { renderMotionFrame } from "./canvasRenderer";
+
+export function getAudioDurationSec(dataUrl: string): Promise<number> {
+  return new Promise((resolve) => {
+    const audio = new Audio();
+    audio.src = dataUrl;
+    audio.onloadedmetadata = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0.5) {
+        resolve(Math.round(audio.duration * 10) / 10);
+      } else {
+        resolve(4.0);
+      }
+    };
+    audio.onerror = () => resolve(4.0);
+  });
+}
+
+function writeWavString(view: DataView, offset: number, str: string) {
+  for (let i = 0; i < str.length; i++) {
+    view.setUint8(offset + i, str.charCodeAt(i));
+  }
+}
+
+export function sliceAudioBufferToWavDataUrl(
+  buffer: AudioBuffer,
+  startSec: number,
+  endSec: number
+): Promise<{ dataUrl: string; durationSec: number }> {
+  const sampleRate = buffer.sampleRate;
+  const startSample = Math.max(0, Math.floor(startSec * sampleRate));
+  const endSample = Math.min(buffer.length, Math.ceil(endSec * sampleRate));
+  const frameCount = Math.max(1, endSample - startSample);
+  const numChannels = Math.min(2, buffer.numberOfChannels || 1);
+  const bytesPerSample = 2;
+  const blockAlign = numChannels * bytesPerSample;
+  const dataSize = frameCount * blockAlign;
+
+  const wavBuffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(wavBuffer);
+
+  writeWavString(view, 0, "RIFF");
+  view.setUint32(4, 36 + dataSize, true);
+  writeWavString(view, 8, "WAVE");
+  writeWavString(view, 12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * blockAlign, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, 16, true);
+  writeWavString(view, 36, "data");
+  view.setUint32(40, dataSize, true);
+
+  const channels: Float32Array[] = [];
+  for (let c = 0; c < numChannels; c++) {
+    channels.push(buffer.getChannelData(c));
+  }
+
+  let offset = 44;
+  for (let i = 0; i < frameCount; i++) {
+    for (let c = 0; c < numChannels; c++) {
+      const sample = Math.max(-1, Math.min(1, channels[c][startSample + i] ?? 0));
+      view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+      offset += 2;
+    }
+  }
+
+  const blob = new Blob([wavBuffer], { type: "audio/wav" });
+  const durationSec = Math.max(1.5, Math.round((frameCount / sampleRate) * 10) / 10);
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve({ dataUrl: reader.result, durationSec });
+      } else {
+        reject(new Error("Gagal mengonversi potongan audio."));
+      }
+    };
+    reader.onerror = () => reject(new Error("Gagal membaca data audio."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+export async function decodeMediaBlobToAudioBuffer(blob: Blob): Promise<AudioBuffer> {
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) {
+    throw new Error("Browser tidak mendukung pemrosesan audio Web Audio.");
+  }
+  const ctx = new AudioCtx();
+  try {
+    const arrayBuffer = await blob.arrayBuffer();
+    return await ctx.decodeAudioData(arrayBuffer);
+  } catch {
+    throw new Error(
+      "Format file audio/video belum dapat dibaca browser ini. Coba gunakan MP3, WAV, M4A, OGG, atau MP4 standar."
+    );
+  } finally {
+    ctx.close().catch(() => {});
+  }
+}
+
+export class AmbientMusicSynth {
+  private ctx: AudioContext | null = null;
+  private timer: number | null = null;
+  private masterGain: GainNode | null = null;
+
+  start(mood: "none" | "lofi" | "upbeat" | "ambient") {
+    this.stop();
+    if (mood === "none") return;
+
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    this.ctx = new AudioCtx();
+    this.masterGain = this.ctx.createGain();
+    this.masterGain.gain.value = mood === "upbeat" ? 0.06 : 0.045;
+    this.masterGain.connect(this.ctx.destination);
+
+    const chords: Record<string, number[][]> = {
+      lofi: [
+        [261.63, 329.63, 392.0, 493.88],
+        [220.0, 261.63, 329.63, 392.0],
+        [174.61, 220.0, 261.63, 349.23],
+        [196.0, 246.94, 293.66, 392.0],
+      ],
+      upbeat: [
+        [293.66, 369.99, 440.0],
+        [329.63, 415.3, 493.88],
+        [246.94, 293.66, 369.99],
+        [220.0, 277.18, 329.63],
+      ],
+      ambient: [
+        [196.0, 293.66, 392.0],
+        [220.0, 329.63, 440.0],
+        [174.61, 261.63, 349.23],
+      ],
+    };
+
+    const seq = chords[mood] || chords.lofi;
+    let step = 0;
+    const intervalMs = mood === "upbeat" ? 750 : mood === "lofi" ? 1600 : 2400;
+
+    const playChord = () => {
+      if (!this.ctx || !this.masterGain) return;
+      const now = this.ctx.currentTime;
+      const notes = seq[step % seq.length];
+      step++;
+
+      notes.forEach((freq) => {
+        if (!this.ctx || !this.masterGain) return;
+        const osc = this.ctx.createOscillator();
+        const filter = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+
+        osc.type = mood === "upbeat" ? "triangle" : "sine";
+        osc.frequency.setValueAtTime(freq, now);
+
+        filter.type = "lowpass";
+        filter.frequency.setValueAtTime(mood === "upbeat" ? 1400 : 850, now);
+
+        const dur = intervalMs / 1000;
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(0.32, now + 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.95);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.masterGain);
+
+        osc.start(now);
+        osc.stop(now + dur);
+      });
+    };
+
+    playChord();
+    this.timer = window.setInterval(playChord, intervalMs);
+  }
+
+  stop() {
+    if (this.timer !== null) {
+      window.clearInterval(this.timer);
+      this.timer = null;
+    }
+    if (this.ctx) {
+      this.ctx.close().catch(() => {});
+      this.ctx = null;
+    }
+    this.masterGain = null;
+  }
+}
+
+export async function exportProjectToVideo(
+  project: MotionProject,
+  style: VisualStyle,
+  loadedImages: Map<string, HTMLImageElement>,
+  onProgress: (pct: number, label: string) => void,
+  resolution: ExportResolution = "1080p"
+): Promise<{ blob: Blob; ext: string }> {
+  const dims = getExportDimensions(project.aspectRatio, resolution);
+  const canvas = document.createElement("canvas");
+  canvas.width = dims.width;
+  canvas.height = dims.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Browser tidak mendukung Canvas 2D untuk export video.");
+  }
+
+  const totalSec = project.scenes.reduce((acc, s) => acc + Math.max(1, s.durationSec), 0);
+  if (totalSec <= 0 || project.scenes.length === 0) {
+    throw new Error("Belum ada scene untuk di-export.");
+  }
+
+  onProgress(5, "Menyiapkan audio narator & kanvas...");
+
+  // Build Web Audio graph so narrator WAV/mic tracks get mixed into exported video!
+  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const audioCtx = new AudioCtx();
+  const dest = audioCtx.createMediaStreamDestination();
+
+  // Keep a silent carrier so MediaRecorder always gets an active audio track
+  const silentOsc = audioCtx.createOscillator();
+  const silentGain = audioCtx.createGain();
+  silentGain.gain.value = 0.00001;
+  silentOsc.connect(silentGain);
+  silentGain.connect(dest);
+  silentOsc.start();
+
+  // Decode scene audio buffers upfront
+  const decodedBuffers: (AudioBuffer | null)[] = [];
+  for (const scene of project.scenes) {
+    if (scene.audioDataUrl) {
+      try {
+        const res = await fetch(scene.audioDataUrl);
+        const arr = await res.arrayBuffer();
+        const buf = await audioCtx.decodeAudioData(arr);
+        decodedBuffers.push(buf);
+      } catch {
+        decodedBuffers.push(null);
+      }
+    } else {
+      decodedBuffers.push(null);
+    }
+  }
+
+  const videoStream = canvas.captureStream(30);
+  const combinedStream = new MediaStream([
+    ...videoStream.getVideoTracks(),
+    ...dest.stream.getAudioTracks(),
+  ]);
+
+  const mimeCandidates = [
+    "video/mp4;codecs=avc1,mp4a.40.2",
+    "video/webm;codecs=vp9,opus",
+    "video/webm;codecs=vp8,opus",
+    "video/webm",
+  ];
+  const chosenMime = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || "";
+  const ext = chosenMime.includes("mp4") ? "mp4" : "webm";
+
+  const recorder = new MediaRecorder(
+    combinedStream,
+    chosenMime ? { mimeType: chosenMime, videoBitsPerSecond: dims.bitrate } : undefined
+  );
+  const chunks: BlobPart[] = [];
+  recorder.ondataavailable = (e) => {
+    if (e.data && e.data.size > 0) chunks.push(e.data);
+  };
+
+  const photoUrls = project.photos.map((p) => p.dataUrl);
+  const accentColor = project.brandAccentOverride || style.accentColor;
+
+  return new Promise((resolve, reject) => {
+    recorder.onerror = () => {
+      silentOsc.stop();
+      audioCtx.close().catch(() => {});
+      reject(new Error("Gagal merekam video pada browser ini."));
+    };
+
+    recorder.onstop = () => {
+      silentOsc.stop();
+      audioCtx.close().catch(() => {});
+      const blob = new Blob(chunks, { type: chosenMime || "video/webm" });
+      resolve({ blob, ext });
+    };
+
+    recorder.start(250);
+
+    // Schedule audio clips along real-time playback clock
+    let offset = 0;
+    const baseAudioTime = audioCtx.currentTime + 0.05;
+    project.scenes.forEach((sc, idx) => {
+      const buf = decodedBuffers[idx];
+      if (buf) {
+        const src = audioCtx.createBufferSource();
+        src.buffer = buf;
+        src.connect(dest);
+        src.start(baseAudioTime + offset);
+      }
+      offset += Math.max(1, sc.durationSec);
+    });
+
+    const startTime = performance.now();
+
+    const tick = () => {
+      const elapsedSec = (performance.now() - startTime) / 1000;
+      if (elapsedSec >= totalSec) {
+        onProgress(99, "Menyelesaikan file video...");
+        setTimeout(() => recorder.stop(), 180);
+        return;
+      }
+
+      // Find active scene
+      let acc = 0;
+      let activeIdx = 0;
+      let localTime = 0;
+      for (let i = 0; i < project.scenes.length; i++) {
+        const dur = Math.max(1, project.scenes[i].durationSec);
+        if (elapsedSec < acc + dur || i === project.scenes.length - 1) {
+          activeIdx = i;
+          localTime = Math.min(dur, Math.max(0, elapsedSec - acc));
+          break;
+        }
+        acc += dur;
+      }
+
+      const activeScene = project.scenes[activeIdx];
+      const dur = Math.max(1, activeScene.durationSec);
+      renderMotionFrame(ctx, dims.width, dims.height, {
+        scene: activeScene,
+        sceneIndex: activeIdx,
+        totalScenes: project.scenes.length,
+        progress: localTime / dur,
+        globalTime: elapsedSec,
+        style,
+        accentColor,
+        brandName: project.brandName,
+        subtitleStyle: project.subtitleStyle,
+        loadedImages,
+        photoUrls,
+      });
+
+      const pct = Math.min(97, Math.round((elapsedSec / totalSec) * 95) + 5);
+      onProgress(pct, `Merender scene ${activeIdx + 1}/${project.scenes.length}...`);
+      requestAnimationFrame(tick);
+    };
+
+    requestAnimationFrame(tick);
+  });
+}
