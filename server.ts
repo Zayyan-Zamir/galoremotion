@@ -533,7 +533,7 @@ Jumlah foto pengguna tersedia: ${photoCount} (indeks foto 0 sampai ${Math.max(0,
 Aturan tiap scene:
 - "narasi": kalimat yang diucapkan narator (8–22 kata, enak didengar, natural bahasa Indonesia sehari-hari).
 - "headline": teks besar singkat yang muncul di layar animasi (2–5 kata).
-- "visualCue": subjudul atau keterangan sangat singkat (2–5 kata) yang rapi tampil di layar untuk penonton. JANGAN menulis instruksi kamera/animasi (seperti "animasi berputar", "ikon jempol", atau "layar terbelah").
+- "visualCue": kosongkan "" atau isi subjudul penonton maksimal 2–4 kata saja (hanya untuk kinetic_type/quote_callout). DILARANG keras menulis deskripsi animasi, kamera, ikon, latar, atau tata letak layar.
 - "motionPreset": pilih salah satu dari: "kinetic_type", "flowchart", "stat_counter", "split_compare", "photo_showcase", "checklist", "quote_callout". Gunakan "photo_showcase" jika ada foto pengguna (${photoCount > 0 ? "WAJIB pakai minimal di 1-2 scene dengan photoIndex valid" : "jangan pakai photo_showcase jika photoCount = 0"}).
 - "statValue": angka/metrik singkat jika memakai stat_counter atau penekanan angka (misal "3x", "5 Menit", "100%"), jika tidak pakai string kosong "".
 - "statLabel": keterangan singkat 2–4 kata di bawah angka, atau "".
@@ -586,8 +586,36 @@ Aturan tiap scene:
         },
       });
 
-      const parsed = safeParseModelJson<{ scenes?: unknown[] }>(response.text);
-      res.json({ scenes: Array.isArray(parsed.scenes) ? parsed.scenes : [] });
+      const parsed = safeParseModelJson<{ scenes?: Record<string, unknown>[] }>(response.text);
+      const rawScenes = Array.isArray(parsed.scenes) ? parsed.scenes : [];
+      const scenes = rawScenes.map((s) => {
+        const preset = String(s.motionPreset || "kinetic_type");
+        const headline = String(s.headline || "").trim();
+        const rawCue = String(s.visualCue || "").trim();
+        const isTechCue =
+          preset !== "kinetic_type" && preset !== "quote_callout"
+            ? true
+            : !rawCue ||
+              rawCue.length > 36 ||
+              rawCue.split(/\s+/).filter(Boolean).length > 4 ||
+              /[,;:()[\]{}]/.test(rawCue) ||
+              /\b(animasi|efek|transisi|zoom|geser|slide|fade|muncul|menampilkan|terlihat|tampak|berputar|melayang|berkedip|menyala|berdenyut|ilustrasi|gambar|foto|ikon|icon|simbol|emoji|logo|karakter|kartun|layar|background|latar|tengah|pojok|kiri|kanan|tombol|indikator|panah|garis|kotak|kartu|grafik|diagram|tipografi|kinetik|counter|checklist|flowchart|callout|quote)\b/i.test(
+                rawCue
+              );
+        const bullets = Array.isArray(s.bullets)
+          ? s.bullets.map((b) => String(b || "").trim()).filter(Boolean)
+          : [];
+        return {
+          ...s,
+          headline,
+          visualCue: isTechCue ? "" : rawCue,
+          bullets:
+            preset === "split_compare" && bullets.length < 2
+              ? [bullets[0] || "Cara lama yang ribet", headline || "Solusi lebih praktis"]
+              : bullets,
+        };
+      });
+      res.json({ scenes });
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });

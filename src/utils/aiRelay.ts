@@ -64,6 +64,12 @@ ${ideaBlock}
 Pilihan motionPreset yang valid:
 "kinetic_type", "flowchart", "stat_counter", "split_compare", "photo_showcase", "checklist", "quote_callout".
 
+Aturan penting field tiap scene:
+- "headline": teks besar singkat di layar (2–5 kata).
+- "narasi": kalimat ucapan narator yang natural (8–22 kata).
+- "visualCue": isi "" atau subjudul penonton sangat singkat (2–4 kata saja). DILARANG menulis instruksi kamera/animasi/ilustrasi (misal "animasi berputar", "ikon jempol", "layar terbelah").
+- "bullets": WAJIB isi 2–3 poin singkat untuk "checklist"/"flowchart"; WAJIB isi tepat 2 poin ["Cara lama...", "Solusi baru..."] untuk "split_compare"; atau [] untuk preset lain.
+
 PENTING: Balas HANYA dengan blok JSON valid seperti format berikut:
 \`\`\`json
 {
@@ -72,7 +78,7 @@ PENTING: Balas HANYA dengan blok JSON valid seperti format berikut:
       "id": "sc-1",
       "headline": "Teks besar di layar (2-5 kata)",
       "narasi": "Kalimat ucapan narator yang natural (8-22 kata)",
-      "visualCue": "Deskripsi elemen visual singkat",
+      "visualCue": "",
       "motionPreset": "kinetic_type",
       "statValue": "",
       "statLabel": "",
@@ -169,6 +175,22 @@ export function parseIdeasResponse(rawText: string): VideoIdea[] {
   );
 }
 
+function sanitizeRelayCue(raw: string, preset: MotionPreset): string {
+  if (preset !== "kinetic_type" && preset !== "quote_callout") return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  if (trimmed.length > 36 || words.length > 4 || /[,;:()[\]{}]/.test(trimmed)) return "";
+  if (
+    /\b(animasi|efek|transisi|zoom|geser|slide|fade|muncul|menampilkan|terlihat|tampak|berputar|melayang|berkedip|menyala|berdenyut|ilustrasi|gambar|foto|ikon|icon|simbol|emoji|logo|karakter|kartun|layar|background|latar|tengah|pojok|kiri|kanan|tombol|indikator|panah|garis|kotak|kartu|grafik|diagram|tipografi|kinetik|counter|checklist|flowchart|callout|quote)\b/i.test(
+      trimmed
+    )
+  ) {
+    return "";
+  }
+  return trimmed;
+}
+
 export function parseScriptResponse(rawText: string): SceneItem[] {
   const text = rawText.trim();
   if (!text) throw new Error("Jawaban AI masih kosong.");
@@ -186,17 +208,21 @@ export function parseScriptResponse(rawText: string): SceneItem[] {
     const obj = (item || {}) as Record<string, unknown>;
     const rawPreset = String(obj.motionPreset || "kinetic_type") as MotionPreset;
     const motionPreset = VALID_PRESETS.includes(rawPreset) ? rawPreset : "kinetic_type";
-    const bullets = Array.isArray(obj.bullets) ? obj.bullets.map((b) => String(b)) : [];
+    const bullets = Array.isArray(obj.bullets) ? obj.bullets.map((b) => String(b).trim()).filter(Boolean) : [];
+    const headline = String(obj.headline || obj.judul || `Scene ${idx + 1}`).trim();
 
     return {
       id: String(obj.id || `sc-${Date.now()}-${idx}`),
-      headline: String(obj.headline || obj.judul || `Scene ${idx + 1}`),
+      headline,
       narasi: String(obj.narasi || obj.script || obj.text || ""),
-      visualCue: String(obj.visualCue || obj.visual || ""),
+      visualCue: sanitizeRelayCue(String(obj.visualCue || obj.visual || ""), motionPreset),
       motionPreset,
       statValue: String(obj.statValue || ""),
       statLabel: String(obj.statLabel || ""),
-      bullets,
+      bullets:
+        motionPreset === "split_compare" && bullets.length < 2
+          ? [bullets[0] || "Cara lama yang ribet", headline || "Solusi lebih praktis"]
+          : bullets,
       photoIndex: typeof obj.photoIndex === "number" ? obj.photoIndex : -1,
       durationSec: Math.max(2, Math.min(15, Number(obj.durationSec) || 4.5)),
     };
