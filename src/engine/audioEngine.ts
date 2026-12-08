@@ -17,6 +17,54 @@ export function getAudioDurationSec(dataUrl: string): Promise<number> {
   });
 }
 
+export function base64ToBlob(base64: string, mimeType = "audio/wav"): Blob {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mimeType });
+}
+
+export function findSilenceCutSec(
+  buffer: AudioBuffer,
+  approxSec: number,
+  minSec: number,
+  maxSec: number
+): number {
+  const safeMin = Math.max(0.2, minSec);
+  const safeMax = Math.min(buffer.duration - 0.1, maxSec);
+  if (safeMax <= safeMin) return approxSec;
+
+  const searchStart = Math.max(safeMin, approxSec - 0.85);
+  const searchEnd = Math.min(safeMax, approxSec + 0.85);
+  const sampleRate = buffer.sampleRate;
+  const channel = buffer.getChannelData(0);
+  const winSamples = Math.max(1, Math.floor(sampleRate * 0.06));
+  const stepSamples = Math.max(1, Math.floor(sampleRate * 0.03));
+
+  let bestSec = Math.min(safeMax, Math.max(safeMin, approxSec));
+  let bestEnergy = Number.POSITIVE_INFINITY;
+
+  const startIdx = Math.floor(searchStart * sampleRate);
+  const endIdx = Math.floor(searchEnd * sampleRate);
+
+  for (let idx = startIdx; idx + winSamples <= endIdx; idx += stepSamples) {
+    let sumSq = 0;
+    for (let j = 0; j < winSamples; j++) {
+      const s = channel[idx + j] ?? 0;
+      sumSq += s * s;
+    }
+    const energy = sumSq / winSamples;
+    if (energy < bestEnergy) {
+      bestEnergy = energy;
+      bestSec = (idx + winSamples * 0.5) / sampleRate;
+    }
+  }
+
+  return bestSec;
+}
+
 function writeWavString(view: DataView, offset: number, str: string) {
   for (let i = 0; i < str.length; i++) {
     view.setUint8(offset + i, str.charCodeAt(i));

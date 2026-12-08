@@ -20,7 +20,9 @@ import {
 } from "lucide-react";
 import { SPEAKING_STYLES, VOICE_OPTIONS } from "../data/presets";
 import {
+  base64ToBlob,
   decodeMediaBlobToAudioBuffer,
+  findSilenceCutSec,
   getAudioDurationSec,
   sliceAudioBufferToWavDataUrl,
 } from "../engine/audioEngine";
@@ -84,6 +86,8 @@ export function StepScriptAudio({
   const [studioRecordSec, setStudioRecordSec] = useState(0);
   const [studioMicLevel, setStudioMicLevel] = useState(0);
   const [audioError, setAudioError] = useState<string | null>(null);
+  const [ttsMode, setTtsMode] = useState<"auto" | "edge">("auto");
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const studioRecorderRef = useRef<MediaRecorder | null>(null);
@@ -145,11 +149,31 @@ export function StepScriptAudio({
     onUpdateProject({ scenes: project.scenes.filter((s) => s.id !== sceneId) });
   };
 
-  const generateVoiceForScene = async (scene: SceneItem): Promise<SceneItem> => {
-    const data = await postJson<{ audioBase64?: string; mimeType?: string }>("/api/gemini/tts", {
+  interface TtsApiResponse {
+    audioBase64?: string;
+    mimeType?: string;
+    engine?: "gemini" | "edge";
+    cached?: boolean;
+    fallbackUsed?: boolean;
+  }
+
+  const formatEngineNotice = (res: TtsApiResponse, count: number): string => {
+    const engineLabel =
+      res.engine === "edge"
+        ? res.fallbackUsed
+          ? "Cadangan Neural Gratis (otomatis saat Gemini limit)"
+          : "Neural Gratis (tanpa kuota Gemini)"
+        : "Gemini AI TTS";
+    const cacheTag = res.cached ? " · Dari Cache Server (0 kuota)" : " · 1 Request Hemat Kuota";
+    return `Suara untuk ${count} scene siap via ${engineLabel}${cacheTag}.`;
+  };
+
+  const generateVoiceForScene = async (scene: SceneItem): Promise<{ scene: SceneItem; res: TtsApiResponse }> => {
+    const data = await postJson<TtsApiResponse>("/api/gemini/tts", {
       text: scene.narasi,
       voiceName: project.voiceName,
       speakingStyle: project.speakingStyle,
+      ttsMode,
     });
     if (!data.audioBase64) {
       throw new Error("Suara tidak dihasilkan oleh server AI.");
@@ -157,10 +181,13 @@ export function StepScriptAudio({
     const dataUrl = `data:${data.mimeType || "audio/wav"};base64,${data.audioBase64}`;
     const dur = await getAudioDurationSec(dataUrl);
     return {
-      ...scene,
-      audioDataUrl: dataUrl,
-      audioSource: "ai",
-      durationSec: Math.max(2.5, Math.round((dur + 0.4) * 10) / 10),
+      res: data,
+      scene: {
+        ...scene,
+        audioDataUrl: dataUrl,
+        audioSource: "ai",
+        durationSec: Math.max(2.5, Math.round((dur + 0.4) * 10) / 10),
+      },
     };
   };
 
@@ -168,14 +195,16 @@ export function StepScriptAudio({
     if (!scene.narasi.trim()) return;
     setAudioError(null);
     setOwnSuccessMsg(null);
+    setVoiceNotice(null);
     setGeneratingSceneId(scene.id);
     try {
-      const updated = await generateVoiceForScene(scene);
+      const { scene: updated, res } = await generateVoiceForScene(scene);
       updateScene(scene.id, {
         audioDataUrl: updated.audioDataUrl,
         audioSource: updated.audioSource,
         durationSec: updated.durationSec,
       });
+      setVoiceNotice(formatEngineNotice(res, 1));
     } catch (err) {
       setAudioError(err instanceof Error ? err.message : "Gagal membuat suara.");
     } finally {
@@ -184,18 +213,87 @@ export function StepScriptAudio({
   };
 
   const handleGenerateAllVoices = async () => {
-    if (project.scenes.length === 0) return;
+    const scenesWithText = project.scenes.filter((s) => s.narasi.trim().length > 0);
+    if (scenesWithText.length === 0) return;
+
     setAudioError(null);
     setOwnSuccessMsg(null);
+    setVoiceNotice(null);
     setIsBatchGenerating(true);
+
     try {
-      const nextScenes = [...project.scenes];
-      for (let i = 0; i < nextScenes.length; i++) {
-        if (!nextScenes[i].narasi.trim()) continue;
-        setGeneratingSceneId(nextScenes[i].id);
-        nextScenes[i] = await generateVoiceForScene(nextScenes[i]);
-        onUpdateProject({ scenes: [...nextScenes] });
+      // Skip scenes that already have audio when only some scenes are missing
+      const missingScenes = scenesWithText.filter((s) => !s.audioDataUrl);
+      const targetScenes = missingScenes.length > 0 ? missingScenes : scenesWithText;
+
+      if (targetScenes.length === 1) {
+        setGeneratingSceneId(targetScenes[0].id);
+        const { scene: updated, res } = await generateVoiceForScene(targetScenes[0]);
+        updateScene(updated.id, {
+          audioDataUrl: updated.audioDataUrl,
+          audioSource: updated.audioSource,
+          durationSec: updated.durationSec,
+        });
+        setVoiceNotice(formatEngineNotice(res, 1));
+        return;
       }
+
+      // Combine all target scene narrations into 1 single TTS request to save 5x-7x quota!
+      const combinedText = targetScenes.map((s) => s.narasi.trim()).join(" ... ");
+      const res = await postJson<TtsApiResponse>("/api/gemini/tts", {
+        text: combinedText,
+        voiceName: project.voiceName,
+        speakingStyle: project.speakingStyle,
+        ttsMode,
+      });
+
+      if (!res.audioBase64) {
+        throw new Error("Suara tidak dihasilkan oleh server.");
+      }
+
+      const audioBlob = base64ToBlob(res.audioBase64, res.mimeType || "audio/wav");
+      const audioBuffer = await decodeMediaBlobToAudioBuffer(audioBlob);
+      const totalSecAudio = Math.max(1, audioBuffer.duration);
+
+      const weights = targetScenes.map((sc) => {
+        const words = sc.narasi.trim().split(/\s+/).filter(Boolean).length;
+        return Math.max(3, words);
+      });
+      const totalWeight = weights.reduce((a, b) => a + b, 0);
+
+      let cursor = 0;
+      const slicedMap = new Map<string, { dataUrl: string; durationSec: number }>();
+
+      for (let i = 0; i < targetScenes.length; i++) {
+        const share = (weights[i] / totalWeight) * totalSecAudio;
+        const start = cursor;
+        const rawEnd = cursor + share;
+        const end =
+          i === targetScenes.length - 1
+            ? totalSecAudio
+            : findSilenceCutSec(audioBuffer, rawEnd, start + 0.8, totalSecAudio - 0.6);
+        cursor = end;
+
+        const { dataUrl, durationSec } = await sliceAudioBufferToWavDataUrl(audioBuffer, start, end);
+        slicedMap.set(targetScenes[i].id, {
+          dataUrl,
+          durationSec: Math.max(2.5, Math.round((durationSec + 0.3) * 10) / 10),
+        });
+      }
+
+      onUpdateProject({
+        scenes: project.scenes.map((sc) => {
+          const slice = slicedMap.get(sc.id);
+          if (!slice) return sc;
+          return {
+            ...sc,
+            audioDataUrl: slice.dataUrl,
+            audioSource: "ai",
+            durationSec: slice.durationSec,
+          };
+        }),
+      });
+      setVoiceNotice(formatEngineNotice(res, targetScenes.length));
     } catch (err) {
       setAudioError(err instanceof Error ? err.message : "Gagal membuat suara semua scene.");
     } finally {
@@ -508,7 +606,7 @@ export function StepScriptAudio({
         </div>
 
         <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
-          <div className="grid flex-1 gap-4 sm:grid-cols-2">
+          <div className="grid flex-1 gap-4 sm:grid-cols-3">
             <div>
               <label htmlFor="voice-select" className="mb-1.5 block text-xs font-extrabold text-[#cbd5e1]">
                 Suara Narator AI
@@ -544,6 +642,21 @@ export function StepScriptAudio({
                 ))}
               </select>
             </div>
+
+            <div>
+              <label htmlFor="tts-mode" className="mb-1.5 block text-xs font-extrabold text-[#cbd5e1]">
+                Mesin Suara (Hemat Kuota)
+              </label>
+              <select
+                id="tts-mode"
+                value={ttsMode}
+                onChange={(e) => setTtsMode(e.target.value === "edge" ? "edge" : "auto")}
+                className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+              >
+                <option value="auto">Auto (Gemini + Cadangan Gratis)</option>
+                <option value="edge">Neural Gratis (Tanpa Limit)</option>
+              </select>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -563,7 +676,11 @@ export function StepScriptAudio({
               className="galore-btn inline-flex items-center gap-2 rounded-xl border-[#00f0ff]/70 bg-[#00f0ff] px-5 py-2.5 text-sm font-extrabold text-[#060913] shadow-[0_0_20px_rgba(0,240,255,0.4)] disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               {isBatchGenerating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Volume2 className="h-4 w-4" />}
-              {isBatchGenerating ? "Membuat Suara AI..." : `Generate suara ${project.voiceName}`}
+              {isBatchGenerating
+                ? "Membuat Suara AI..."
+                : readyVoices > 0 && readyVoices < project.scenes.length
+                ? `Isi ${project.scenes.length - readyVoices} Scene Kosong`
+                : `Generate suara ${project.voiceName}`}
             </button>
           </div>
         </div>
@@ -581,10 +698,10 @@ export function StepScriptAudio({
               </span>
               <div>
                 <p className="text-xs font-extrabold text-[#f1f5f9]">
-                  Pakai API key Gemini server (otomatis & aman)
+                  Mode Hemat Kuota + Cadangan Neural Gratis aktif
                 </p>
                 <p className="text-[11px] text-[#94a3b8]">
-                  Suara diproses via server aplikasi memakai GEMINI_API_KEY di panel Settings &gt; Secrets.
+                  Semua scene digabung menjadi 1 request, di-cache di server, dan otomatis beralih ke Neural Indonesia gratis jika kuota Gemini habis.
                 </p>
               </div>
             </div>
@@ -600,15 +717,13 @@ export function StepScriptAudio({
               <p className="flex items-start gap-2">
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#22ff88]" />
                 <span>
-                  Untuk menjaga keamanan kredensial, API key Gemini dikelola langsung di sisi server melalui{" "}
-                  <strong className="text-[#f1f5f9]">Settings &gt; Secrets (GEMINI_API_KEY)</strong> AI Studio dan tidak
-                  disimpan di browser.
+                  Jika kuota <strong className="text-[#f1f5f9]">GEMINI_API_KEY</strong> server sedang penuh (429), sistem
+                  otomatis memakai suara neural Bahasa Indonesia gratis (<strong className="text-[#00f0ff]">GadisNeural / ArdiNeural</strong>) tanpa menghentikan produksi.
                 </span>
               </p>
               <p className="text-[#94a3b8]">
-                Ingin memakai audio yang dibuat secara manual dari Google AI Studio Speech atau generator suara lain?
-                Unduh file <strong className="text-[#f1f5f9]">.wav / .mp3</strong> hasilnya lalu seret ke kotak{" "}
-                <strong className="text-[#00f0ff]">Punya suara sendiri?</strong> di bawah ini.
+                Ingin memakai rekaman sendiri? Seret file <strong className="text-[#f1f5f9]">.wav / .mp3 / .mp4</strong> ke
+                kotak <strong className="text-[#00f0ff]">Punya suara sendiri?</strong> di bawah ini.
               </p>
             </div>
           )}
@@ -621,6 +736,13 @@ export function StepScriptAudio({
           </span>
           <span>Durasi scene otomatis mengikuti panjang ucapan narator.</span>
         </div>
+
+        {voiceNotice && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl border border-[#22ff88]/50 bg-[#091f17] px-4 py-2.5 text-xs font-bold text-[#bbf7d0]">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#22ff88]" />
+            <span>{voiceNotice}</span>
+          </div>
+        )}
 
         {audioError && (
           <div

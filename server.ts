@@ -6,6 +6,7 @@ import fs from "fs";
 import crypto from "crypto";
 import { fileURLToPath } from "url";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+import { EdgeTTS } from "@travisvn/edge-tts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -127,6 +128,73 @@ async function generateTtsWithRetry(
     }
   }
   throw lastErr;
+}
+
+interface CachedTtsEntry {
+  audioBase64: string;
+  mimeType: string;
+  engine: "gemini" | "edge";
+}
+
+const TTS_CACHE = new Map<string, CachedTtsEntry>();
+const MAX_TTS_CACHE_ITEMS = 100;
+
+function getTtsCacheKey(mode: string, voiceName: string, speakingStyle: string, text: string): string {
+  return crypto
+    .createHash("sha256")
+    .update(`${mode}|${voiceName}|${speakingStyle}|${text.trim()}`)
+    .digest("hex");
+}
+
+function setTtsCache(key: string, value: CachedTtsEntry) {
+  if (TTS_CACHE.has(key)) {
+    TTS_CACHE.delete(key);
+  } else if (TTS_CACHE.size >= MAX_TTS_CACHE_ITEMS) {
+    const oldestKey = TTS_CACHE.keys().next().value;
+    if (oldestKey) TTS_CACHE.delete(oldestKey);
+  }
+  TTS_CACHE.set(key, value);
+}
+
+function resolveEdgeVoiceConfig(voiceName: string, speakingStyle: string) {
+  const voiceMap: Record<string, { voice: string; pitch: string }> = {
+    Kore: { voice: "id-ID-GadisNeural", pitch: "+0Hz" },
+    Zephyr: { voice: "id-ID-GadisNeural", pitch: "+5Hz" },
+    Puck: { voice: "id-ID-ArdiNeural", pitch: "+5Hz" },
+    Charon: { voice: "id-ID-ArdiNeural", pitch: "-3Hz" },
+    Fenrir: { voice: "id-ID-ArdiNeural", pitch: "-7Hz" },
+  };
+  const base = voiceMap[voiceName] || voiceMap.Kore;
+  const styleLower = speakingStyle.toLowerCase();
+  let rate = "+0%";
+  if (styleLower.includes("fast") || styleLower.includes("energetic") || styleLower.includes("semangat")) {
+    rate = "+8%";
+  } else if (styleLower.includes("calm") || styleLower.includes("soft") || styleLower.includes("tenang")) {
+    rate = "-6%";
+  }
+  return { ...base, rate };
+}
+
+async function synthesizeEdgeTts(
+  text: string,
+  voiceName: string,
+  speakingStyle: string
+): Promise<{ audioBase64: string; mimeType: string }> {
+  const cfg = resolveEdgeVoiceConfig(voiceName, speakingStyle);
+  const tts = new EdgeTTS(text, cfg.voice, {
+    rate: cfg.rate,
+    pitch: cfg.pitch,
+    volume: "+0%",
+  });
+  const result = await tts.synthesize();
+  const audioBuffer = Buffer.from(await result.audio.arrayBuffer());
+  if (!audioBuffer.length) {
+    throw new Error("Edge TTS mengembalikan audio kosong.");
+  }
+  return {
+    audioBase64: audioBuffer.toString("base64"),
+    mimeType: "audio/mpeg",
+  };
 }
 
 function formatGeminiError(err: unknown): { status: number; message: string } {
@@ -445,52 +513,113 @@ Aturan tiap scene:
     }
   });
 
-  // 3. Generate Indonesian Narrator Speech (Gemini TTS v1beta)
+  // 3. Generate Indonesian Narrator Speech (Cache + Gemini TTS + Automatic Edge TTS Neural Fallback)
   app.post("/api/gemini/tts", async (req: Request, res: Response) => {
     try {
-      const { text, voiceName = "Kore", speakingStyle = "Clear, warm, natural Indonesian narrator" } = req.body ?? {};
+      const {
+        text,
+        voiceName = "Kore",
+        speakingStyle = "Clear, warm, natural Indonesian narrator",
+        ttsMode = "auto",
+      } = req.body ?? {};
       if (!text || typeof text !== "string" || !text.trim()) {
         res.status(400).json({ error: "Teks narasi tidak boleh kosong." });
         return;
       }
 
+      const trimmedText = text.trim();
       const validVoices = ["Kore", "Puck", "Charon", "Fenrir", "Zephyr"];
       const chosenVoice = validVoices.includes(voiceName) ? voiceName : "Kore";
+      const normalizedMode = ttsMode === "edge" ? "edge" : "auto";
 
-      const response = await generateTtsWithRetry({
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                text: text.trim(),
-                speechMetadata: {
-                  style: speakingStyle,
-                },
-              },
-            ],
-          },
-        ],
-        config: {
-          responseModalities: ["AUDIO"],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: chosenVoice },
-            },
-          },
-        },
-      });
-
-      const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-      if (!base64Audio) {
-        res.status(502).json({ error: "Suara tidak dihasilkan oleh model TTS. Coba ulangi." });
+      // Check exact cache first (0 quota consumed)
+      const exactKey = getTtsCacheKey(normalizedMode, chosenVoice, speakingStyle, trimmedText);
+      const cachedExact = TTS_CACHE.get(exactKey);
+      if (cachedExact) {
+        res.json({
+          audioBase64: cachedExact.audioBase64,
+          mimeType: cachedExact.mimeType,
+          engine: cachedExact.engine,
+          cached: true,
+          fallbackUsed: false,
+        });
         return;
       }
 
-      res.json({
-        audioBase64: base64Audio,
-        mimeType: "audio/wav",
-      });
+      // Direct Edge TTS mode (unlimited Indonesian neural voices, 0 Gemini quota)
+      if (normalizedMode === "edge" || !process.env.GEMINI_API_KEY?.trim()) {
+        const edgeRes = await synthesizeEdgeTts(trimmedText, chosenVoice, speakingStyle);
+        const entry: CachedTtsEntry = { ...edgeRes, engine: "edge" };
+        setTtsCache(exactKey, entry);
+        res.json({
+          ...edgeRes,
+          engine: "edge",
+          cached: false,
+          fallbackUsed: Boolean(normalizedMode !== "edge"),
+        });
+        return;
+      }
+
+      // Auto mode: Try Gemini TTS, fallback seamlessly to Edge TTS if quota/rate-limit/key error occurs
+      try {
+        const response = await generateTtsWithRetry({
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  text: trimmedText,
+                  speechMetadata: {
+                    style: speakingStyle,
+                  },
+                },
+              ],
+            },
+          ],
+          config: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: chosenVoice },
+              },
+            },
+          },
+        });
+
+        const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+        if (!base64Audio) {
+          throw new Error("Suara tidak dihasilkan oleh model TTS Gemini.");
+        }
+
+        const entry: CachedTtsEntry = {
+          audioBase64: base64Audio,
+          mimeType: "audio/wav",
+          engine: "gemini",
+        };
+        setTtsCache(exactKey, entry);
+
+        res.json({
+          audioBase64: base64Audio,
+          mimeType: "audio/wav",
+          engine: "gemini",
+          cached: false,
+          fallbackUsed: false,
+        });
+      } catch (geminiErr) {
+        console.warn(
+          "Gemini TTS fallback triggered:",
+          geminiErr instanceof Error ? geminiErr.message : geminiErr
+        );
+        const edgeRes = await synthesizeEdgeTts(trimmedText, chosenVoice, speakingStyle);
+        const entry: CachedTtsEntry = { ...edgeRes, engine: "edge" };
+        setTtsCache(exactKey, entry);
+        res.json({
+          ...edgeRes,
+          engine: "edge",
+          cached: false,
+          fallbackUsed: true,
+        });
+      }
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
