@@ -152,17 +152,17 @@ export function StepScriptAudio({
   interface TtsApiResponse {
     audioBase64?: string;
     mimeType?: string;
-    engine?: "gemini" | "edge";
+    engine?: "gemini" | "free" | "edge";
     cached?: boolean;
     fallbackUsed?: boolean;
   }
 
   const formatEngineNotice = (res: TtsApiResponse, count: number): string => {
     const engineLabel =
-      res.engine === "edge"
+      res.engine === "free" || res.engine === "edge"
         ? res.fallbackUsed
-          ? "Cadangan Neural Gratis (otomatis saat Gemini limit)"
-          : "Neural Gratis (tanpa kuota Gemini)"
+          ? "Suara Indonesia Gratis (cadangan otomatis saat Gemini limit)"
+          : "Suara Indonesia Gratis (tanpa kuota Gemini)"
         : "Gemini AI TTS";
     const cacheTag = res.cached ? " · Dari Cache Server (0 kuota)" : " · 1 Request Hemat Kuota";
     return `Suara untuk ${count} scene siap via ${engineLabel}${cacheTag}.`;
@@ -654,7 +654,7 @@ export function StepScriptAudio({
                 className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
               >
                 <option value="auto">Auto (Gemini + Cadangan Gratis)</option>
-                <option value="edge">Neural Gratis (Tanpa Limit)</option>
+                <option value="edge">Suara Gratis (Tanpa Limit)</option>
               </select>
             </div>
           </div>
