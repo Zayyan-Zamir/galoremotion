@@ -33,10 +33,10 @@ export function ProjectsDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm">
-      <div className="flex h-full w-full max-w-md flex-col border-l border-[#00f0ff]/35 bg-[#0b101e] p-6 shadow-[-12px_0_40px_rgba(0,240,255,0.16)]">
-        <div className="flex items-center justify-between border-b border-white/10 pb-4">
-          <div>
-            <h2 className="font-[var(--font-display)] text-2xl font-extrabold text-[#f1f5f9]">
+      <div className="flex h-full w-full max-w-md flex-col border-l border-[#00f0ff]/35 bg-[#0b101e] p-4 shadow-[-12px_0_40px_rgba(0,240,255,0.16)] sm:p-6">
+        <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-4">
+          <div className="min-w-0">
+            <h2 className="truncate font-[var(--font-display)] text-xl font-extrabold text-[#f1f5f9] sm:text-2xl">
               Proyek Galore Saya
             </h2>
             <p className="text-xs font-semibold text-[#94a3b8]">

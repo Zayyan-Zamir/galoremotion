@@ -332,18 +332,18 @@ export default function App() {
   return (
     <div className="flex min-h-screen flex-col overflow-x-clip text-[#f1f5f9]">
       {/* Floating Neon 3-Zone Top Bar */}
-      <div className="sticky top-3 z-30 mx-auto w-full max-w-[1240px] px-4 sm:px-6">
-        <header className="flex items-center justify-between gap-6 rounded-[18px] border border-[#00f0ff]/35 bg-[#0e1322]/90 px-4 py-2.5 shadow-[0_0_24px_rgba(0,240,255,0.14),0_12px_28px_rgba(0,0,0,0.6)] backdrop-blur-md">
+      <div className="sticky top-3 z-30 mx-auto w-full max-w-[1240px] px-3 sm:px-6">
+        <header className="flex w-full min-w-0 items-center justify-between gap-2 rounded-[18px] border border-[#00f0ff]/35 bg-[#0e1322]/90 px-3 py-2 shadow-[0_0_24px_rgba(0,240,255,0.14),0_12px_28px_rgba(0,0,0,0.6)] backdrop-blur-md sm:gap-6 sm:px-4 sm:py-2.5">
           {/* Zone 1: Brand Wordmark */}
           <button
             type="button"
             onClick={openBerandaView}
-            className="flex items-center gap-2.5 font-[var(--font-display)] text-xl font-extrabold tracking-tight text-[#f1f5f9] whitespace-nowrap shrink-0"
+            className="flex min-w-0 items-center gap-2 font-[var(--font-display)] text-base font-extrabold tracking-tight text-[#f1f5f9] whitespace-nowrap sm:gap-2.5 sm:text-xl"
           >
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] border border-[#00f0ff]/60 bg-[#00f0ff] text-[#060913] shadow-[0_0_14px_rgba(0,240,255,0.55)]">
-              <Play className="h-4 w-4 fill-current translate-x-0.5" />
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] border border-[#00f0ff]/60 bg-[#00f0ff] text-[#060913] shadow-[0_0_14px_rgba(0,240,255,0.55)] sm:h-8 sm:w-8 sm:rounded-[10px]">
+              <Play className="h-3.5 w-3.5 fill-current translate-x-0.5 sm:h-4 sm:w-4" />
             </span>
-            Galore Motion
+            <span className="truncate">Galore Motion</span>
           </button>
 
           {/* Zone 2: Beranda / Subpage Links OR 4-Step Studio Tabs */}
@@ -406,16 +406,16 @@ export default function App() {
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="galore-btn inline-flex items-center gap-2 rounded-xl border-[#00f0ff]/35 bg-[#141c31] px-4 py-2 text-xs font-extrabold text-[#f1f5f9] hover:border-[#00f0ff] whitespace-nowrap shrink-0"
+              className="galore-btn inline-flex items-center gap-1.5 rounded-xl border-[#00f0ff]/35 bg-[#141c31] px-2.5 py-1.5 text-[11px] font-extrabold text-[#f1f5f9] hover:border-[#00f0ff] whitespace-nowrap shrink-0 sm:gap-2 sm:px-4 sm:py-2 sm:text-xs"
             >
-              <FolderOpen className="h-4 w-4 text-[#00f0ff]" />
+              <FolderOpen className="h-3.5 w-3.5 text-[#00f0ff] sm:h-4 sm:w-4" />
               Proyek Saya
             </button>
           ) : (
             <button
               type="button"
               onClick={() => openStudioView(1)}
-              className="galore-btn inline-flex items-center gap-2 rounded-xl border-[#00f0ff]/60 bg-[#00f0ff] px-4 py-2 text-xs font-extrabold text-[#060913] shadow-[0_0_16px_rgba(0,240,255,0.4)] whitespace-nowrap shrink-0"
+              className="galore-btn inline-flex items-center gap-1.5 rounded-xl border-[#00f0ff]/60 bg-[#00f0ff] px-2.5 py-1.5 text-[11px] font-extrabold text-[#060913] shadow-[0_0_16px_rgba(0,240,255,0.4)] whitespace-nowrap shrink-0 sm:gap-2 sm:px-4 sm:py-2 sm:text-xs"
             >
               <Sparkles className="h-3.5 w-3.5" />
               {tier === "member" ? "Masuk Studio" : "Buka Studio"}
@@ -425,7 +425,7 @@ export default function App() {
 
         {/* Mobile Stepper in Studio */}
         {view === "studio" && (
-          <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1 lg:hidden">
+          <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:hidden">
             {STEPS.map((st) => {
               const active = step === st.id;
               const disabled = st.id > 2 && !hasScenes;
@@ -435,7 +435,7 @@ export default function App() {
                   type="button"
                   disabled={disabled}
                   onClick={() => goToStep(st.id)}
-                  className={`rounded-xl border px-3 py-1.5 text-xs font-extrabold whitespace-nowrap shrink-0 transition ${
+                  className={`rounded-xl border px-2.5 py-1.5 text-[11px] font-extrabold whitespace-nowrap shrink-0 transition sm:px-3 sm:text-xs ${
                     active
                       ? "border-[#00f0ff] bg-[#00f0ff] text-[#060913] shadow-[0_0_14px_rgba(0,240,255,0.45)]"
                       : "border-white/15 bg-[#0e1322]/90 text-[#94a3b8] disabled:opacity-35"

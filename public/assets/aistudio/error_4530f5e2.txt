@@ -1,0 +1,49 @@
+[haeckz@galoremotion galoremotion]$ cd ~/galoremotion
+git pull
+ls -la src/data/presets.ts
+npm run build
+NODE_ENV=production pm2 restart galoremotion --update-env
+curl -I http://localhost:3000
+remote: Enumerating objects: 22, done.
+remote: Counting objects: 100% (22/22), done.
+remote: Compressing objects: 100% (11/11), done.
+remote: Total 16 (delta 6), reused 0 (delta 0), pack-reused 0 (from 0)
+Unpacking objects: 100% (16/16), 7.42 KiB | 1.86 MiB/s, done.
+From https://github.com/Zayyan-Zamir/galoremotion
+   3676f27..0bf6aca  main       -> origin/main
+Updating 3676f27..0bf6aca
+Fast-forward
+ .gitignore                                |   2 +-
+ public/assets/aistudio/error_e2ec886d.txt |  51 ++++++++++++++++++++++++++
+ public/assets/aistudio/error_fb594f11.txt |  69 +++++++++++++++++++++++++++++++++++
+ src/data/presets.ts                       | 373 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 494 insertions(+), 1 deletion(-)
+ create mode 100644 public/assets/aistudio/error_e2ec886d.txt
+ create mode 100644 public/assets/aistudio/error_fb594f11.txt
+ create mode 100644 src/data/presets.ts
+-rw-r--r--. 1 haeckz haeckz 13116 Dec  8 13:18 src/data/presets.ts
+
+> react-example@0.0.0 build
+> vite build
+
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - `__dirname` (vite.config.ts:22:40). Use `import.meta.dirname` instead
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+NODE_ENV=production is not supported in the .env file. Only NODE_ENV=development is supported to create a development build of your project. If you need to set process.env.NODE_ENV, you can set it in the Vite config instead.
+vite v8.4.2 building client environment for production...
+✓ 1676 modules transformed.
+computing gzip size...
+dist/index.html                   1.47 kB │ gzip:   0.63 kB
+dist/assets/index-CD95CKhW.css   61.78 kB │ gzip:  10.08 kB
+dist/assets/index-BHT3GTXx.js   423.82 kB │ gzip: 119.01 kB
+
+✓ built in 800ms
+[PM2] Applying action restartProcessId on app [galoremotion](ids: [ 0 ])
+[PM2] [galoremotion](0) ✓
+┌────┬─────────────────┬─────────────┬─────────┬─────────┬──────────┬────────┬──────┬───────────┬──────────┬──────────┬──────────┬──────────┐
+│ id │ name            │ namespace   │ version │ mode    │ pid      │ uptime │ ↺    │ status    │ cpu      │ mem      │ user     │ watching │
+├────┼─────────────────┼─────────────┼─────────┼─────────┼──────────┼────────┼──────┼───────────┼──────────┼──────────┼──────────┼──────────┤
+│ 0  │ galoremotion    │ default     │ 0.0.0   │ fork    │ 3764     │ 0s     │ 4    │ online    │ 0%       │ 9.4mb    │ haeckz   │ disabled │
+└────┴─────────────────┴─────────────┴─────────┴─────────┴──────────┴────────┴──────┴───────────┴──────────┴──────────┴──────────┴──────────┘
+host metrics | cpu: 2% | ram usage: 28.2% | eth0: ⇓ 1kb/s ⇑ 0mb/s | disk: ⇓ 0mb/s ⇑ 3kb/s
+curl: (7) Failed to connect to localhost port 3000 after 0 ms: Could not connect to server
