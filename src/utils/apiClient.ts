@@ -1,15 +1,4 @@
-export async function postJson<T>(url: string, body: unknown): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-  } catch {
-    throw new Error("Gagal terhubung ke server. Periksa koneksi internet lalu coba lagi.");
-  }
-
+async function parseJsonResponse<T>(res: Response): Promise<T> {
   const raw = await res.text();
   const trimmed = raw.trim();
 
@@ -20,11 +9,11 @@ export async function postJson<T>(url: string, body: unknown): Promise<T> {
   if (trimmed.startsWith("<")) {
     if (res.status === 502 || res.status === 503 || res.status === 504) {
       throw new Error(
-        "Server AI butuh waktu terlalu lama atau sedang padat. Coba klik ulang sekali lagi, atau pakai fitur Salin / Tempel Jawaban AI."
+        "Server membutuhkan waktu terlalu lama atau sedang padat. Silakan coba lagi."
       );
     }
     throw new Error(
-      `Server tidak mengembalikan format JSON (status ${res.status}). Coba ulangi atau pakai fitur Salin / Tempel Jawaban AI.`
+      `Server tidak mengembalikan format JSON (status ${res.status}). Silakan coba lagi.`
     );
   }
 
@@ -36,9 +25,43 @@ export async function postJson<T>(url: string, body: unknown): Promise<T> {
   }
 
   if (!res.ok) {
-    const errMsg = typeof data.error === "string" && data.error ? data.error : `Terjadi kesalahan (${res.status}).`;
+    const errMsg =
+      typeof data.error === "string" && data.error
+        ? data.error
+        : `Terjadi kesalahan (${res.status}).`;
     throw new Error(errMsg);
   }
 
   return data as T;
+}
+
+export async function getJson<T>(url: string, headers?: Record<string, string>): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "GET",
+      headers,
+    });
+  } catch {
+    throw new Error("Gagal terhubung ke server. Periksa koneksi internet lalu coba lagi.");
+  }
+  return parseJsonResponse<T>(res);
+}
+
+export async function postJson<T>(
+  url: string,
+  body: unknown,
+  extraHeaders?: Record<string, string>
+): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...extraHeaders },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("Gagal terhubung ke server. Periksa koneksi internet lalu coba lagi.");
+  }
+  return parseJsonResponse<T>(res);
 }

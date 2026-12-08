@@ -1,0 +1,338 @@
+
+
+[haeckz@galoremotion galoremotion]$ sudo npm i -g pm2
+pm2 start "npm start" --name galoremotion
+pm2 save
+pm2 logs galoremotion
+
+added 38 packages in 9s
+
+5 packages are looking for funding
+  run `npm fund` for details
+
+                        -------------
+
+__/\\\\\\\\\\\\\____/\\\\____________/\\\\____/\\\\\\\\\_____
+ _\/\\\/////////\\\_\/\\\\\\________/\\\\\\__/\\\///////\\\___
+  _\/\\\_______\/\\\_\/\\\//\\\____/\\\//\\\_\///______\//\\\__
+   _\/\\\\\\\\\\\\\/__\/\\\\///\\\/\\\/_\/\\\___________/\\\/___
+    _\/\\\/////////____\/\\\__\///\\\/___\/\\\________/\\\//_____
+     _\/\\\_____________\/\\\____\///_____\/\\\_____/\\\//________
+      _\/\\\_____________\/\\\_____________\/\\\___/\\\/___________
+       _\/\\\_____________\/\\\_____________\/\\\__/\\\\\\\\\\\\\\\_
+        _\///______________\///______________\///__\///////////////__
+
+
+                          Runtime Edition
+
+        PM2 is a Production Process Manager for Node.js applications
+                     with a built-in Load Balancer.
+
+                Start and Daemonize any application:
+                $ pm2 start app.js
+
+                Load Balance 4 instances of api.js:
+                $ pm2 start api.js -i 4
+
+                Monitor in production:
+                $ pm2 monitor
+
+                Make pm2 auto-boot at server restart:
+                $ pm2 startup
+
+                To go further checkout:
+                http://pm2.io/
+
+
+                        -------------
+
+[PM2] Spawning PM2 daemon with pm2_home=/home/haeckz/.pm2
+[PM2] PM2 Successfully daemonized
+[PM2] Starting /usr/bin/bash in fork_mode (1 instance)
+[PM2] Done.
+┌────┬─────────────────┬──────────┬──────┬───────────┬──────────┬──────────┐
+│ id │ name            │ mode     │ ↺    │ status    │ cpu      │ memory   │
+├────┼─────────────────┼──────────┼──────┼───────────┼──────────┼──────────┤
+│ 0  │ galoremotion    │ fork     │ 0    │ online    │ 0%       │ 31.0mb   │
+└────┴─────────────────┴──────────┴──────┴───────────┴──────────┴──────────┘
+[PM2] Saving current process list...
+[PM2] Successfully saved in /home/haeckz/.pm2/dump.pm2
+[TAILING] Tailing last 15 lines for [galoremotion] process (change the value wi…
+/home/haeckz/.pm2/logs/galoremotion-out.log last 15 lines:
+0|galoremo |
+0|galoremo | > react-example@0.0.0 start
+0|galoremo | > node server.ts
+0|galoremo |
+
+/home/haeckz/.pm2/logs/galoremotion-error.log last 15 lines:
+0|galoremo |         ^
+0|galoremo |
+0|galoremo | Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'dotenv' imported                                                                                                                                                              from /home/haeckz/galoremotion/server.ts
+0|galoremo |     at Object.getPackageJSONURL (node:internal/modules/package_json                                                                                                                                                             _reader:314:9)
+0|galoremo |     at packageResolve (node:internal/modules/esm/resolve:772:81)
+0|galoremo |     at moduleResolve (node:internal/modules/esm/resolve:859:18)
+0|galoremo |     at defaultResolve (node:internal/modules/esm/resolve:989:11)
+0|galoremo |     at #cachedDefaultResolve (node:internal/modules/esm/loader:747:                                                                                                                                                             20)
+0|galoremo |     at ModuleLoader.resolve (node:internal/modules/esm/loader:724:3                                                                                                                                                             8)
+0|galoremo |     at ModuleLoader.getModuleJobForImport (node:internal/modules/es                                                                                                                                                             m/loader:320:38)
+0|galoremo |     at ModuleJob._link (node:internal/modules/esm/module_job:182:49                                                                                                                                                             ) {
+0|galoremo |   code: 'ERR_MODULE_NOT_FOUND'
+0|galoremo | }
+0|galoremo |
+0|galoremo | Node.js v22.23.5
+
+0|galoremotion  | > react-example@0.0.0 start
+0|galoremotion  | > node server.ts
+0|galoremotion  | node:internal/modules/package_json_reader:314
+0|galoremotion  |   throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(ba                                                                                                                                                             se), null);
+0|galoremotion  |         ^
+0|galoremotion  | Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'dotenv' imp                                                                                                                                                             orted from /home/haeckz/galoremotion/server.ts
+0|galoremotion  |     at Object.getPackageJSONURL (node:internal/modules/package                                                                                                                                                             _json_reader:314:9)
+0|galoremotion  |     at packageResolve (node:internal/modules/esm/resolve:772:8                                                                                                                                                             1)
+0|galoremotion  |     at moduleResolve (node:internal/modules/esm/resolve:859:18                                                                                                                                                             )
+0|galoremotion  |     at defaultResolve (node:internal/modules/esm/resolve:989:1                                                                                                                                                             1)
+0|galoremotion  |     at #cachedDefaultResolve (node:internal/modules/esm/loader                                                                                                                                                             :747:20)
+0|galoremotion  |     at ModuleLoader.resolve (node:internal/modules/esm/loader:                                                                                                                                                             724:38)
+0|galoremotion  |     at ModuleLoader.getModuleJobForImport (node:internal/modul                                                                                                                                                             es/esm/loader:320:38)
+0|galoremotion  |     at ModuleJob._link (node:internal/modules/esm/module_job:1                                                                                                                                                             82:49) {
+0|galoremotion  |   code: 'ERR_MODULE_NOT_FOUND'
+0|galoremotion  | }
+0|galoremotion  | Node.js v22.23.5
+0|galoremotion  | > react-example@0.0.0 start
+0|galoremotion  | > node server.ts
+0|galoremotion  | node:internal/modules/package_json_reader:314
+0|galoremotion  |   throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(ba                                                                                                                                                             se), null);
+0|galoremotion  |         ^
+0|galoremotion  | Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'dotenv' imp                                                                                                                                                             orted from /home/haeckz/galoremotion/server.ts
+0|galoremotion  |     at Object.getPackageJSONURL (node:internal/modules/package                                                                                                                                                             _json_reader:314:9)
+0|galoremotion  |     at packageResolve (node:internal/modules/esm/resolve:772:8                                                                                                                                                             1)
+0|galoremotion  |     at moduleResolve (node:internal/modules/esm/resolve:859:18                                                                                                                                                             )
+0|galoremotion  |     at defaultResolve (node:internal/modules/esm/resolve:989:1                                                                                                                                                             1)
+0|galoremotion  |     at #cachedDefaultResolve (node:internal/modules/esm/loader                                                                                                                                                             :747:20)
+0|galoremotion  |     at ModuleLoader.resolve (node:internal/modules/esm/loader:                                                                                                                                                             724:38)
+0|galoremotion  |     at ModuleLoader.getModuleJobForImport (node:internal/modul                                                                                                                                                             es/esm/loader:320:38)
+0|galoremotion  |     at ModuleJob._link (node:internal/modules/esm/module_job:1                                                                                                                                                             82:49) {
+0|galoremotion  |   code: 'ERR_MODULE_NOT_FOUND'
+0|galoremotion  | }
+0|galoremotion  | Node.js v22.23.5
+0|galoremotion  | > react-example@0.0.0 start
+0|galoremotion  | > node server.ts
+0|galoremotion  | node:internal/modules/package_json_reader:314
+0|galoremotion  |   throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(ba                                                                                                                                                             se), null);
+0|galoremotion  |         ^
+0|galoremotion  | Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'dotenv' imp                                                                                                                                                             orted from /home/haeckz/galoremotion/server.ts
+0|galoremotion  |     at Object.getPackageJSONURL (node:internal/modules/package                                                                                                                                                             _json_reader:314:9)
+0|galoremotion  |     at packageResolve (node:internal/modules/esm/resolve:772:8                                                                                                                                                             1)
+0|galoremotion  |     at moduleResolve (node:internal/modules/esm/resolve:859:18                                                                                                                                                             )
+0|galoremotion  |     at defaultResolve (node:internal/modules/esm/resolve:989:1                                                                                                                                                             1)
+0|galoremotion  |     at #cachedDefaultResolve (node:internal/modules/esm/loader                                                                                                                                                             :747:20)
+0|galoremotion  |     at ModuleLoader.resolve (node:internal/modules/esm/loader:                                                                                                                                                             724:38)
+0|galoremotion  |     at ModuleLoader.getModuleJobForImport (node:internal/modul                                                                                                                                                             es/esm/loader:320:38)
+0|galoremotion  |     at ModuleJob._link (node:internal/modules/esm/module_job:1                                                                                                                                                             82:49) {
+0|galoremotion  |   code: 'ERR_MODULE_NOT_FOUND'
+0|galoremotion  | }
+0|galoremotion  | Node.js v22.23.5
+0|galoremotion  | > react-example@0.0.0 start
+0|galoremotion  | > node server.ts
+0|galoremotion  | node:internal/modules/package_json_reader:314
+0|galoremotion  |   throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(ba                                                                                                                                                             se), null);
+0|galoremotion  |         ^
+0|galoremotion  | Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'dotenv' imp                                                                                                                                                             orted from /home/haeckz/galoremotion/server.ts
+0|galoremotion  |     at Object.getPackageJSONURL (node:internal/modules/package                                                                                                                                                             _json_reader:314:9)
+0|galoremotion  |     at packageResolve (node:internal/modules/esm/resolve:772:8                                                                                                                                                             1)
+0|galoremotion  |     at moduleResolve (node:internal/modules/esm/resolve:859:18                                                                                                                                                             )
+0|galoremotion  |     at defaultResolve (node:internal/modules/esm/resolve:989:1                                                                                                                                                             1)
+0|galoremotion  |     at #cachedDefaultResolve (node:internal/modules/esm/loader                                                                                                                                                             :747:20)
+0|galoremotion  |     at ModuleLoader.resolve (node:internal/modules/esm/loader:                                                                                                                                                             724:38)
+0|galoremotion  |     at ModuleLoader.getModuleJobForImport (node:internal/modul                                                                                                                                                             es/esm/loader:320:38)
+0|galoremotion  |     at ModuleJob._link (node:internal/modules/esm/module_job:1                                                                                                                                                             82:49) {
+0|galoremotion  |   code: 'ERR_MODULE_NOT_FOUND'
+0|galoremotion  | }
+0|galoremotion  | Node.js v22.23.5
+0|galoremotion  | > react-example@0.0.0 start
+0|galoremotion  | > node server.ts
+0|galoremotion  | node:internal/modules/package_json_reader:314
+0|galoremotion  |   throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(ba                                                                                                                                                             se), null);
+0|galoremotion  |         ^
+0|galoremotion  | Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'dotenv' imp                                                                                                                                                             orted from /home/haeckz/galoremotion/server.ts
+0|galoremotion  |     at Object.getPackageJSONURL (node:internal/modules/package                                                                                                                                                             _json_reader:314:9)
+0|galoremotion  |     at packageResolve (node:internal/modules/esm/resolve:772:8                                                                                                                                                             1)
+0|galoremotion  |     at moduleResolve (node:internal/modules/esm/resolve:859:18                                                                                                                                                             )
+0|galoremotion  |     at defaultResolve (node:internal/modules/esm/resolve:989:1                                                                                                                                                             1)
+0|galoremotion  |     at #cachedDefaultResolve (node:internal/modules/esm/loader                                                                                                                                                             :747:20)
+0|galoremotion  |     at ModuleLoader.resolve (node:internal/modules/esm/loader:                                                                                                                                                             724:38)
+0|galoremotion  |     at ModuleLoader.getModuleJobForImport (node:internal/modul                                                                                                                                                             es/esm/loader:320:38)
+0|galoremotion  |     at ModuleJob._link (node:internal/modules/esm/module_job:1                                                                                                                                                             82:49) {
+0|galoremotion  |   code: 'ERR_MODULE_NOT_FOUND'
+0|galoremotion  | }
+0|galoremotion  | Node.js v22.23.5
+0|galoremotion  | > react-example@0.0.0 start
+0|galoremotion  | > node server.ts
+0|galoremotion  | node:internal/modules/package_json_reader:314
+0|galoremotion  |   throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(ba                                                                                                                                                             se), null);
+0|galoremotion  |         ^
+0|galoremotion  | Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'dotenv' imp                                                                                                                                                             orted from /home/haeckz/galoremotion/server.ts
+0|galoremotion  |     at Object.getPackageJSONURL (node:internal/modules/package                                                                                                                                                             _json_reader:314:9)
+0|galoremotion  |     at packageResolve (node:internal/modules/esm/resolve:772:8                                                                                                                                                             1)
+0|galoremotion  |     at moduleResolve (node:internal/modules/esm/resolve:859:18                                                                                                                                                             )
+0|galoremotion  |     at defaultResolve (node:internal/modules/esm/resolve:989:1                                                                                                                                                             1)
+0|galoremotion  |     at #cachedDefaultResolve (node:internal/modules/esm/loader                                                                                                                                                             :747:20)
+0|galoremotion  |     at ModuleLoader.resolve (node:internal/modules/esm/loader:                                                                                                                                                             724:38)
+0|galoremotion  |     at ModuleLoader.getModuleJobForImport (node:internal/modul                                                                                                                                                             es/esm/loader:320:38)
+0|galoremotion  |     at ModuleJob._link (node:internal/modules/esm/module_job:1                                                                                                                                                             82:49) {
+0|galoremotion  |   code: 'ERR_MODULE_NOT_FOUND'
+0|galoremotion  | }
+0|galoremotion  | Node.js v22.23.5
+0|galoremotion  | > react-example@0.0.0 start
+0|galoremotion  | > node server.ts
+0|galoremotion  | node:internal/modules/package_json_reader:314
+0|galoremotion  |   throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(ba                                                                                                                                                             se), null);
+0|galoremotion  |         ^
+0|galoremotion  | Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'dotenv' imp                                                                                                                                                             orted from /home/haeckz/galoremotion/server.ts
+0|galoremotion  |     at Object.getPackageJSONURL (node:internal/modules/package                                                                                                                                                             _json_reader:314:9)
+0|galoremotion  |     at packageResolve (node:internal/modules/esm/resolve:772:8                                                                                                                                                             1)
+0|galoremotion  |     at moduleResolve (node:internal/modules/esm/resolve:859:18                                                                                                                                                             )
+0|galoremotion  |     at defaultResolve (node:internal/modules/esm/resolve:989:1                                                                                                                                                             1)
+0|galoremotion  |     at #cachedDefaultResolve (node:internal/modules/esm/loader                                                                                                                                                             :747:20)
+0|galoremotion  |     at ModuleLoader.resolve (node:internal/modules/esm/loader:                                                                                                                                                             724:38)
+0|galoremotion  |     at ModuleLoader.getModuleJobForImport (node:internal/modul                                                                                                                                                             es/esm/loader:320:38)
+0|galoremotion  |     at ModuleJob._link (node:internal/modules/esm/module_job:1                                                                                                                                                             82:49) {
+0|galoremotion  |   code: 'ERR_MODULE_NOT_FOUND'
+0|galoremotion  | }
+0|galoremotion  | Node.js v22.23.5
+0|galoremotion  | > react-example@0.0.0 start
+0|galoremotion  | > node server.ts
+0|galoremotion  | node:internal/modules/package_json_reader:314
+0|galoremotion  |   throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(ba                                                                                                                                                             se), null);
+0|galoremotion  |         ^
+0|galoremotion  | Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'dotenv' imp                                                                                                                                                             orted from /home/haeckz/galoremotion/server.ts
+0|galoremotion  |     at Object.getPackageJSONURL (node:internal/modules/package                                                                                                                                                             _json_reader:314:9)
+0|galoremotion  |     at packageResolve (node:internal/modules/esm/resolve:772:8                                                                                                                                                             1)
+0|galoremotion  |     at moduleResolve (node:internal/modules/esm/resolve:859:18                                                                                                                                                             )
+0|galoremotion  |     at defaultResolve (node:internal/modules/esm/resolve:989:1                                                                                                                                                             1)
+0|galoremotion  |     at #cachedDefaultResolve (node:internal/modules/esm/loader                                                                                                                                                             :747:20)
+0|galoremotion  |     at ModuleLoader.resolve (node:internal/modules/esm/loader:                                                                                                                                                             724:38)
+0|galoremotion  |     at ModuleLoader.getModuleJobForImport (node:internal/modul                                                                                                                                                             es/esm/loader:320:38)
+0|galoremotion  |     at ModuleJob._link (node:internal/modules/esm/module_job:1                                                                                                                                                             82:49) {
+0|galoremotion  |   code: 'ERR_MODULE_NOT_FOUND'
+0|galoremotion  | }
+0|galoremotion  | Node.js v22.23.5
+0|galoremotion  | > react-example@0.0.0 start
+0|galoremotion  | > node server.ts
+0|galoremotion  | node:internal/modules/package_json_reader:314
+0|galoremotion  |   throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(ba                                                                                                                                                             se), null);
+0|galoremotion  |         ^
+0|galoremotion  | Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'dotenv' imp                                                                                                                                                             orted from /home/haeckz/galoremotion/server.ts
+0|galoremotion  |     at Object.getPackageJSONURL (node:internal/modules/package                                                                                                                                                             _json_reader:314:9)
+0|galoremotion  |     at packageResolve (node:internal/modules/esm/resolve:772:8                                                                                                                                                             1)
+0|galoremotion  |     at moduleResolve (node:internal/modules/esm/resolve:859:18                                                                                                                                                             )
+0|galoremotion  |     at defaultResolve (node:internal/modules/esm/resolve:989:1                                                                                                                                                             1)
+0|galoremotion  |     at #cachedDefaultResolve (node:internal/modules/esm/loader                                                                                                                                                             :747:20)
+0|galoremotion  |     at ModuleLoader.resolve (node:internal/modules/esm/loader:                                                                                                                                                             724:38)
+0|galoremotion  |     at ModuleLoader.getModuleJobForImport (node:internal/modul                                                                                                                                                             es/esm/loader:320:38)
+0|galoremotion  |     at ModuleJob._link (node:internal/modules/esm/module_job:1                                                                                                                                                             82:49) {
+0|galoremotion  |   code: 'ERR_MODULE_NOT_FOUND'
+0|galoremotion  | }
+0|galoremotion  | Node.js v22.23.5
+0|galoremotion  | > react-example@0.0.0 start
+0|galoremotion  | > node server.ts
+0|galoremotion  | node:internal/modules/package_json_reader:314
+0|galoremotion  |   throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(ba                                                                                                                                                             se), null);
+0|galoremotion  |         ^
+0|galoremotion  | Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'dotenv' imp                                                                                                                                                             orted from /home/haeckz/galoremotion/server.ts
+0|galoremotion  |     at Object.getPackageJSONURL (node:internal/modules/package                                                                                                                                                             _json_reader:314:9)
+0|galoremotion  |     at packageResolve (node:internal/modules/esm/resolve:772:8                                                                                                                                                             1)
+0|galoremotion  |     at moduleResolve (node:internal/modules/esm/resolve:859:18                                                                                                                                                             )
+0|galoremotion  |     at defaultResolve (node:internal/modules/esm/resolve:989:1                                                                                                                                                             1)
+0|galoremotion  |     at #cachedDefaultResolve (node:internal/modules/esm/loader                                                                                                                                                             :747:20)
+0|galoremotion  |     at ModuleLoader.resolve (node:internal/modules/esm/loader:                                                                                                                                                             724:38)
+0|galoremotion  |     at ModuleLoader.getModuleJobForImport (node:internal/modul                                                                                                                                                             es/esm/loader:320:38)
+0|galoremotion  |     at ModuleJob._link (node:internal/modules/esm/module_job:1                                                                                                                                                             82:49) {
+0|galoremotion  |   code: 'ERR_MODULE_NOT_FOUND'
+0|galoremotion  | }
+0|galoremotion  | Node.js v22.23.5
+0|galoremotion  | > react-example@0.0.0 start
+0|galoremotion  | > node server.ts
+0|galoremotion  | node:internal/modules/package_json_reader:314
+0|galoremotion  |   throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(ba                                                                                                                                                             se), null);
+0|galoremotion  |         ^
+0|galoremotion  | Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'dotenv' imp                                                                                                                                                             orted from /home/haeckz/galoremotion/server.ts
+0|galoremotion  |     at Object.getPackageJSONURL (node:internal/modules/package                                                                                                                                                             _json_reader:314:9)
+0|galoremotion  |     at packageResolve (node:internal/modules/esm/resolve:772:8                                                                                                                                                             1)
+0|galoremotion  |     at moduleResolve (node:internal/modules/esm/resolve:859:18                                                                                                                                                             )
+0|galoremotion  |     at defaultResolve (node:internal/modules/esm/resolve:989:1                                                                                                                                                             1)
+0|galoremotion  |     at #cachedDefaultResolve (node:internal/modules/esm/loader                                                                                                                                                             :747:20)
+0|galoremotion  |     at ModuleLoader.resolve (node:internal/modules/esm/loader:                                                                                                                                                             724:38)
+0|galoremotion  |     at ModuleLoader.getModuleJobForImport (node:internal/modul                                                                                                                                                             es/esm/loader:320:38)
+0|galoremotion  |     at ModuleJob._link (node:internal/modules/esm/module_job:1                                                                                                                                                             82:49) {
+0|galoremotion  |   code: 'ERR_MODULE_NOT_FOUND'
+0|galoremotion  | }
+0|galoremotion  | Node.js v22.23.5
+0|galoremotion  | > react-example@0.0.0 start
+0|galoremotion  | > node server.ts
+0|galoremotion  | node:internal/modules/package_json_reader:314
+0|galoremotion  |   throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(ba                                                                                                                                                             se), null);
+0|galoremotion  |         ^
+0|galoremotion  | Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'dotenv' imp                                                                                                                                                             orted from /home/haeckz/galoremotion/server.ts
+0|galoremotion  |     at Object.getPackageJSONURL (node:internal/modules/package                                                                                                                                                             _json_reader:314:9)
+0|galoremotion  |     at packageResolve (node:internal/modules/esm/resolve:772:8                                                                                                                                                             1)
+0|galoremotion  |     at moduleResolve (node:internal/modules/esm/resolve:859:18                                                                                                                                                             )
+0|galoremotion  |     at defaultResolve (node:internal/modules/esm/resolve:989:1                                                                                                                                                             1)
+0|galoremotion  |     at #cachedDefaultResolve (node:internal/modules/esm/loader                                                                                                                                                             :747:20)
+0|galoremotion  |     at ModuleLoader.resolve (node:internal/modules/esm/loader:                                                                                                                                                             724:38)
+0|galoremotion  |     at ModuleLoader.getModuleJobForImport (node:internal/modul                                                                                                                                                             es/esm/loader:320:38)
+0|galoremotion  |     at ModuleJob._link (node:internal/modules/esm/module_job:1                                                                                                                                                             82:49) {
+0|galoremotion  |   code: 'ERR_MODULE_NOT_FOUND'
+0|galoremotion  | }
+0|galoremotion  | Node.js v22.23.5
+0|galoremotion  | > react-example@0.0.0 start
+0|galoremotion  | > node server.ts
+0|galoremotion  | node:internal/modules/package_json_reader:314
+0|galoremotion  |   throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(ba                                                                                                                                                             se), null);
+0|galoremotion  |         ^
+0|galoremotion  | Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'dotenv' imp                                                                                                                                                             orted from /home/haeckz/galoremotion/server.ts
+0|galoremotion  |     at Object.getPackageJSONURL (node:internal/modules/package                                                                                                                                                             _json_reader:314:9)
+0|galoremotion  |     at packageResolve (node:internal/modules/esm/resolve:772:8                                                                                                                                                             1)
+0|galoremotion  |     at moduleResolve (node:internal/modules/esm/resolve:859:18                                                                                                                                                             )
+0|galoremotion  |     at defaultResolve (node:internal/modules/esm/resolve:989:1                                                                                                                                                             1)
+0|galoremotion  |     at #cachedDefaultResolve (node:internal/modules/esm/loader                                                                                                                                                             :747:20)
+0|galoremotion  |     at ModuleLoader.resolve (node:internal/modules/esm/loader:                                                                                                                                                             724:38)
+0|galoremotion  |     at ModuleLoader.getModuleJobForImport (node:internal/modul                                                                                                                                                             es/esm/loader:320:38)
+0|galoremotion  |     at ModuleJob._link (node:internal/modules/esm/module_job:1                                                                                                                                                             82:49) {
+0|galoremotion  |   code: 'ERR_MODULE_NOT_FOUND'
+0|galoremotion  | }
+0|galoremotion  | Node.js v22.23.5
+0|galoremotion  | > react-example@0.0.0 start
+0|galoremotion  | > node server.ts
+0|galoremotion  | node:internal/modules/package_json_reader:314
+0|galoremotion  |   throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(ba                                                                                                                                                             se), null);
+0|galoremotion  |         ^
+0|galoremotion  | Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'dotenv' imp                                                                                                                                                             orted from /home/haeckz/galoremotion/server.ts
+0|galoremotion  |     at Object.getPackageJSONURL (node:internal/modules/package                                                                                                                                                             _json_reader:314:9)
+0|galoremotion  |     at packageResolve (node:internal/modules/esm/resolve:772:8                                                                                                                                                             1)
+0|galoremotion  |     at moduleResolve (node:internal/modules/esm/resolve:859:18                                                                                                                                                             )
+0|galoremotion  |     at defaultResolve (node:internal/modules/esm/resolve:989:1                                                                                                                                                             1)
+0|galoremotion  |     at #cachedDefaultResolve (node:internal/modules/esm/loader                                                                                                                                                             :747:20)
+0|galoremotion  |     at ModuleLoader.resolve (node:internal/modules/esm/loader:                                                                                                                                                             724:38)
+0|galoremotion  |     at ModuleLoader.getModuleJobForImport (node:internal/modul                                                                                                                                                             es/esm/loader:320:38)
+0|galoremotion  |     at ModuleJob._link (node:internal/modules/esm/module_job:1                                                                                                                                                             82:49) {
+0|galoremotion  |   code: 'ERR_MODULE_NOT_FOUND'
+0|galoremotion  | }
+0|galoremotion  | Node.js v22.23.5
+0|galoremotion  | > react-example@0.0.0 start
+0|galoremotion  | > node server.ts
+0|galoremotion  | node:internal/modules/package_json_reader:314
+0|galoremotion  |   throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(ba                                                                                                                                                             se), null);
+0|galoremotion  |         ^
+0|galoremotion  | Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'dotenv' imp                                                                                                                                                             orted from /home/haeckz/galoremotion/server.ts
+0|galoremotion  |     at Object.getPackageJSONURL (node:internal/modules/package                                                                                                                                                             _json_reader:314:9)
+0|galoremotion  |     at packageResolve (node:internal/modules/esm/resolve:772:8                                                                                                                                                             1)
+0|galoremotion  |     at moduleResolve (node:internal/modules/esm/resolve:859:18                                                                                                                                                             )
+0|galoremotion  |     at defaultResolve (node:internal/modules/esm/resolve:989:1                                                                                                                                                             1)
+0|galoremotion  |     at #cachedDefaultResolve (node:internal/modules/esm/loader                                                                                                                                                             :747:20)
+0|galoremotion  |     at ModuleLoader.resolve (node:internal/modules/esm/loader:                                                                                                                                                             724:38)
+0|galoremotion  |     at ModuleLoader.getModuleJobForImport (node:internal/modul                                                                                                                                                             es/esm/loader:320:38)
+0|galoremotion  |     at ModuleJob._link (node:internal/modules/esm/module_job:1                                                                                                                                                             82:49) {
+0|galoremotion  |   code: 'ERR_MODULE_NOT_FOUND'
+0|galoremotion  | }
+0|galoremotion  | Node.js v22.23.5

@@ -2,6 +2,8 @@ import "dotenv/config";
 import express from "express";
 import type { NextFunction, Request, Response } from "express";
 import path from "path";
+import fs from "fs";
+import crypto from "crypto";
 import { fileURLToPath } from "url";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 
@@ -9,6 +11,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
+const DATA_DIR = path.resolve(__dirname, "data");
+const MEMBERSHIPS_FILE = path.join(DATA_DIR, "memberships.json");
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -149,6 +153,139 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
     status: 500,
     message: msg.length > 220 ? "Terjadi kendala sementara di server AI. Silakan coba lagi." : msg || "Terjadi kesalahan saat menghubungi layanan AI.",
   };
+}
+
+type StoredPlanId = "monthly" | "yearly";
+type StoredOrderStatus = "awaiting_payment" | "pending_verification" | "active" | "rejected";
+
+interface StoredMembershipOrder {
+  orderCode: string;
+  fullName: string;
+  email: string;
+  whatsapp: string;
+  planId: StoredPlanId;
+  planLabel: string;
+  basePrice: number;
+  uniqueCode: number;
+  exactAmount: number;
+  status: StoredOrderStatus;
+  createdAt: number;
+  confirmedAt?: number;
+  activatedAt?: number;
+  senderName?: string;
+  paymentMethod?: string;
+  amountPaid?: number;
+  transferDate?: string;
+  proofDataUrl?: string;
+  notes?: string;
+  rejectionReason?: string;
+  memberPass?: string;
+}
+
+function getMembershipPlans() {
+  const monthlyPrice = Math.max(10000, Number(process.env.MEMBER_PRICE_MONTHLY) || 99000);
+  const yearlyPrice = Math.max(50000, Number(process.env.MEMBER_PRICE_YEARLY) || 690000);
+  return [
+    {
+      id: "monthly" as const,
+      name: "Paid Member Bulanan",
+      durationLabel: "Aktif 30 hari",
+      price: monthlyPrice,
+      note: "Cocok untuk mulai rutin produksi video harian 1080p.",
+    },
+    {
+      id: "yearly" as const,
+      name: "Paid Member Tahunan",
+      durationLabel: "Aktif 12 bulan (Hemat 42%)",
+      price: yearlyPrice,
+      note: "Akses studio penuh sepanjang tahun tanpa perpanjangan bulanan.",
+    },
+  ];
+}
+
+function getPaymentDestination() {
+  return {
+    bankName: process.env.PAYMENT_BANK_NAME?.trim() || "Bank BCA",
+    accountNumber: process.env.PAYMENT_ACCOUNT_NUMBER?.trim() || "Hubungi Admin / Atur di .env",
+    accountHolder: process.env.PAYMENT_ACCOUNT_HOLDER?.trim() || "Galore Motion",
+    ewallet: process.env.PAYMENT_EWALLET?.trim() || "QRIS / Transfer Bank",
+    adminWhatsapp: (process.env.ADMIN_WHATSAPP?.trim() || "").replace(/[^\d]/g, ""),
+  };
+}
+
+function readOrders(): StoredMembershipOrder[] {
+  try {
+    if (!fs.existsSync(MEMBERSHIPS_FILE)) return [];
+    const raw = fs.readFileSync(MEMBERSHIPS_FILE, "utf8");
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as StoredMembershipOrder[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeOrders(orders: StoredMembershipOrder[]): void {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  const tmpFile = `${MEMBERSHIPS_FILE}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(orders, null, 2), "utf8");
+  fs.renameSync(tmpFile, MEMBERSHIPS_FILE);
+}
+
+function toPublicOrderSummary(order: StoredMembershipOrder) {
+  return {
+    orderCode: order.orderCode,
+    fullName: order.fullName,
+    email: order.email,
+    whatsapp: order.whatsapp,
+    planId: order.planId,
+    planLabel: order.planLabel,
+    basePrice: order.basePrice,
+    uniqueCode: order.uniqueCode,
+    exactAmount: order.exactAmount,
+    status: order.status,
+    createdAt: order.createdAt,
+    confirmedAt: order.confirmedAt,
+    activatedAt: order.activatedAt,
+    senderName: order.senderName,
+    paymentMethod: order.paymentMethod,
+    amountPaid: order.amountPaid,
+    transferDate: order.transferDate,
+    notes: order.notes,
+    rejectionReason: order.rejectionReason,
+  };
+}
+
+function timingSafeEqualsText(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function requireAdminKey(req: Request, res: Response): boolean {
+  const configured = process.env.ADMIN_KEY?.trim();
+  if (!configured) {
+    res.status(503).json({
+      error: "ADMIN_KEY belum diatur di file .env server. Tambahkan ADMIN_KEY untuk mengaktifkan verifikasi admin.",
+    });
+    return false;
+  }
+  const provided = String(req.header("x-admin-key") || "").trim();
+  if (!provided || !timingSafeEqualsText(provided, configured)) {
+    res.status(401).json({ error: "Kunci Admin tidak valid." });
+    return false;
+  }
+  return true;
+}
+
+function generateUniqueOrderCode(existing: StoredMembershipOrder[]): string {
+  for (let i = 0; i < 12; i++) {
+    const code = `GLM-${crypto.randomInt(100000, 999999)}`;
+    if (!existing.some((o) => o.orderCode === code)) return code;
+  }
+  return `GLM-${Date.now().toString().slice(-6)}`;
 }
 
 async function createServer() {
@@ -417,6 +554,286 @@ Pilih strokeStyle dari: "hand_drawn", "cutout_shadow", "technical_line", "ui_car
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
     }
+  });
+
+  // 5. Membership & Payment Configuration
+  app.get("/api/membership/config", (_req: Request, res: Response) => {
+    res.json({
+      plans: getMembershipPlans(),
+      payment: getPaymentDestination(),
+    });
+  });
+
+  // 6. Register Paid Member Order (does NOT activate member until paid + verified)
+  app.post("/api/membership/register", (req: Request, res: Response) => {
+    const body = req.body ?? {};
+    const fullName = String(body.fullName || "").trim();
+    const email = String(body.email || "").trim().toLowerCase();
+    const whatsapp = String(body.whatsapp || "").replace(/[^\d+]/g, "").trim();
+    const planId: StoredPlanId = body.planId === "yearly" ? "yearly" : "monthly";
+
+    if (fullName.length < 2 || fullName.length > 80) {
+      res.status(400).json({ error: "Isi nama lengkap minimal 2 karakter." });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: "Format email tidak valid." });
+      return;
+    }
+    const digitCount = whatsapp.replace(/\D/g, "").length;
+    if (digitCount < 9 || digitCount > 16) {
+      res.status(400).json({ error: "Nomor WhatsApp harus 9–16 digit." });
+      return;
+    }
+
+    const plans = getMembershipPlans();
+    const selectedPlan = plans.find((p) => p.id === planId) || plans[0];
+    const orders = readOrders();
+    const orderCode = generateUniqueOrderCode(orders);
+    const uniqueCode = crypto.randomInt(105, 995);
+    const newOrder: StoredMembershipOrder = {
+      orderCode,
+      fullName,
+      email,
+      whatsapp,
+      planId: selectedPlan.id,
+      planLabel: selectedPlan.name,
+      basePrice: selectedPlan.price,
+      uniqueCode,
+      exactAmount: selectedPlan.price + uniqueCode,
+      status: "awaiting_payment",
+      createdAt: Date.now(),
+    };
+
+    orders.unshift(newOrder);
+    writeOrders(orders);
+    res.json({ order: toPublicOrderSummary(newOrder) });
+  });
+
+  // 7. Submit Payment Confirmation (/konfirmasi)
+  app.post("/api/membership/confirm", (req: Request, res: Response) => {
+    const body = req.body ?? {};
+    const rawOrderCode = String(body.orderCode || "").trim().toUpperCase();
+    const email = String(body.email || "").trim().toLowerCase();
+    const senderName = String(body.senderName || "").trim();
+    const whatsapp = String(body.whatsapp || "").replace(/[^\d+]/g, "").trim();
+    const paymentMethod = String(body.paymentMethod || "").trim();
+    const amountPaid = Number(body.amountPaid);
+    const transferDate = String(body.transferDate || "").trim();
+    const notes = String(body.notes || "").trim().slice(0, 400);
+    const proofDataUrl = typeof body.proofDataUrl === "string" ? body.proofDataUrl.trim() : "";
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: "Format email terdaftar tidak valid." });
+      return;
+    }
+    if (senderName.length < 2 || senderName.length > 80) {
+      res.status(400).json({ error: "Isi nama pemilik rekening / pengirim." });
+      return;
+    }
+    if (whatsapp.replace(/\D/g, "").length < 9) {
+      res.status(400).json({ error: "Isi nomor WhatsApp aktif." });
+      return;
+    }
+    if (!paymentMethod) {
+      res.status(400).json({ error: "Pilih metode atau bank tujuan transfer." });
+      return;
+    }
+    if (!Number.isFinite(amountPaid) || amountPaid < 1000) {
+      res.status(400).json({ error: "Nominal transfer tidak valid." });
+      return;
+    }
+    if (!transferDate) {
+      res.status(400).json({ error: "Pilih tanggal transfer." });
+      return;
+    }
+    if (proofDataUrl) {
+      if (!/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(proofDataUrl)) {
+        res.status(400).json({ error: "Bukti transfer harus berupa gambar JPG, PNG, atau WebP." });
+        return;
+      }
+      if (proofDataUrl.length > 3_600_000) {
+        res.status(400).json({ error: "Ukuran file bukti transfer maksimal 2,5 MB." });
+        return;
+      }
+    }
+
+    const orders = readOrders();
+    let idx = -1;
+    if (rawOrderCode) {
+      idx = orders.findIndex((o) => o.orderCode.toUpperCase() === rawOrderCode);
+    }
+    if (idx === -1) {
+      idx = orders.findIndex(
+        (o) => o.email === email && (o.status === "awaiting_payment" || o.status === "rejected")
+      );
+    }
+
+    if (idx !== -1 && orders[idx].status === "active") {
+      res.json({ order: toPublicOrderSummary(orders[idx]) });
+      return;
+    }
+
+    const now = Date.now();
+    if (idx !== -1) {
+      orders[idx] = {
+        ...orders[idx],
+        email,
+        whatsapp,
+        senderName,
+        paymentMethod,
+        amountPaid,
+        transferDate,
+        notes,
+        proofDataUrl: proofDataUrl || orders[idx].proofDataUrl,
+        status: "pending_verification",
+        confirmedAt: now,
+        rejectionReason: undefined,
+      };
+      writeOrders(orders);
+      res.json({ order: toPublicOrderSummary(orders[idx]) });
+      return;
+    }
+
+    // Allow direct payment confirmation on /konfirmasi even if user didn't pre-register
+    const plans = getMembershipPlans();
+    const matchedPlan =
+      amountPaid >= plans[1].price - 5000 ? plans[1] : plans[0];
+    const orderCode = generateUniqueOrderCode(orders);
+    const created: StoredMembershipOrder = {
+      orderCode,
+      fullName: senderName,
+      email,
+      whatsapp,
+      planId: matchedPlan.id,
+      planLabel: matchedPlan.name,
+      basePrice: matchedPlan.price,
+      uniqueCode: 0,
+      exactAmount: amountPaid,
+      status: "pending_verification",
+      createdAt: now,
+      confirmedAt: now,
+      senderName,
+      paymentMethod,
+      amountPaid,
+      transferDate,
+      proofDataUrl: proofDataUrl || undefined,
+      notes,
+    };
+    orders.unshift(created);
+    writeOrders(orders);
+    res.json({ order: toPublicOrderSummary(created) });
+  });
+
+  // 8. Public Order Status Lookup
+  app.post("/api/membership/status", (req: Request, res: Response) => {
+    const query = String(req.body?.query || "").trim();
+    if (!query) {
+      res.status(400).json({ error: "Masukkan Kode Order atau Email yang terdaftar." });
+      return;
+    }
+    const normalized = query.toLowerCase();
+    const orders = readOrders();
+    const found =
+      orders.find((o) => o.orderCode.toLowerCase() === normalized) ||
+      orders.find((o) => o.email.toLowerCase() === normalized);
+
+    if (!found) {
+      res.status(404).json({ error: "Data pendaftaran atau konfirmasi tidak ditemukan." });
+      return;
+    }
+    res.json({ order: toPublicOrderSummary(found) });
+  });
+
+  // 9. Activate / Login Paid Member via Verified Email + Member Code
+  app.post("/api/membership/activate", (req: Request, res: Response) => {
+    const email = String(req.body?.email || "").trim().toLowerCase();
+    const memberCode = String(req.body?.memberCode || "").trim().toUpperCase();
+    if (!email || !memberCode) {
+      res.status(400).json({ error: "Masukkan Email dan Kode Akses Member." });
+      return;
+    }
+
+    const orders = readOrders();
+    const found = orders.find(
+      (o) =>
+        o.email.toLowerCase() === email &&
+        o.status === "active" &&
+        typeof o.memberPass === "string" &&
+        timingSafeEqualsText(o.memberPass.toUpperCase(), memberCode)
+    );
+
+    if (!found) {
+      res.status(401).json({
+        error: "Email atau Kode Akses Member belum aktif. Pastikan pembayaran sudah diverifikasi admin.",
+      });
+      return;
+    }
+
+    res.json({
+      active: true,
+      member: {
+        email: found.email,
+        fullName: found.fullName,
+        orderCode: found.orderCode,
+        planLabel: found.planLabel,
+        memberCode: found.memberPass,
+        activatedAt: found.activatedAt || Date.now(),
+      },
+    });
+  });
+
+  // 10. Admin Verification Console Endpoints (/admin)
+  app.get("/api/admin/orders", (req: Request, res: Response) => {
+    if (!requireAdminKey(req, res)) return;
+    const orders = readOrders();
+    res.json({ orders });
+  });
+
+  app.post("/api/admin/orders/:orderCode/approve", (req: Request, res: Response) => {
+    if (!requireAdminKey(req, res)) return;
+    const code = String(req.params.orderCode || "").trim().toUpperCase();
+    const orders = readOrders();
+    const idx = orders.findIndex((o) => o.orderCode.toUpperCase() === code);
+    if (idx === -1) {
+      res.status(404).json({ error: "Order tidak ditemukan." });
+      return;
+    }
+
+    const existingPass = orders[idx].memberPass;
+    const memberPass =
+      existingPass || `GLM-PRO-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+
+    orders[idx] = {
+      ...orders[idx],
+      status: "active",
+      activatedAt: orders[idx].activatedAt || Date.now(),
+      memberPass,
+      rejectionReason: undefined,
+    };
+    writeOrders(orders);
+    res.json({ order: orders[idx] });
+  });
+
+  app.post("/api/admin/orders/:orderCode/reject", (req: Request, res: Response) => {
+    if (!requireAdminKey(req, res)) return;
+    const code = String(req.params.orderCode || "").trim().toUpperCase();
+    const reason = String(req.body?.reason || "Bukti pembayaran belum sesuai.").trim().slice(0, 240);
+    const orders = readOrders();
+    const idx = orders.findIndex((o) => o.orderCode.toUpperCase() === code);
+    if (idx === -1) {
+      res.status(404).json({ error: "Order tidak ditemukan." });
+      return;
+    }
+
+    orders[idx] = {
+      ...orders[idx],
+      status: "rejected",
+      rejectionReason: reason,
+      memberPass: undefined,
+    };
+    writeOrders(orders);
+    res.json({ order: orders[idx] });
   });
 
   // Never let unmatched /api routes fall through to SPA HTML

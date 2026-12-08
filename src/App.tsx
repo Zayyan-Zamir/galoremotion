@@ -1,21 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Crown, FolderOpen, Play, Sparkles, X } from "lucide-react";
+import { ArrowLeft, Crown, FolderOpen, LogOut, Play, Sparkles, X } from "lucide-react";
+import { AdminOrdersPage } from "./components/AdminOrdersPage";
+import { ConfirmationPage, ConfirmationPrefill } from "./components/ConfirmationPage";
 import { LandingPage, MembershipTier } from "./components/LandingPage";
+import { MemberCheckoutModal } from "./components/MemberCheckoutModal";
 import { ProjectsDrawer } from "./components/ProjectsDrawer";
 import { StepPreviewExport } from "./components/StepPreviewExport";
 import { StepScriptAudio } from "./components/StepScriptAudio";
 import { StepStyleBrand } from "./components/StepStyleBrand";
 import { StepTopicIdeas } from "./components/StepTopicIdeas";
 import { BUILTIN_STYLES, createBlankProject, createSampleProjects } from "./data/presets";
+import { MemberSession } from "./types/membership";
 import { MotionProject, SceneItem, VideoIdea } from "./types/motion";
 import { postJson } from "./utils/apiClient";
 
 const STORAGE_KEY = "galore_motion_projects_v1";
 const LEGACY_STORAGE_KEY = "satset_motion_projects_v1";
-const TIER_STORAGE_KEY = "galore_motion_tier_v1";
+const MEMBER_SESSION_KEY = "galore_motion_member_v1";
 const TRIAL_EXPORTS_STORAGE_KEY = "galore_motion_trial_exports_v1";
 
-type AppView = "beranda" | "studio";
+type AppView = "beranda" | "studio" | "konfirmasi" | "admin";
 type StudioStep = 1 | 2 | 3 | 4;
 
 const STEPS: { id: StudioStep; label: string }[] = [
@@ -31,6 +35,14 @@ const LANDING_LINKS: { href: string; label: string }[] = [
   { href: "#cara", label: "Cara Kerja" },
   { href: "#paket", label: "Trial & Paket" },
 ];
+
+function resolveInitialView(): AppView {
+  if (typeof window === "undefined") return "beranda";
+  const path = window.location.pathname.toLowerCase();
+  if (path === "/konfirmasi" || path === "/konfirmasi/") return "konfirmasi";
+  if (path === "/admin" || path === "/admin/") return "admin";
+  return "beranda";
+}
 
 export default function App() {
   const [projects, setProjects] = useState<MotionProject[]>(() => {
@@ -51,14 +63,22 @@ export default function App() {
     return createSampleProjects();
   });
 
-  const [tier, setTier] = useState<MembershipTier>(() => {
+  const [memberSession, setMemberSession] = useState<MemberSession | null>(() => {
     try {
-      const saved = localStorage.getItem(TIER_STORAGE_KEY);
-      return saved === "member" ? "member" : "trial";
+      // Clean up legacy free-toggle key so unverified users stay on Trial
+      localStorage.removeItem("galore_motion_tier_v1");
+      const raw = localStorage.getItem(MEMBER_SESSION_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as MemberSession;
+        if (parsed?.email && parsed?.memberCode) return parsed;
+      }
     } catch {
-      return "trial";
+      // ignore storage errors
     }
+    return null;
   });
+
+  const tier: MembershipTier = memberSession ? "member" : "trial";
 
   const [trialExportsUsed, setTrialExportsUsed] = useState<number>(() => {
     try {
@@ -69,12 +89,51 @@ export default function App() {
     }
   });
 
-  const [view, setView] = useState<AppView>("beranda");
+  const [view, setView] = useState<AppView>(resolveInitialView);
   const [activeProjectId, setActiveProjectId] = useState<string>(() => projects[0]?.id ?? "");
   const [step, setStep] = useState<StudioStep>(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutTab, setCheckoutTab] = useState<"register" | "login">("register");
+  const [confirmationPrefill, setConfirmationPrefill] = useState<ConfirmationPrefill | null>(null);
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
   const [scriptError, setScriptError] = useState<string | null>(null);
+
+  // Sync browser URL on back/forward navigation
+  useEffect(() => {
+    const onPopState = () => {
+      setView(resolveInitialView());
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  // Re-validate stored Paid Member pass with server on startup
+  useEffect(() => {
+    if (!memberSession) return;
+    postJson<{ active: boolean; member: MemberSession }>("/api/membership/activate", {
+      email: memberSession.email,
+      memberCode: memberSession.memberCode,
+    })
+      .then((res) => {
+        if (res.active && res.member) {
+          setMemberSession(res.member);
+        }
+      })
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : "";
+        if (msg.includes("belum aktif") || msg.includes("401")) {
+          setMemberSession(null);
+          try {
+            localStorage.removeItem(MEMBER_SESSION_KEY);
+          } catch {
+            // ignore
+          }
+        }
+      });
+    // run once on mount to verify persisted session
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     try {
@@ -86,11 +145,15 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(TIER_STORAGE_KEY, tier);
+      if (memberSession) {
+        localStorage.setItem(MEMBER_SESSION_KEY, JSON.stringify(memberSession));
+      } else {
+        localStorage.removeItem(MEMBER_SESSION_KEY);
+      }
     } catch {
       // ignore quota errors
     }
-  }, [tier]);
+  }, [memberSession]);
 
   useEffect(() => {
     try {
@@ -117,31 +180,58 @@ export default function App() {
     );
   };
 
+  const navigatePath = (targetPath: "/" | "/konfirmasi" | "/admin", nextView: AppView) => {
+    if (typeof window !== "undefined" && window.location.pathname !== targetPath) {
+      window.history.pushState(null, "", targetPath);
+    }
+    setView(nextView);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const openStudioView = (nextStep?: StudioStep) => {
     setScriptError(null);
     if (nextStep) setStep(nextStep);
+    if (typeof window !== "undefined" && window.location.pathname !== "/") {
+      window.history.pushState(null, "", "/");
+    }
     setView("studio");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const openBerandaView = () => {
-    setView("beranda");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    navigatePath("/", "beranda");
+  };
+
+  const openConfirmationView = (prefill?: ConfirmationPrefill) => {
+    if (prefill) setConfirmationPrefill(prefill);
+    navigatePath("/konfirmasi", "konfirmasi");
+  };
+
+  const openAdminView = () => {
+    navigatePath("/admin", "admin");
   };
 
   const handleStartTrial = () => {
-    if (tier !== "member") {
-      setTier("trial");
-    }
     openStudioView(1);
   };
 
-  const handleEnterMemberStudio = (initialStyleId?: string) => {
-    setTier("member");
-    if (initialStyleId) {
-      updateActiveProject({ styleId: initialStyleId });
+  const handleRequestPaidMember = () => {
+    if (tier === "member") {
+      openStudioView(1);
+      return;
     }
-    openStudioView(1);
+    setCheckoutTab("register");
+    setCheckoutOpen(true);
+  };
+
+  const handleMemberActivated = (session: MemberSession) => {
+    setMemberSession(session);
+    setCheckoutOpen(false);
+    openStudioView(step);
+  };
+
+  const handleLogoutMember = () => {
+    setMemberSession(null);
   };
 
   const handleSelectDemoStyle = (styleId: string) => {
@@ -256,20 +346,8 @@ export default function App() {
             Galore Motion
           </button>
 
-          {/* Zone 2: Beranda Links OR 4-Step Studio Tabs */}
-          {view === "beranda" ? (
-            <nav aria-label="Navigasi Beranda" className="hidden items-center gap-6 md:flex">
-              {LANDING_LINKS.map((item) => (
-                <a
-                  key={item.href}
-                  href={item.href}
-                  className="text-xs font-extrabold text-[#94a3b8] transition hover:text-[#00f0ff] whitespace-nowrap shrink-0"
-                >
-                  {item.label}
-                </a>
-              ))}
-            </nav>
-          ) : (
+          {/* Zone 2: Beranda / Subpage Links OR 4-Step Studio Tabs */}
+          {view === "studio" ? (
             <nav
               aria-label="Tahapan Studio"
               className="hidden items-center gap-1 rounded-xl border border-white/10 bg-[#070912]/80 p-1 lg:flex"
@@ -303,19 +381,28 @@ export default function App() {
                 );
               })}
             </nav>
+          ) : (
+            <nav aria-label="Navigasi Beranda" className="hidden items-center gap-6 md:flex">
+              {LANDING_LINKS.map((item) => (
+                <a
+                  key={item.href}
+                  href={`/${item.href}`}
+                  onClick={(e) => {
+                    if (view !== "beranda") {
+                      e.preventDefault();
+                      openBerandaView();
+                    }
+                  }}
+                  className="text-xs font-extrabold text-[#94a3b8] transition hover:text-[#00f0ff] whitespace-nowrap shrink-0"
+                >
+                  {item.label}
+                </a>
+              ))}
+            </nav>
           )}
 
           {/* Zone 3: Single Primary Action */}
-          {view === "beranda" ? (
-            <button
-              type="button"
-              onClick={() => openStudioView(1)}
-              className="galore-btn inline-flex items-center gap-2 rounded-xl border-[#00f0ff]/60 bg-[#00f0ff] px-4 py-2 text-xs font-extrabold text-[#060913] shadow-[0_0_16px_rgba(0,240,255,0.4)] whitespace-nowrap shrink-0"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              {tier === "member" ? "Masuk Studio" : "Buka Studio"}
-            </button>
-          ) : (
+          {view === "studio" ? (
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
@@ -323,6 +410,15 @@ export default function App() {
             >
               <FolderOpen className="h-4 w-4 text-[#00f0ff]" />
               Proyek Saya
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openStudioView(1)}
+              className="galore-btn inline-flex items-center gap-2 rounded-xl border-[#00f0ff]/60 bg-[#00f0ff] px-4 py-2 text-xs font-extrabold text-[#060913] shadow-[0_0_16px_rgba(0,240,255,0.4)] whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {tier === "member" ? "Masuk Studio" : "Buka Studio"}
             </button>
           )}
         </header>
@@ -355,15 +451,32 @@ export default function App() {
 
       {/* Main Content */}
       <main className="mx-auto w-full min-w-0 max-w-[1240px] flex-1 px-4 pt-6 pb-16 sm:px-6">
-        {view === "beranda" ? (
+        {view === "konfirmasi" && (
+          <ConfirmationPage
+            prefill={confirmationPrefill}
+            onBackBeranda={openBerandaView}
+            onOpenRegisterModal={() => {
+              setCheckoutTab("register");
+              setCheckoutOpen(true);
+            }}
+            onMemberActivated={handleMemberActivated}
+          />
+        )}
+
+        {view === "admin" && <AdminOrdersPage onBackBeranda={openBerandaView} />}
+
+        {view === "beranda" && (
           <LandingPage
             tier={tier}
             trialExportsUsed={trialExportsUsed}
             onStartTrial={handleStartTrial}
-            onEnterMemberStudio={handleEnterMemberStudio}
+            onRequestPaidMember={handleRequestPaidMember}
+            onGoConfirmation={() => openConfirmationView()}
             onSelectDemoStyle={handleSelectDemoStyle}
           />
-        ) : (
+        )}
+
+        {view === "studio" && (
           <>
             {/* Compact Studio Tier & Navigation Bar */}
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0c1120]/90 px-4 py-2.5 text-xs">
@@ -377,10 +490,10 @@ export default function App() {
                   Beranda & Demo
                 </button>
                 <span className="text-white/20">·</span>
-                {tier === "member" ? (
+                {tier === "member" && memberSession ? (
                   <span className="inline-flex items-center gap-1.5 font-extrabold text-[#00f0ff]">
                     <Crown className="h-3.5 w-3.5" />
-                    Paid Member Aktif · Studio penuh & export 1080p tanpa batas
+                    Paid Member ({memberSession.email}) · 1080p tanpa batas
                   </span>
                 ) : (
                   <span className="font-semibold text-[#cbd5e1]">
@@ -392,14 +505,35 @@ export default function App() {
                 )}
               </div>
 
-              {tier === "trial" && (
+              {tier === "trial" ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openConfirmationView()}
+                    className="font-bold text-[#94a3b8] underline hover:text-[#22ff88]"
+                  >
+                    Konfirmasi Bayar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCheckoutTab("register");
+                      setCheckoutOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#facc15]/50 bg-[#facc15]/15 px-3 py-1.5 font-extrabold text-[#facc15] transition hover:bg-[#facc15] hover:text-[#060913]"
+                  >
+                    <Crown className="h-3.5 w-3.5" />
+                    Daftar Paid Member
+                  </button>
+                </div>
+              ) : (
                 <button
                   type="button"
-                  onClick={() => setTier("member")}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#facc15]/50 bg-[#facc15]/15 px-3 py-1.5 font-extrabold text-[#facc15] transition hover:bg-[#facc15] hover:text-[#060913]"
+                  onClick={handleLogoutMember}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#141c31] px-3 py-1.5 font-bold text-[#cbd5e1] transition hover:border-[#ff2e93] hover:text-[#ff8ac2]"
                 >
-                  <Crown className="h-3.5 w-3.5" />
-                  Aktifkan Paid Member
+                  <LogOut className="h-3.5 w-3.5" />
+                  Keluar Member
                 </button>
               )}
             </div>
@@ -464,7 +598,10 @@ export default function App() {
                 tier={tier}
                 trialExportsUsed={trialExportsUsed}
                 onExportCompleted={() => setTrialExportsUsed((n) => n + 1)}
-                onUpgradeToMember={() => setTier("member")}
+                onUpgradeToMember={() => {
+                  setCheckoutTab("register");
+                  setCheckoutOpen(true);
+                }}
               />
             )}
           </>
@@ -474,7 +611,40 @@ export default function App() {
       <footer className="border-t border-white/10 bg-[#070912]/80 py-5">
         <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-4 px-6 text-xs font-medium text-[#94a3b8]">
           <span className="font-[var(--font-display)] text-sm font-bold text-[#00f0ff]">Galore Motion</span>
-          <span>Video motion graphics neon instan · Semua proyek tersimpan otomatis di browser</span>
+          <div className="flex flex-wrap items-center gap-4">
+            <a
+              href="/"
+              onClick={(e) => {
+                e.preventDefault();
+                openBerandaView();
+              }}
+              className="hover:text-[#00f0ff]"
+            >
+              Beranda
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="/konfirmasi"
+              onClick={(e) => {
+                e.preventDefault();
+                openConfirmationView();
+              }}
+              className="hover:text-[#00f0ff]"
+            >
+              Konfirmasi Pembayaran
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="/admin"
+              onClick={(e) => {
+                e.preventDefault();
+                openAdminView();
+              }}
+              className="hover:text-[#00f0ff]"
+            >
+              Admin
+            </a>
+          </div>
         </div>
       </footer>
 
@@ -487,14 +657,25 @@ export default function App() {
           setActiveProjectId(id);
           const found = projects.find((p) => p.id === id);
           setStep(found && found.scenes.length > 0 ? 4 : 1);
-          setView("studio");
+          openStudioView(found && found.scenes.length > 0 ? 4 : 1);
         }}
         onCreateProject={handleCreateProject}
         onDeleteProject={handleDeleteProject}
         tier={tier}
         trialProjectLimitReached={trialProjectLimitReached}
-        onUpgradeToMember={() => setTier("member")}
+        onUpgradeToMember={() => {
+          setCheckoutTab("register");
+          setCheckoutOpen(true);
+        }}
         onGoBeranda={openBerandaView}
+      />
+
+      <MemberCheckoutModal
+        open={checkoutOpen}
+        initialTab={checkoutTab}
+        onClose={() => setCheckoutOpen(false)}
+        onGoConfirmation={(prefill) => openConfirmationView(prefill)}
+        onMemberActivated={handleMemberActivated}
       />
     </div>
   );

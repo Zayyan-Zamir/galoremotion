@@ -30,7 +30,8 @@ interface LandingPageProps {
   tier: MembershipTier;
   trialExportsUsed: number;
   onStartTrial: () => void;
-  onEnterMemberStudio: (initialStyleId?: string) => void;
+  onRequestPaidMember: () => void;
+  onGoConfirmation: () => void;
   onSelectDemoStyle: (styleId: string) => void;
 }
 
@@ -361,7 +362,8 @@ export function LandingPage({
   tier,
   trialExportsUsed,
   onStartTrial,
-  onEnterMemberStudio,
+  onRequestPaidMember,
+  onGoConfirmation,
   onSelectDemoStyle,
 }: LandingPageProps) {
   const sampleProjects = useMemo(() => createSampleProjects(), []);
@@ -839,14 +841,24 @@ export function LandingPage({
               </ul>
             </div>
 
-            <button
-              type="button"
-              onClick={() => onEnterMemberStudio()}
-              className="galore-btn mt-6 flex w-full items-center justify-center gap-2 rounded-xl border-[#00f0ff]/75 bg-[#00f0ff] px-4 py-3 text-xs font-extrabold text-[#060913] shadow-[0_0_20px_rgba(0,240,255,0.4)] sm:text-sm"
-            >
-              {tier === "member" ? "Buka Studio Member" : "Aktifkan & Masuk Studio Member"}
-              <ArrowRight className="h-4 w-4" />
-            </button>
+            <div className="mt-6 space-y-2.5">
+              <button
+                type="button"
+                onClick={onRequestPaidMember}
+                className="galore-btn flex w-full items-center justify-center gap-2 rounded-xl border-[#00f0ff]/75 bg-[#00f0ff] px-4 py-3 text-xs font-extrabold text-[#060913] shadow-[0_0_20px_rgba(0,240,255,0.4)] sm:text-sm"
+              >
+                {tier === "member" ? "Buka Studio Member" : "Daftar Paid Member"}
+                <ArrowRight className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={onGoConfirmation}
+                className="block w-full text-center text-xs font-bold text-[#94a3b8] transition hover:text-[#22ff88]"
+              >
+                Sudah bayar? Konfirmasi & aktivasi di <span className="underline">/konfirmasi</span>
+              </button>
+            </div>
           </div>
         </div>
       </section>

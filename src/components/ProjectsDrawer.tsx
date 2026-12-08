@@ -59,11 +59,14 @@ export function ProjectsDrawer({
             {onUpgradeToMember && (
               <button
                 type="button"
-                onClick={onUpgradeToMember}
+                onClick={() => {
+                  onClose();
+                  onUpgradeToMember();
+                }}
                 className="galore-btn mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border-[#facc15]/60 bg-[#facc15] px-4 py-2.5 text-xs font-extrabold text-[#060913]"
               >
                 <Crown className="h-3.5 w-3.5" />
-                Aktifkan Paid Member untuk Unlimited
+                Daftar / Aktivasi Paid Member
               </button>
             )}
           </div>

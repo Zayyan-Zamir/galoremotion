@@ -230,15 +230,11 @@ export function StepPreviewExport({
               {onUpgradeToMember && (
                 <button
                   type="button"
-                  onClick={() => {
-                    onUpgradeToMember();
-                    setShowMemberHint(false);
-                    setResolution("1080p");
-                  }}
+                  onClick={onUpgradeToMember}
                   className="galore-btn mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border-[#facc15]/60 bg-[#facc15] px-3 py-2 text-xs font-extrabold text-[#060913]"
                 >
                   <Crown className="h-3.5 w-3.5" />
-                  Aktifkan Paid Member Sekarang
+                  Daftar / Aktivasi Paid Member
                 </button>
               )}
             </div>
