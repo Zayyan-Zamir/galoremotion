@@ -20,7 +20,8 @@ export type PatternType =
   | "glass_aurora"
   | "chalkboard_dust"
   | "comic_halftone"
-  | "editorial_lines";
+  | "editorial_lines"
+  | "washi_sobekan";
 
 export type StrokeStyle =
   | "hand_drawn"
@@ -31,7 +32,59 @@ export type StrokeStyle =
   | "continuous_line"
   | "brutalist_hard"
   | "glass_frost"
-  | "chalk_sketch";
+  | "chalk_sketch"
+  | "ripped_paper";
+
+export type SfxName =
+  | "whoosh"
+  | "pop"
+  | "pageflip"
+  | "sparkle"
+  | "tick"
+  | "click"
+  | "tada"
+  | "ding"
+  | "thud"
+  | "kucing";
+
+export interface SfxCue {
+  name: SfxName;
+  atSec: number;
+  volume?: number;
+  pitch?: number;
+}
+
+export type SceneMood = "auto" | "paper" | "dusk" | "night";
+
+export type Illustration2dId =
+  | "auto"
+  | "none"
+  | "cat_box"
+  | "cozy_bed"
+  | "note_question"
+  | "stress_corner"
+  | "shield_wall"
+  | "heat_warm"
+  | "laptop_tabs"
+  | "clock_timer"
+  | "coffee_steam"
+  | "food_promo"
+  | "chart_growth"
+  | "lightbulb_idea"
+  | "brain_focus"
+  | "phone_viral"
+  | "money_save"
+  | "rocket_boost"
+  | "science_flask"
+  | "megaphone_cta"
+  | "heart_care"
+  | "book_story";
+
+export interface MoodBgSpec {
+  paper?: { top: string; bottom: string };
+  dusk?: { top: string; bottom: string };
+  night?: { top: string; bottom: string };
+}
 
 export interface VisualStyle {
   id: string;
@@ -47,6 +100,7 @@ export interface VisualStyle {
   strokeStyle: StrokeStyle;
   isDark: boolean;
   isCustom?: boolean;
+  bgSpec?: MoodBgSpec;
 }
 
 export interface VideoIdea {
@@ -71,6 +125,11 @@ export interface SceneItem {
   durationSec: number;
   audioDataUrl?: string;
   audioSource?: "ai" | "mic" | "upload";
+  illustration2d?: Illustration2dId;
+  sceneMood?: SceneMood;
+  sfxCues?: SfxCue[];
+  customCode?: string;
+  customCodeRatio?: AspectRatio;
 }
 
 export interface ProjectPhoto {
@@ -81,6 +140,7 @@ export interface ProjectPhoto {
 
 export type SubtitleStyle =
   | "handwritten"
+  | "stiker_kertas"
   | "boxed"
   | "karaoke_pop"
   | "neon_pill"
@@ -90,6 +150,7 @@ export type SubtitleStyle =
   | "typewriter"
   | "minimal"
   | "off";
+
 export type MusicMood = "none" | "lofi" | "upbeat" | "ambient";
 export type VoiceName = "Kore" | "Puck" | "Charon" | "Fenrir" | "Zephyr";
 export type ExportResolution = "720p" | "1080p";
@@ -114,6 +175,9 @@ export interface MotionProject {
   voiceName: VoiceName;
   speakingStyle: string;
   musicMood: MusicMood;
+  sfxEnabled?: boolean;
+  sfxVolume?: number;
+  illustration2dEnabled?: boolean;
   photos: ProjectPhoto[];
   updatedAt: number;
 }

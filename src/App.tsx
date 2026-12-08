@@ -333,6 +333,31 @@ export default function App() {
     setStep(1);
   };
 
+  const handleImportProject = (imported: MotionProject) => {
+    const canReplaceStarter =
+      tier === "trial" &&
+      projects.length === 1 &&
+      projects[0].scenes.length === 0 &&
+      !projects[0].topic.trim();
+
+    if (trialProjectLimitReached && !canReplaceStarter) {
+      setDrawerOpen(true);
+      return;
+    }
+
+    if (canReplaceStarter) {
+      const merged: MotionProject = { ...imported, id: projects[0].id };
+      setProjects([merged]);
+      setActiveProjectId(merged.id);
+      setStep(merged.scenes.length > 0 ? 4 : 1);
+      return;
+    }
+
+    setProjects((prev) => [imported, ...prev]);
+    setActiveProjectId(imported.id);
+    setStep(imported.scenes.length > 0 ? 4 : 1);
+  };
+
   const handleDuplicateProject = () => {
     if (!activeProject || trialProjectLimitReached) {
       if (trialProjectLimitReached) setDrawerOpen(true);
@@ -654,6 +679,7 @@ export default function App() {
             {step === 2 && activeProject && (
               <StepScriptAudio
                 project={activeProject}
+                activeStyleName={activeStyle.name}
                 onUpdateProject={updateActiveProject}
                 onGenerateScriptFromIdea={handleGenerateScriptFromIdea}
                 onClearScriptError={() => setScriptError(null)}
@@ -668,6 +694,8 @@ export default function App() {
                 project={activeProject}
                 activeStyle={activeStyle}
                 onUpdateProject={updateActiveProject}
+                onImportProject={handleImportProject}
+                trialProjectLimitReached={trialProjectLimitReached}
                 onBack={() => goToStep(2)}
                 onNext={() => goToStep(4)}
               />
@@ -769,6 +797,7 @@ export default function App() {
           openStudioView(found && found.scenes.length > 0 ? 4 : 1);
         }}
         onCreateProject={handleCreateProject}
+        onImportProject={handleImportProject}
         onDeleteProject={handleDeleteProject}
         tier={tier}
         trialProjectLimitReached={trialProjectLimitReached}

@@ -36,6 +36,20 @@ interface LandingPageProps {
 }
 
 const DEMO_SCENES: Record<string, SceneItem> = {
+  sobekan: {
+    id: "demo-sobekan",
+    headline: "Selalu milih kardus?",
+    narasi: "Pernah heran gak kenapa kucing selalu milih masuk kardus?",
+    visualCue: "",
+    motionPreset: "kinetic_type",
+    illustration2d: "cat_box",
+    sceneMood: "paper",
+    statValue: "",
+    statLabel: "",
+    bullets: [],
+    photoIndex: -1,
+    durationSec: 4,
+  },
   scribble3d: {
     id: "demo-scribble",
     headline: "Mulai dari langkah kecil",
@@ -213,7 +227,8 @@ function LiveDemoCanvas({ style, phaseOffset = 0 }: { style: VisualStyle; phaseO
         style,
         accentColor: style.accentColor,
         brandName: "@galoremotion",
-        subtitleStyle: "handwritten",
+        subtitleStyle: style.id === "sobekan" ? "stiker_kertas" : "handwritten",
+        illustration2dEnabled: true,
         loadedImages: new Map(),
         photoUrls: [],
       });

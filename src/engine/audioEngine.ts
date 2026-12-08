@@ -1,6 +1,7 @@
 import { getExportDimensions } from "../data/presets";
 import { ExportResolution, MotionProject, VisualStyle } from "../types/motion";
 import { renderMotionFrame } from "./canvasRenderer";
+import { resolveSceneSfxCues, scheduleSfxInAudioContext } from "./sfxEngine";
 
 export function getAudioDurationSec(dataUrl: string): Promise<number> {
   return new Promise((resolve) => {
@@ -153,6 +154,80 @@ export async function decodeMediaBlobToAudioBuffer(blob: Blob): Promise<AudioBuf
   }
 }
 
+const AMBIENT_CHORDS: Record<string, number[][]> = {
+  lofi: [
+    [261.63, 329.63, 392.0, 493.88],
+    [220.0, 261.63, 329.63, 392.0],
+    [174.61, 220.0, 261.63, 349.23],
+    [196.0, 246.94, 293.66, 392.0],
+  ],
+  upbeat: [
+    [293.66, 369.99, 440.0],
+    [329.63, 415.3, 493.88],
+    [246.94, 293.66, 369.99],
+    [220.0, 277.18, 329.63],
+  ],
+  ambient: [
+    [196.0, 293.66, 392.0],
+    [220.0, 329.63, 440.0],
+    [174.61, 261.63, 349.23],
+  ],
+};
+
+function scheduleAmbientMusicInContext(
+  ctx: AudioContext,
+  dest: AudioNode,
+  mood: "none" | "lofi" | "upbeat" | "ambient",
+  baseTime: number,
+  totalSec: number
+): OscillatorNode[] {
+  if (mood === "none" || totalSec <= 0) return [];
+  const seq = AMBIENT_CHORDS[mood] || AMBIENT_CHORDS.lofi;
+  const stepSec = mood === "upbeat" ? 0.75 : mood === "lofi" ? 1.6 : 2.4;
+  const masterGain = ctx.createGain();
+  masterGain.gain.value = mood === "upbeat" ? 0.05 : 0.038;
+  masterGain.connect(dest);
+
+  const oscs: OscillatorNode[] = [];
+  let cursor = 0;
+  let stepIdx = 0;
+
+  while (cursor < totalSec) {
+    const notes = seq[stepIdx % seq.length];
+    const t0 = baseTime + cursor;
+    const dur = Math.min(stepSec, totalSec - cursor + 0.05);
+
+    notes.forEach((freq) => {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      osc.type = mood === "upbeat" ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(freq, t0);
+
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(mood === "upbeat" ? 1350 : 820, t0);
+
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.32, t0 + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + Math.max(0.15, dur * 0.95));
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(masterGain);
+
+      osc.start(t0);
+      osc.stop(t0 + dur);
+      oscs.push(osc);
+    });
+
+    cursor += stepSec;
+    stepIdx++;
+  }
+
+  return oscs;
+}
+
 export class AmbientMusicSynth {
   private ctx: AudioContext | null = null;
   private timer: number | null = null;
@@ -170,27 +245,7 @@ export class AmbientMusicSynth {
     this.masterGain.gain.value = mood === "upbeat" ? 0.06 : 0.045;
     this.masterGain.connect(this.ctx.destination);
 
-    const chords: Record<string, number[][]> = {
-      lofi: [
-        [261.63, 329.63, 392.0, 493.88],
-        [220.0, 261.63, 329.63, 392.0],
-        [174.61, 220.0, 261.63, 349.23],
-        [196.0, 246.94, 293.66, 392.0],
-      ],
-      upbeat: [
-        [293.66, 369.99, 440.0],
-        [329.63, 415.3, 493.88],
-        [246.94, 293.66, 369.99],
-        [220.0, 277.18, 329.63],
-      ],
-      ambient: [
-        [196.0, 293.66, 392.0],
-        [220.0, 329.63, 440.0],
-        [174.61, 261.63, 349.23],
-      ],
-    };
-
-    const seq = chords[mood] || chords.lofi;
+    const seq = AMBIENT_CHORDS[mood] || AMBIENT_CHORDS.lofi;
     let step = 0;
     const intervalMs = mood === "upbeat" ? 750 : mood === "lofi" ? 1600 : 2400;
 
@@ -264,11 +319,14 @@ export async function exportProjectToVideo(
     throw new Error("Belum ada scene untuk di-export.");
   }
 
-  onProgress(5, "Menyiapkan audio narator & kanvas...");
+  onProgress(5, "Menyiapkan audio narator, SFX & kanvas...");
 
-  // Build Web Audio graph so narrator WAV/mic tracks get mixed into exported video!
+  // Build Web Audio graph so narrator WAV/mic tracks, SFX, and music get mixed into exported video!
   const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   const audioCtx = new AudioCtx();
+  if (audioCtx.state === "suspended") {
+    await audioCtx.resume().catch(() => {});
+  }
   const dest = audioCtx.createMediaStreamDestination();
 
   // Keep a silent carrier so MediaRecorder always gets an active audio track
@@ -322,27 +380,46 @@ export async function exportProjectToVideo(
 
   const photoUrls = project.photos.map((p) => p.dataUrl);
   const accentColor = project.brandAccentOverride || style.accentColor;
+  const sfxEnabled = project.sfxEnabled !== false;
+  const sfxMasterVol = Math.max(0.1, Math.min(1, project.sfxVolume ?? 0.65));
 
   return new Promise((resolve, reject) => {
-    recorder.onerror = () => {
-      silentOsc.stop();
+    let musicOscs: OscillatorNode[] = [];
+
+    const cleanupAudio = () => {
+      try {
+        silentOsc.stop();
+      } catch {
+        // ignore
+      }
+      musicOscs.forEach((osc) => {
+        try {
+          osc.stop();
+        } catch {
+          // ignore
+        }
+      });
       audioCtx.close().catch(() => {});
+    };
+
+    recorder.onerror = () => {
+      cleanupAudio();
       reject(new Error("Gagal merekam video pada browser ini."));
     };
 
     recorder.onstop = () => {
-      silentOsc.stop();
-      audioCtx.close().catch(() => {});
+      cleanupAudio();
       const blob = new Blob(chunks, { type: chosenMime || "video/webm" });
       resolve({ blob, ext });
     };
 
     recorder.start(250);
 
-    // Schedule audio clips along real-time playback clock
+    // Schedule narrator audio clips & SFX cues along real-time playback clock
     let offset = 0;
     const baseAudioTime = audioCtx.currentTime + 0.05;
     project.scenes.forEach((sc, idx) => {
+      const sceneDur = Math.max(1, sc.durationSec);
       const buf = decodedBuffers[idx];
       if (buf) {
         const src = audioCtx.createBufferSource();
@@ -350,8 +427,28 @@ export async function exportProjectToVideo(
         src.connect(dest);
         src.start(baseAudioTime + offset);
       }
-      offset += Math.max(1, sc.durationSec);
+
+      if (sfxEnabled) {
+        const cues = resolveSceneSfxCues(sc, idx, project.scenes.length);
+        cues.forEach((cue) => {
+          const clampedAt = Math.max(0.01, Math.min(sceneDur - 0.12, cue.atSec));
+          scheduleSfxInAudioContext(
+            audioCtx,
+            dest,
+            baseAudioTime + offset + clampedAt,
+            cue.name,
+            (cue.volume ?? 0.55) * sfxMasterVol,
+            cue.pitch ?? 1
+          );
+        });
+      }
+
+      offset += sceneDur;
     });
+
+    if (project.musicMood && project.musicMood !== "none") {
+      musicOscs = scheduleAmbientMusicInContext(audioCtx, dest, project.musicMood, baseAudioTime, totalSec);
+    }
 
     const startTime = performance.now();
 
@@ -389,6 +486,7 @@ export async function exportProjectToVideo(
         accentColor,
         brandName: project.brandName,
         subtitleStyle: project.subtitleStyle,
+        illustration2dEnabled: project.illustration2dEnabled,
         loadedImages,
         photoUrls,
       });

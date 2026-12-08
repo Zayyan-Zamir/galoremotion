@@ -1,6 +1,7 @@
 import { ChangeEvent, DragEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
+  Brush,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -17,6 +18,7 @@ import {
   Upload,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import { SPEAKING_STYLES, VOICE_OPTIONS } from "../data/presets";
 import {
@@ -26,13 +28,24 @@ import {
   getAudioDurationSec,
   sliceAudioBufferToWavDataUrl,
 } from "../engine/audioEngine";
-import { MotionPreset, MotionProject, SceneItem, VideoIdea, VoiceName } from "../types/motion";
+import { ILLUSTRATION_2D_OPTIONS } from "../engine/illustration2d";
+import {
+  Illustration2dId,
+  MotionPreset,
+  MotionProject,
+  SceneItem,
+  SceneMood,
+  SfxCue,
+  VideoIdea,
+  VoiceName,
+} from "../types/motion";
 import { buildScriptPrompt, parseScriptResponse } from "../utils/aiRelay";
 import { postJson } from "../utils/apiClient";
 import { AiRelayPanel } from "./AiRelayPanel";
 
 interface StepScriptAudioProps {
   project: MotionProject;
+  activeStyleName?: string;
   onUpdateProject: (patch: Partial<MotionProject>) => void;
   onGenerateScriptFromIdea: (idea: VideoIdea | null) => Promise<void>;
   onClearScriptError: () => void;
@@ -59,8 +72,16 @@ function formatClock(sec: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+const SCENE_MOODS: { id: SceneMood; label: string }[] = [
+  { id: "auto", label: "Suasana: Otomatis" },
+  { id: "paper", label: "Kertas Krem" },
+  { id: "dusk", label: "Senja Hangat" },
+  { id: "night", label: "Malam Kontras" },
+];
+
 export function StepScriptAudio({
   project,
+  activeStyleName = "Sobekan Kertas",
   onUpdateProject,
   onGenerateScriptFromIdea,
   onClearScriptError,
@@ -71,6 +92,7 @@ export function StepScriptAudio({
   const [showScriptRelay, setShowScriptRelay] = useState(project.scenes.length === 0);
   const [showApiInfo, setShowApiInfo] = useState(false);
   const [generatingSceneId, setGeneratingSceneId] = useState<string | null>(null);
+  const [drawing2dSceneId, setDrawing2dSceneId] = useState<string | null>(null);
   const [isBatchGenerating, setIsBatchGenerating] = useState(false);
 
   // Per-scene quick recording
@@ -189,6 +211,33 @@ export function StepScriptAudio({
         durationSec: Math.max(2.5, Math.round((dur + 0.4) * 10) / 10),
       },
     };
+  };
+
+  const handleGenerate2dForScene = async (scene: SceneItem) => {
+    setAudioError(null);
+    setVoiceNotice(null);
+    setDrawing2dSceneId(scene.id);
+    try {
+      const data = await postJson<{ code?: string; sfxCues?: SfxCue[] }>("/api/gemini/draw-2d", {
+        headline: scene.headline,
+        narasi: scene.narasi,
+        styleName: activeStyleName,
+        durationSec: scene.durationSec,
+      });
+      if (!data.code) {
+        throw new Error("AI belum mengembalikan gambar 2D.");
+      }
+      updateScene(scene.id, {
+        customCode: data.code,
+        customCodeRatio: "9:16",
+        sfxCues: Array.isArray(data.sfxCues) ? data.sfxCues : scene.sfxCues,
+      });
+      setVoiceNotice(`Ilustrasi 2D AI + SFX berhasil digambar untuk "${scene.headline || "Scene"}".`);
+    } catch (err) {
+      setAudioError(err instanceof Error ? err.message : "Gagal menggambar animasi 2D AI.");
+    } finally {
+      setDrawing2dSceneId(null);
+    }
   };
 
   const handleGenerateSingleVoice = async (scene: SceneItem) => {
@@ -1015,6 +1064,84 @@ export function StepScriptAudio({
                       </select>
                     </div>
                   )}
+
+                  {/* 2D Vector Illustration & Mood Controls */}
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-extrabold text-[#cbd5e1]">
+                        Ilustrasi 2D & Karakter
+                      </label>
+                      <select
+                        value={scene.illustration2d || "auto"}
+                        onChange={(e) =>
+                          updateScene(scene.id, {
+                            illustration2d: e.target.value as Illustration2dId,
+                            customCode: undefined,
+                          })
+                        }
+                        className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-2 text-xs font-bold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                      >
+                        {ILLUSTRATION_2D_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-extrabold text-[#cbd5e1]">
+                        Suasana Latar
+                      </label>
+                      <select
+                        value={scene.sceneMood || "auto"}
+                        onChange={(e) => updateScene(scene.id, { sceneMood: e.target.value as SceneMood })}
+                        className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-2 text-xs font-bold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                      >
+                        {SCENE_MOODS.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleGenerate2dForScene(scene)}
+                      disabled={drawing2dSceneId === scene.id}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#00f0ff]/45 bg-[#00f0ff]/12 px-3 py-1.5 text-xs font-extrabold text-[#00f0ff] transition hover:bg-[#00f0ff] hover:text-[#060913] disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {drawing2dSceneId === scene.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Brush className="h-3.5 w-3.5" />
+                      )}
+                      {drawing2dSceneId === scene.id
+                        ? "Menggambar 2D..."
+                        : scene.customCode
+                          ? "Gambar Ulang 2D AI"
+                          : "Gambar 2D AI"}
+                    </button>
+
+                    {scene.customCode && (
+                      <span className="inline-flex items-center gap-1 rounded-xl border border-[#22ff88]/40 bg-[#091f17] px-2.5 py-1 text-[11px] font-bold text-[#bbf7d0]">
+                        <Sparkles className="h-3 w-3 text-[#22ff88]" />
+                        2D Kustom Aktif
+                        <button
+                          type="button"
+                          onClick={() => updateScene(scene.id, { customCode: undefined })}
+                          aria-label="Pakai motif 2D bawaan"
+                          title="Kembali ke motif 2D pilihan"
+                          className="ml-1 rounded p-0.5 text-[#94a3b8] hover:text-white"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {/* Script & Audio Controls */}

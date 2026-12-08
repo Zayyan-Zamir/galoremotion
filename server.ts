@@ -535,6 +535,8 @@ Aturan tiap scene:
 - "headline": teks besar singkat yang muncul di layar animasi (2–5 kata).
 - "visualCue": kosongkan "" atau isi subjudul penonton maksimal 2–4 kata saja (hanya untuk kinetic_type/quote_callout). DILARANG keras menulis deskripsi animasi, kamera, ikon, latar, atau tata letak layar.
 - "motionPreset": pilih salah satu dari: "kinetic_type", "flowchart", "stat_counter", "split_compare", "photo_showcase", "checklist", "quote_callout". Gunakan "photo_showcase" jika ada foto pengguna (${photoCount > 0 ? "WAJIB pakai minimal di 1-2 scene dengan photoIndex valid" : "jangan pakai photo_showcase jika photoCount = 0"}).
+- "illustration2d": pilih motif ilustrasi 2D paling relevan dari: "cat_box", "cozy_bed", "note_question", "stress_corner", "shield_wall", "heat_warm", "laptop_tabs", "clock_timer", "coffee_steam", "food_promo", "chart_growth", "lightbulb_idea", "brain_focus", "phone_viral", "money_save", "rocket_boost", "science_flask", "megaphone_cta", "heart_care", "book_story".
+- "sceneMood": bergantian secara alami di antara "paper", "dusk", "night".
 - "statValue": angka/metrik singkat jika memakai stat_counter atau penekanan angka (misal "3x", "5 Menit", "100%"), jika tidak pakai string kosong "".
 - "statLabel": keterangan singkat 2–4 kata di bawah angka, atau "".
 - "bullets": WAJIB isi 2–3 poin singkat (2–4 kata per poin) untuk "checklist" atau "flowchart"; WAJIB isi tepat 2 poin [masalah/cara lama, solusi/cara baru] (masing-masing 3–6 kata) untuk "split_compare"; atau array kosong [] untuk preset lainnya.
@@ -557,6 +559,8 @@ Aturan tiap scene:
                     narasi: { type: Type.STRING },
                     visualCue: { type: Type.STRING },
                     motionPreset: { type: Type.STRING },
+                    illustration2d: { type: Type.STRING },
+                    sceneMood: { type: Type.STRING },
                     statValue: { type: Type.STRING },
                     statLabel: { type: Type.STRING },
                     bullets: {
@@ -572,6 +576,8 @@ Aturan tiap scene:
                     "narasi",
                     "visualCue",
                     "motionPreset",
+                    "illustration2d",
+                    "sceneMood",
                     "statValue",
                     "statLabel",
                     "bullets",
@@ -588,7 +594,8 @@ Aturan tiap scene:
 
       const parsed = safeParseModelJson<{ scenes?: Record<string, unknown>[] }>(response.text);
       const rawScenes = Array.isArray(parsed.scenes) ? parsed.scenes : [];
-      const scenes = rawScenes.map((s) => {
+      const moods = ["paper", "dusk", "night"];
+      const scenes = rawScenes.map((s, idx) => {
         const preset = String(s.motionPreset || "kinetic_type");
         const headline = String(s.headline || "").trim();
         const rawCue = String(s.visualCue || "").trim();
@@ -605,10 +612,13 @@ Aturan tiap scene:
         const bullets = Array.isArray(s.bullets)
           ? s.bullets.map((b) => String(b || "").trim()).filter(Boolean)
           : [];
+        const rawMood = String(s.sceneMood || "").toLowerCase();
+        const sceneMood = moods.includes(rawMood) ? rawMood : moods[idx % moods.length];
         return {
           ...s,
           headline,
           visualCue: isTechCue ? "" : rawCue,
+          sceneMood,
           bullets:
             preset === "split_compare" && bullets.length < 2
               ? [bullets[0] || "Cara lama yang ribet", headline || "Solusi lebih praktis"]
@@ -616,6 +626,122 @@ Aturan tiap scene:
         };
       });
       res.json({ scenes });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 2b. Generate Bespoke Animated 2D Canvas Scene Code + SFX Cues
+  app.post("/api/gemini/draw-2d", async (req: Request, res: Response) => {
+    try {
+      const { headline = "", narasi = "", styleName = "Sobekan Kertas", durationSec = 4 } = req.body ?? {};
+      const cleanNarasi = String(narasi || "").trim().slice(0, 400);
+      const cleanHeadline = String(headline || "").trim().slice(0, 120);
+      if (!cleanNarasi && !cleanHeadline) {
+        res.status(400).json({ error: "Isi judul atau narasi scene terlebih dahulu." });
+        return;
+      }
+
+      const response = await generateTextWithRetry({
+        contents: `Buat kode animasi ilustrasi 2D Canvas JavaScript bergaya kolase kertas/vektor ekspresif untuk satu scene video pendek (area kanvas 720x1280, area fokus gambar di y=240..820, jangan gambar di luar 720x1280 dan sisakan ruang subtitle di bawah y=960).
+
+Data Scene:
+- Gaya Visual: ${String(styleName).slice(0, 60)}
+- Judul Layar: "${cleanHeadline}"
+- Narasi: "${cleanNarasi}"
+- Durasi Scene: ${Math.max(2, Math.min(12, Number(durationSec) || 4))} detik
+
+Variabel yang SUDAH tersedia di dalam scope eksekusi:
+- ctx: CanvasRenderingContext2D
+- W = 720, H = 1280
+- PALETTE: { bg, surface, ink, muted, accent, secondary }
+- s: { t (detik saat ini), dur (total detik), p (0..1), clamp(v,0,1), lerp(a,b,k), wave(freq,amp,phase), ease: { in, out, inOut, back }, keys(pairs, mode) }
+
+Aturan KETAT keamanan & visual:
+1. DILARANG keras menyebut window, document, fetch, eval, Function, localStorage, Audio, Image, setTimeout, prototype, __proto__, constructor, atau API browser apa pun. HANYA pakai ctx, Math, PALETTE, W, H, dan objek s!
+2. Gambarlah objek 2D nyata berlapis (misal karakter/benda, efek bayangan tipis 3px, gerakan pegas ease.back, partikel bintang/daun/percikan cahaya) yang menceritakan narasi secara visual.
+3. Jangan menggambar teks teknis atau keterangan prompt! Hanya judul singkat bila perlu.
+4. Sertakan array "sfxCues" berisi 2-4 suara dari daftar: "whoosh", "pop", "pageflip", "sparkle", "tick", "click", "tada", "ding", "thud", "kucing".`,
+        config: {
+          systemInstruction:
+            "Kamu adalah animator 2D Canvas senior Galore Motion. Tulis kode Canvas 2D JavaScript murni yang ekspresif, aman (tanpa global browser), rapi, dan bebas bug.",
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              code: {
+                type: Type.STRING,
+                description: "Pure Canvas 2D drawing body JavaScript targeting 720x1280",
+              },
+              sfxCues: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    name: { type: Type.STRING },
+                    atSec: { type: Type.NUMBER },
+                    volume: { type: Type.NUMBER },
+                  },
+                  required: ["name", "atSec"],
+                },
+              },
+            },
+            required: ["code", "sfxCues"],
+          },
+        },
+      });
+
+      const parsed = safeParseModelJson<{
+        code?: string;
+        sfxCues?: { name: string; atSec: number; volume?: number }[];
+      }>(response.text);
+
+      const code = typeof parsed.code === "string" ? parsed.code.trim() : "";
+      const forbidden =
+        /\b(window|document|globalThis|self|top|parent|frames|fetch|XMLHttpRequest|WebSocket|EventSource|localStorage|sessionStorage|indexedDB|cookie|eval|Function|constructor|__proto__|prototype|import|export|require|process|navigator|location|history|alert|confirm|prompt|open|Worker|SharedWorker|ServiceWorker|setTimeout|setInterval|requestAnimationFrame|Audio|Image|HTMLElement)\b/;
+
+      if (!code || code.length > 40000 || forbidden.test(code)) {
+        res.status(422).json({
+          error: "Skrip animasi 2D dari AI tidak lolos validasi keamanan. Silakan coba lagi.",
+        });
+        return;
+      }
+
+      // Syntax verification before returning
+      try {
+        new Function("ctx", "s", "W", "H", "PALETTE", code);
+      } catch {
+        res.status(422).json({
+          error: "Kode ilustrasi 2D belum valid secara sintaks. Silakan klik Gambar 2D AI lagi.",
+        });
+        return;
+      }
+
+      const validSfx = new Set([
+        "whoosh",
+        "pop",
+        "pageflip",
+        "sparkle",
+        "tick",
+        "click",
+        "tada",
+        "ding",
+        "thud",
+        "kucing",
+      ]);
+      const safeSfxCues = Array.isArray(parsed.sfxCues)
+        ? parsed.sfxCues
+            .filter((c) => c && validSfx.has(String(c.name || "").toLowerCase()))
+            .slice(0, 6)
+            .map((c) => ({
+              name: String(c.name).toLowerCase(),
+              atSec: Math.max(0.02, Math.min(Number(durationSec) - 0.15, Number(c.atSec) || 0.2)),
+              volume: Math.max(0.1, Math.min(0.9, Number(c.volume) || 0.55)),
+            }))
+        : [];
+
+      res.json({ code, sfxCues: safeSfxCues });
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
@@ -754,8 +880,8 @@ Aturan tiap scene:
 "${prompt.trim()}"
 
 Pastikan kontras warna antara background (bgColor) dan teks utama (inkColor) sangat tinggi dan terbaca jelas (WCAG AA >= 4.5:1).
-Pilih pattern dari: "paper_grain", "dot_grid", "blueprint_grid", "retro_horizon", "hud_scan", "clean_minimal", "brutalist_grid", "glass_aurora", "chalkboard_dust", "comic_halftone", "editorial_lines".
-Pilih strokeStyle dari: "hand_drawn", "cutout_shadow", "technical_line", "ui_card", "neon_glow", "continuous_line", "brutalist_hard", "glass_frost", "chalk_sketch".`,
+Pilih pattern dari: "washi_sobekan", "paper_grain", "dot_grid", "blueprint_grid", "retro_horizon", "hud_scan", "clean_minimal", "brutalist_grid", "glass_aurora", "chalkboard_dust", "comic_halftone", "editorial_lines".
+Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technical_line", "ui_card", "neon_glow", "continuous_line", "brutalist_hard", "glass_frost", "chalk_sketch".`,
         config: {
           systemInstruction: "Kamu adalah desainer visual Galore Motion. Buat palet warna harmonis berkarakter dan mudah dibaca di layar HP.",
           responseMimeType: "application/json",

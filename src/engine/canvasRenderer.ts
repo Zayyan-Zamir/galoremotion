@@ -1,4 +1,18 @@
 import { SceneItem, SubtitleStyle, VisualStyle } from "../types/motion";
+import {
+  clamp01,
+  drawIllustration2d,
+  drawLayeredDisc,
+  drawPaperFoldCrease,
+  drawPaperLeaf,
+  drawPaperPiece,
+  drawPaperStar,
+  easeOutBack,
+  easeOutCubic,
+  inferIllustration2d,
+  runCustomSceneCode,
+  traceRippedRectPath,
+} from "./illustration2d";
 
 export interface RenderContextData {
   scene: SceneItem;
@@ -10,24 +24,9 @@ export interface RenderContextData {
   accentColor: string;
   brandName: string;
   subtitleStyle: SubtitleStyle;
+  illustration2dEnabled?: boolean;
   loadedImages: Map<string, HTMLImageElement>;
   photoUrls: string[];
-}
-
-function clamp01(v: number): number {
-  return Math.max(0, Math.min(1, v));
-}
-
-function easeOutCubic(t: number): number {
-  const x = clamp01(t);
-  return 1 - Math.pow(1 - x, 3);
-}
-
-function easeOutBack(t: number): number {
-  const x = clamp01(t);
-  const c1 = 1.70158;
-  const c3 = c1 + 1;
-  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
 }
 
 function wrapText(ctx: CanvasRenderingContext2D, text: string | undefined | null, maxWidth: number): string[] {
@@ -67,16 +66,100 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+function resolveEffectiveMood(style: VisualStyle, scene: SceneItem, sceneIndex: number): "paper" | "dusk" | "night" {
+  if (scene.sceneMood && scene.sceneMood !== "auto") return scene.sceneMood;
+  const cycle: ("paper" | "dusk" | "night")[] = ["paper", "dusk", "night"];
+  return style.pattern === "washi_sobekan" ? cycle[sceneIndex % 3] : "paper";
+}
+
+function getEffectiveStyleForScene(style: VisualStyle, scene: SceneItem, sceneIndex: number): VisualStyle {
+  if (style.pattern !== "washi_sobekan") return style;
+  const mood = resolveEffectiveMood(style, scene, sceneIndex);
+  if (mood === "night") {
+    return {
+      ...style,
+      bgColor: style.bgSpec?.night?.top || "#26365A",
+      surfaceColor: "#FBF6E9",
+      inkColor: "#FBF6E9",
+      mutedColor: "rgba(251, 246, 233, 0.72)",
+      isDark: true,
+    };
+  }
+  if (mood === "dusk") {
+    return {
+      ...style,
+      bgColor: style.bgSpec?.dusk?.top || "#F1DFC4",
+      surfaceColor: "#FBF6E9",
+      inkColor: "#2B2A2E",
+      mutedColor: "#5E5649",
+      isDark: false,
+    };
+  }
+  return style;
+}
+
 function drawBackground(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
   style: VisualStyle,
   accent: string,
-  t: number
+  t: number,
+  scene: SceneItem,
+  sceneIndex: number
 ) {
   ctx.fillStyle = style.bgColor;
   ctx.fillRect(0, 0, w, h);
+
+  if (style.pattern === "washi_sobekan") {
+    const mood = resolveEffectiveMood(style, scene, sceneIndex);
+    const spec =
+      mood === "night"
+        ? style.bgSpec?.night || { top: "#26365A", bottom: "#1A2640" }
+        : mood === "dusk"
+          ? style.bgSpec?.dusk || { top: "#F1DFC4", bottom: "#E8CBA6" }
+          : style.bgSpec?.paper || { top: "#F3EBD8", bottom: "#EBE0C8" };
+
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, spec.top);
+    grad.addColorStop(1, spec.bottom);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle washi paper fibers
+    ctx.save();
+    ctx.fillStyle = mood === "night" ? "rgba(255,255,255,0.045)" : "rgba(115, 90, 52, 0.065)";
+    for (let i = 0; i < 42; i++) {
+      const fx = ((i * 97 + 13) % 96 + 2) * (w / 100);
+      const fy = ((i * 151 + 29) % 94 + 3) * (h / 100);
+      const fw = 12 + (i % 5) * 9;
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.rotate(((i % 7) - 3) * 0.25);
+      ctx.fillRect(-fw / 2, -1, fw, 2);
+      ctx.restore();
+    }
+
+    // Layered concentric paper discs & botanical corners
+    if (mood === "night") {
+      ctx.globalAlpha = 0.25;
+      drawLayeredDisc(ctx, w * 0.5, h * 0.45, [
+        [Math.min(w, h) * 0.4, "#D4C8AE"],
+        [Math.min(w, h) * 0.31, "#4F9A98"],
+        [Math.min(w, h) * 0.22, "#2D4468"],
+      ]);
+      ctx.globalAlpha = 0.8;
+      drawPaperStar(ctx, w * 0.14, h * 0.18, Math.min(w, h) * 0.025, "#F2B04E");
+      drawPaperStar(ctx, w * 0.86, h * 0.24, Math.min(w, h) * 0.02, accent);
+    } else {
+      ctx.globalAlpha = 0.45;
+      drawPaperLeaf(ctx, w * 0.06, h * 0.2, Math.min(w, h) * 0.09, -0.5, "#4F9A98");
+      drawPaperStar(ctx, w * 0.9, h * 0.18, Math.min(w, h) * 0.028, accent);
+      drawPaperStar(ctx, w * 0.12, h * 0.8, Math.min(w, h) * 0.022, "#F2B04E");
+    }
+    ctx.restore();
+    return;
+  }
 
   if (style.pattern === "blueprint_grid") {
     ctx.strokeStyle = "rgba(158, 194, 234, 0.13)";
@@ -94,7 +177,6 @@ function drawBackground(
       ctx.lineTo(w, y);
       ctx.stroke();
     }
-    // Corner blueprint ticks
     ctx.strokeStyle = "rgba(56, 189, 248, 0.35)";
     ctx.lineWidth = 2;
     const m = w * 0.05;
@@ -117,7 +199,6 @@ function drawBackground(
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Sun glow
     const sunY = h * 0.56;
     const sunR = Math.min(w, h) * 0.22;
     const sunGrad = ctx.createLinearGradient(0, sunY - sunR, 0, sunY + sunR);
@@ -132,7 +213,6 @@ function drawBackground(
     ctx.fill();
     ctx.restore();
 
-    // Perspective floor grid
     ctx.strokeStyle = "rgba(255, 122, 47, 0.2)";
     ctx.lineWidth = 1.2;
     const horizon = h * 0.65;
@@ -143,7 +223,7 @@ function drawBackground(
       ctx.stroke();
     }
     for (let r = 0; r < 8; r++) {
-      const p = ((r / 8 + (t * 0.15) % 0.125) % 1);
+      const p = (r / 8 + ((t * 0.15) % 0.125)) % 1;
       const y = horizon + Math.pow(p, 1.8) * (h - horizon);
       ctx.beginPath();
       ctx.moveTo(0, y);
@@ -160,7 +240,6 @@ function drawBackground(
       ctx.lineTo(x, h);
       ctx.stroke();
     }
-    // Subtle scan beam
     const scanY = ((t * 90) % (h + 200)) - 100;
     const beam = ctx.createLinearGradient(0, scanY - 60, 0, scanY + 60);
     beam.addColorStop(0, "rgba(34, 211, 238, 0)");
@@ -169,14 +248,12 @@ function drawBackground(
     ctx.fillStyle = beam;
     ctx.fillRect(0, scanY - 60, w, 120);
   } else if (style.pattern === "paper_grain") {
-    // Soft warm corner gradient wash
     const rad = ctx.createRadialGradient(w * 0.85, h * 0.12, 10, w * 0.85, h * 0.12, w * 0.7);
     rad.addColorStop(0, `${accent}1A`);
     rad.addColorStop(1, "rgba(255,255,255,0)");
     ctx.fillStyle = rad;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle organic doodle curves in background
     ctx.save();
     ctx.strokeStyle = `${accent}24`;
     ctx.lineWidth = Math.max(2, w * 0.004);
@@ -188,7 +265,6 @@ function drawBackground(
     ctx.stroke();
     ctx.restore();
   } else if (style.pattern === "clean_minimal") {
-    // Single continuous decorative line wave
     ctx.save();
     ctx.strokeStyle = `${accent}30`;
     ctx.lineWidth = Math.max(2, w * 0.003);
@@ -217,7 +293,6 @@ function drawBackground(
       ctx.lineTo(w, y);
       ctx.stroke();
     }
-    // Bold geometric poster blocks in opposite corners
     const bSize = Math.round(w * 0.14);
     ctx.fillStyle = style.secondaryColor;
     ctx.fillRect(w - bSize * 0.9, h * 0.08, bSize * 0.65, bSize * 0.65);
@@ -246,7 +321,6 @@ function drawBackground(
     ctx.fillStyle = g2;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle frosted lattice
     ctx.strokeStyle = "rgba(255,255,255,0.045)";
     ctx.lineWidth = 1;
     const gap = Math.round(w * 0.09);
@@ -265,7 +339,6 @@ function drawBackground(
     ctx.fillStyle = spot;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle inner chalk border (keep clear of top header on 16:9)
     const pad = Math.min(w, h) * 0.024;
     ctx.strokeStyle = "rgba(246, 245, 236, 0.24)";
     ctx.lineWidth = 2;
@@ -273,7 +346,6 @@ function drawBackground(
     ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
     ctx.setLineDash([]);
 
-    // Chalk dust flecks
     ctx.fillStyle = "rgba(255,255,255,0.12)";
     for (let i = 0; i < 18; i++) {
       const fx = ((i * 73 + 19) % 92 + 4) * (w / 100);
@@ -299,7 +371,6 @@ function drawBackground(
         }
       }
     }
-    // Crisp black comic frame border
     const pad = Math.min(w, h) * 0.022;
     ctx.strokeStyle = style.inkColor;
     ctx.lineWidth = Math.max(3, Math.min(w, h) * 0.005);
@@ -308,7 +379,6 @@ function drawBackground(
   } else if (style.pattern === "editorial_lines") {
     ctx.save();
     const pad = w * 0.06;
-    // Double top masthead rule
     ctx.strokeStyle = style.inkColor;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -323,14 +393,12 @@ function drawBackground(
     ctx.lineTo(w - pad, h * 0.095);
     ctx.stroke();
 
-    // Subtle vertical print column rules
     ctx.strokeStyle = "rgba(28, 25, 23, 0.08)";
     ctx.beginPath();
     ctx.moveTo(w / 2, h * 0.11);
     ctx.lineTo(w / 2, h * 0.92);
     ctx.stroke();
 
-    // Bottom rule
     ctx.strokeStyle = "rgba(28, 25, 23, 0.35)";
     ctx.beginPath();
     ctx.moveTo(pad, h * 0.935);
@@ -351,7 +419,16 @@ function drawStyledCard(
   accent: string
 ) {
   ctx.save();
-  if (style.strokeStyle === "cutout_shadow") {
+  if (style.strokeStyle === "ripped_paper") {
+    drawPaperPiece(
+      ctx,
+      () => traceRippedRectPath(ctx, x, y, w, h, Math.round(x + y) % 19, Math.min(5.5, Math.min(w, h) * 0.02)),
+      style.surfaceColor,
+      "rgba(255, 250, 235, 0.72)",
+      0.18
+    );
+    drawPaperFoldCrease(ctx, x + w / 2, y + h / 2, w, h);
+  } else if (style.strokeStyle === "cutout_shadow") {
     ctx.shadowColor = "rgba(35, 27, 22, 0.16)";
     ctx.shadowBlur = 22;
     ctx.shadowOffsetX = 0;
@@ -387,7 +464,6 @@ function drawStyledCard(
     ctx.strokeStyle = style.inkColor;
     ctx.lineWidth = 2.4;
     ctx.stroke();
-    // Offset accent shadow frame
     ctx.strokeStyle = accent;
     ctx.lineWidth = 2;
     drawRoundedRect(ctx, x + 5, y + 5, w, h, r);
@@ -417,7 +493,6 @@ function drawStyledCard(
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    // Top specular glass gleam
     ctx.strokeStyle = `${accent}70`;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -456,10 +531,12 @@ function drawTopHeader(
 ) {
   const padX = w * 0.07;
   const topY = h * 0.055;
-  const fontSize = Math.max(16, Math.round(w * 0.028));
+  const fontSize = Math.max(15, Math.round(Math.min(w, h) * 0.027));
 
   ctx.save();
-  ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+  ctx.font = `700 ${fontSize}px ${
+    data.style.strokeStyle === "ripped_paper" ? `"Space Mono", monospace` : `"Plus Jakarta Sans", sans-serif`
+  }`;
   ctx.fillStyle = data.style.mutedColor;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
@@ -468,7 +545,6 @@ function drawTopHeader(
     ctx.fillText(brandLabel, padX, topY);
   }
 
-  // Scene progress bar segments at top
   const barW = w * 0.34;
   const barX = w - padX - barW;
   const segGap = Math.max(4, Math.round(w * 0.008));
@@ -525,22 +601,26 @@ function drawSubtitles(
   const chunkProgress = clamp01(scaledProgress - activeIdx);
   const activeText = chunks[activeIdx] || "";
 
+  const minDim = Math.min(w, h);
   const maxW = w * 0.84;
   const centerY = h * 0.875;
 
   ctx.save();
 
-  if (data.subtitleStyle === "karaoke_pop") {
-    const fontSize = Math.max(19, Math.round(w * 0.041));
-    ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+  if (data.subtitleStyle === "karaoke_pop" || data.subtitleStyle === "stiker_kertas") {
+    const isSticker = data.subtitleStyle === "stiker_kertas";
+    const fontSize = Math.max(18, Math.round(minDim * (isSticker ? 0.042 : 0.044)));
+    ctx.font = isSticker
+      ? `700 ${fontSize}px "Space Mono", "Plus Jakarta Sans", monospace`
+      : `800 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
     ctx.textBaseline = "middle";
+
     const chunkWords = activeText.split(/\s+/).filter(Boolean);
     const activeWordIdx = Math.max(
       0,
       Math.min(chunkWords.length - 1, Math.floor(chunkProgress * chunkWords.length))
     );
 
-    // Group words into wrapped lines preserving global index
     const linesOfWords: { word: string; idx: number; width: number }[][] = [];
     let currentLine: { word: string; idx: number; width: number }[] = [];
     let currentLineW = 0;
@@ -548,7 +628,7 @@ function drawSubtitles(
 
     chunkWords.forEach((word, idx) => {
       const ww = ctx.measureText(word).width;
-      if (currentLine.length > 0 && currentLineW + spaceW + ww > maxW - 32) {
+      if (currentLine.length > 0 && currentLineW + spaceW + ww > maxW - 36) {
         linesOfWords.push(currentLine);
         currentLine = [{ word, idx, width: ww }];
         currentLineW = ww;
@@ -565,8 +645,50 @@ function drawSubtitles(
       130,
       ...linesOfWords.map((ln) => ln.reduce((s, item, i) => s + item.width + (i > 0 ? spaceW : 0), 0))
     );
-    const boxW = Math.min(maxW, widest + 38);
-    const boxH = linesOfWords.length * lineH + 20;
+    const boxW = Math.min(maxW, widest + 42);
+    const boxH = linesOfWords.length * lineH + 22;
+
+    if (isSticker) {
+      ctx.translate(w / 2, centerY);
+      ctx.rotate(-0.02);
+      // Warm cutout shadow + cream paper sticker strip
+      ctx.fillStyle = "rgba(40, 30, 18, 0.25)";
+      drawRoundedRect(ctx, -boxW / 2 + 4, -boxH / 2 + 6, boxW, boxH, 8);
+      ctx.fill();
+
+      ctx.fillStyle = "#FBF6E9";
+      drawRoundedRect(ctx, -boxW / 2, -boxH / 2, boxW, boxH, 8);
+      ctx.fill();
+      ctx.strokeStyle = "#2B2A2E";
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      const activeContrast = getContrastOnHex(data.accentColor);
+      linesOfWords.forEach((ln, lineIdx) => {
+        const ly = -((linesOfWords.length - 1) * lineH) / 2 + lineIdx * lineH;
+        const lnW = ln.reduce((s, item, i) => s + item.width + (i > 0 ? spaceW : 0), 0);
+        let cursorX = -lnW / 2;
+
+        ln.forEach((item) => {
+          const isCurrent = item.idx === activeWordIdx;
+          if (isCurrent) {
+            const padX = 6;
+            const padY = fontSize * 0.56;
+            ctx.fillStyle = data.accentColor;
+            drawRoundedRect(ctx, cursorX - padX, ly - padY, item.width + padX * 2, padY * 2, 6);
+            ctx.fill();
+            ctx.fillStyle = activeContrast;
+          } else {
+            ctx.fillStyle = item.idx < activeWordIdx ? "#2B2A2E" : "rgba(43,42,46,0.62)";
+          }
+          ctx.textAlign = "left";
+          ctx.fillText(item.word, cursorX, ly + 1);
+          cursorX += item.width + spaceW;
+        });
+      });
+      ctx.restore();
+      return;
+    }
 
     ctx.fillStyle = "rgba(8, 11, 20, 0.84)";
     drawRoundedRect(ctx, (w - boxW) / 2, centerY - boxH / 2, boxW, boxH, 16);
@@ -585,14 +707,7 @@ function drawSubtitles(
           const padX = 7;
           const padY = fontSize * 0.56;
           ctx.fillStyle = data.accentColor;
-          drawRoundedRect(
-            ctx,
-            cursorX - padX,
-            ly - padY,
-            item.width + padX * 2,
-            padY * 2,
-            9
-          );
+          drawRoundedRect(ctx, cursorX - padX, ly - padY, item.width + padX * 2, padY * 2, 9);
           ctx.fill();
           ctx.fillStyle = activeContrastInk;
         } else {
@@ -609,12 +724,12 @@ function drawSubtitles(
 
   const fontSize =
     data.subtitleStyle === "handwritten"
-      ? Math.max(22, Math.round(w * 0.046))
+      ? Math.max(20, Math.round(minDim * 0.048))
       : data.subtitleStyle === "outline_bold" || data.subtitleStyle === "yellow_cinema"
-        ? Math.max(20, Math.round(w * 0.042))
+        ? Math.max(19, Math.round(minDim * 0.044))
         : data.subtitleStyle === "typewriter"
-          ? Math.max(16, Math.round(w * 0.032))
-          : Math.max(18, Math.round(w * 0.035));
+          ? Math.max(15, Math.round(minDim * 0.034))
+          : Math.max(17, Math.round(minDim * 0.038));
 
   let renderText = activeText;
   if (data.subtitleStyle === "typewriter") {
@@ -650,7 +765,7 @@ function drawSubtitles(
     ctx.fillStyle = data.style.isDark ? "#111827" : "#FFFFFF";
   } else if (data.subtitleStyle === "handwritten") {
     const boxW = Math.min(maxW, widest + 40);
-    ctx.fillStyle = data.style.isDark ? "rgba(15,23,42,0.82)" : "rgba(255,255,255,0.9)";
+    ctx.fillStyle = data.style.isDark ? "rgba(15,23,42,0.84)" : "rgba(255,255,255,0.92)";
     drawRoundedRect(ctx, (w - boxW) / 2, centerY - boxH / 2, boxW, boxH, 16);
     ctx.fill();
     ctx.strokeStyle = data.accentColor;
@@ -731,16 +846,43 @@ export function renderMotionFrame(
   };
   const progress = clamp01(Number.isFinite(data.progress) ? data.progress : 0);
   const globalTime = Number.isFinite(data.globalTime) ? Math.max(0, data.globalTime) : 0;
-  const { style, accentColor } = data;
-  const safeData: RenderContextData = { ...data, scene, progress, globalTime };
-  drawBackground(ctx, w, h, style, accentColor, globalTime);
+  const effectiveStyle = getEffectiveStyleForScene(data.style, scene, data.sceneIndex);
+  const { accentColor } = data;
+  const safeData: RenderContextData = {
+    ...data,
+    scene,
+    style: effectiveStyle,
+    progress,
+    globalTime,
+  };
+
+  drawBackground(ctx, w, h, effectiveStyle, accentColor, globalTime, scene, data.sceneIndex);
   drawTopHeader(ctx, w, h, safeData);
 
-  const isWide = w > h;
+  // If scene contains custom 2D procedural Canvas code (e.g., from .satset.json or AI 2D artist)
+  if (scene.customCode && scene.customCode.trim()) {
+    const didRenderCustom = runCustomSceneCode(
+      ctx,
+      w,
+      h,
+      scene.customCode,
+      progress,
+      scene.durationSec || 4,
+      effectiveStyle,
+      accentColor
+    );
+    if (didRenderCustom) {
+      drawSubtitles(ctx, w, h, safeData);
+      return;
+    }
+  }
+
+  const style = effectiveStyle;
+  const isWide = w > h * 1.15;
   const padX = w * 0.08;
   const contentW = w - padX * 2;
-  const contentTop = h * 0.14;
-  const contentBottom = data.subtitleStyle === "off" ? h * 0.88 : h * 0.77;
+  const contentTop = h * 0.13;
+  const contentBottom = data.subtitleStyle === "off" ? h * 0.89 : h * 0.77;
   const contentH = contentBottom - contentTop;
   const centerX = w / 2;
   const centerY = contentTop + contentH * 0.5;
@@ -753,19 +895,17 @@ export function renderMotionFrame(
   const preset = scene.motionPreset || "kinetic_type";
   const isCuratedDemo = scene.id === "thumb" || scene.id.startsWith("demo-");
   const minDim = Math.min(w, h);
+  const show2d = data.illustration2dEnabled !== false && scene.illustration2d !== "none";
+  const motif = inferIllustration2d(scene);
 
   const cleanStageCue = (raw: string): string => {
     const trimmed = raw.trim();
     if (!trimmed) return "";
     if (isCuratedDemo) return trimmed;
-
-    // A viewer-facing sublabel is short (<= 5 words, <= 38 chars) without clause punctuation.
     const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
     if (trimmed.length > 38 || wordCount > 5 || /[,;:()[\]{}]/.test(trimmed)) {
       return "";
     }
-
-    // Filter out AI technical / stage / animation / camera / mockup directions across all styles.
     if (
       /\b(animasi|efek|transisi|zoom|geser|slide|fade|muncul|menampilkan|terlihat|tampak|berputar|melayang|berkedip|menyala|berdenyut|mengalir|bertumpuk|bergerak|menunjuk|memegang|mengetik|ilustrasi|gambar|foto|ikon|icon|simbol|emoji|logo|karakter|kartun|avatar|siluet|sketsa|coretan|stiker|bingkai|kolase|halftone|mockup|wireframe|layar|background|latar|kanvas|tengah|pojok|kiri|kanan|tombol|indikator|kursor|panah|garis|kotak|lingkaran|kartu|papan|panel|grafik|diagram|chart|tipografi|kinetik|counter|checklist|flowchart|callout|quote|ajakan|perbandingan|berwarna|warna|sorotan|cahaya|follow|subscribe|kipas|tab)\b/i.test(
         trimmed
@@ -777,7 +917,6 @@ export function renderMotionFrame(
   };
 
   if (preset === "stat_counter") {
-    // Giant animated number or stat value
     const rawStat = scene.statValue || "100%";
     const numMatch = rawStat.match(/(\d+(?:\.\d+)?)/);
     let displayStat = rawStat;
@@ -787,72 +926,92 @@ export function renderMotionFrame(
       displayStat = rawStat.replace(numMatch[1], String(animVal));
     }
 
-    const cardW = Math.min(contentW, isWide ? w * 0.65 : contentW);
-    const cardH = Math.min(contentH * 0.82, h * 0.56);
-    const cardX = centerX - cardW / 2;
+    const cardW = isWide && show2d ? w * 0.54 : Math.min(contentW, isWide ? w * 0.65 : contentW);
+    const cardH = Math.min(contentH * 0.84, h * 0.58);
+    const cardX = isWide && show2d ? padX + w * 0.34 : centerX - cardW / 2;
     const cardY = centerY - cardH / 2;
+    const cardCenterX = cardX + cardW / 2;
+
+    if (show2d) {
+      if (isWide) {
+        drawIllustration2d(ctx, motif, padX + w * 0.16, centerY, w * 0.28, contentH * 0.72, progress, globalTime, style, accentColor);
+      } else {
+        // Neat floating 2D badge at top of stat card
+        drawIllustration2d(
+          ctx,
+          motif,
+          centerX,
+          Math.max(contentTop + minDim * 0.12, cardY - minDim * 0.02),
+          minDim * 0.34,
+          minDim * 0.24,
+          progress,
+          globalTime,
+          style,
+          accentColor
+        );
+      }
+    }
 
     ctx.globalAlpha = entry;
-    ctx.translate(0, (1 - entry) * 28);
-    drawStyledCard(ctx, cardX, cardY, cardW, cardH, 26, style, accentColor);
+    const shiftedCardY = !isWide && show2d ? cardY + minDim * 0.07 : cardY;
+    const shiftedCardH = !isWide && show2d ? Math.min(cardH, contentBottom - shiftedCardY - 8) : cardH;
+    ctx.translate(0, (1 - entry) * 24);
+    drawStyledCard(ctx, cardX, shiftedCardY, cardW, shiftedCardH, 26, style, accentColor);
 
-    // Subtle halo rays tightly circling behind the big number (away from headline & bottom label)
     const rayProgress = easeOutCubic((progress - 0.1) / 0.35);
-    const statCenterY = cardY + cardH * 0.52;
+    const statCenterY = shiftedCardY + shiftedCardH * 0.52;
     ctx.save();
     ctx.globalAlpha = entry * 0.45;
     ctx.strokeStyle = accentColor;
     ctx.lineWidth = Math.max(2.5, minDim * 0.004);
     for (let i = 0; i < 8; i++) {
-      // Skip directly vertical angles (top/bottom) so rays never cross headline or label text
       const ang = (i / 8) * Math.PI * 2 + 0.39 + globalTime * 0.15;
       if (Math.abs(Math.sin(ang)) > 0.85) continue;
-      const r1 = Math.min(cardW, cardH) * 0.34;
-      const r2 = r1 + Math.min(cardW, cardH) * 0.065 * rayProgress;
+      const r1 = Math.min(cardW, shiftedCardH) * 0.34;
+      const r2 = r1 + Math.min(cardW, shiftedCardH) * 0.065 * rayProgress;
       ctx.beginPath();
-      ctx.moveTo(centerX + Math.cos(ang) * r1, statCenterY + Math.sin(ang) * r1);
-      ctx.lineTo(centerX + Math.cos(ang) * r2, statCenterY + Math.sin(ang) * r2);
+      ctx.moveTo(cardCenterX + Math.cos(ang) * r1, statCenterY + Math.sin(ang) * r1);
+      ctx.lineTo(cardCenterX + Math.cos(ang) * r2, statCenterY + Math.sin(ang) * r2);
       ctx.stroke();
     }
     ctx.restore();
 
-    // Wrapped Headline above
-    const headFont = Math.max(18, Math.round(minDim * 0.04));
+    const headFont = Math.max(17, Math.round(minDim * 0.038));
     ctx.font = `700 ${headFont}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillStyle = style.mutedColor;
+    ctx.fillStyle = style.strokeStyle === "ripped_paper" ? "#5E5649" : style.mutedColor;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     const statHeadLines = wrapText(ctx, scene.headline, cardW - 44).slice(0, 2);
-    const headStartY = cardY + cardH * (statHeadLines.length > 1 ? 0.14 : 0.18);
+    const headStartY = shiftedCardY + shiftedCardH * (statHeadLines.length > 1 ? 0.15 : 0.19);
     statHeadLines.forEach((ln, idx) => {
-      ctx.fillText(ln, centerX, headStartY + idx * headFont * 1.18);
+      ctx.fillText(ln, cardCenterX, headStartY + idx * headFont * 1.18);
     });
 
     const displayFont =
-      style.strokeStyle === "hand_drawn" || style.strokeStyle === "cutout_shadow"
-        ? `"Baloo 2", "Plus Jakarta Sans", sans-serif`
-        : `"Plus Jakarta Sans", sans-serif`;
+      style.strokeStyle === "ripped_paper"
+        ? `"Space Mono", "Plus Jakarta Sans", monospace`
+        : style.strokeStyle === "hand_drawn" || style.strokeStyle === "cutout_shadow"
+          ? `"Baloo 2", "Plus Jakarta Sans", sans-serif`
+          : `"Plus Jakarta Sans", sans-serif`;
 
-    // Big Stat (auto-fit width inside card)
-    let statFont = Math.max(44, Math.round(minDim * 0.135));
+    let statFont = Math.max(42, Math.round(minDim * 0.13));
     ctx.font = `800 ${statFont}px ${displayFont}`;
-    while (ctx.measureText(displayStat).width > cardW - 56 && statFont > 26) {
+    while (ctx.measureText(displayStat).width > cardW - 56 && statFont > 24) {
       statFont -= 4;
       ctx.font = `800 ${statFont}px ${displayFont}`;
     }
     ctx.fillStyle = accentColor;
-    ctx.fillText(displayStat, centerX, statCenterY);
+    ctx.fillText(displayStat, cardCenterX, statCenterY);
 
-    // Wrapped Stat label below (dedicated statLabel only; never raw technical visualCue)
     const safeStatLabel = scene.statLabel?.trim() || "";
     if (safeStatLabel) {
-      const labelFont = Math.max(15, Math.round(minDim * 0.034));
+      const labelFont = Math.max(14, Math.round(minDim * 0.032));
       ctx.font = `600 ${labelFont}px "Plus Jakarta Sans", sans-serif`;
-      ctx.fillStyle = style.inkColor;
+      ctx.fillStyle = style.strokeStyle === "ripped_paper" ? "#2B2A2E" : style.inkColor;
       const lblLines = wrapText(ctx, safeStatLabel, cardW - 48).slice(0, 2);
-      const lblBaseY = cardY + cardH * (lblLines.length > 1 ? 0.78 : 0.82);
+      const lblBaseY = shiftedCardY + shiftedCardH * (lblLines.length > 1 ? 0.78 : 0.82);
       lblLines.forEach((ln, idx) => {
-        ctx.fillText(ln, centerX, lblBaseY + idx * labelFont * 1.2);
+        ctx.fillText(ln, cardCenterX, lblBaseY + idx * labelFont * 1.2);
       });
     }
   } else if (preset === "photo_showcase") {
@@ -862,11 +1021,13 @@ export function renderMotionFrame(
         : data.photoUrls[0];
     const img = photoUrl ? data.loadedImages.get(photoUrl) : undefined;
 
-    const headFont = Math.max(22, Math.round(minDim * 0.052));
+    const headFont = Math.max(20, Math.round(minDim * 0.05));
     const displayFont =
-      style.strokeStyle === "hand_drawn" || style.strokeStyle === "cutout_shadow"
-        ? `"Baloo 2", "Plus Jakarta Sans", sans-serif`
-        : `"Plus Jakarta Sans", sans-serif`;
+      style.strokeStyle === "ripped_paper"
+        ? `"Space Mono", "Plus Jakarta Sans", monospace`
+        : style.strokeStyle === "hand_drawn" || style.strokeStyle === "cutout_shadow"
+          ? `"Baloo 2", "Plus Jakarta Sans", sans-serif`
+          : `"Plus Jakarta Sans", sans-serif`;
     ctx.font = `800 ${headFont}px ${displayFont}`;
     ctx.fillStyle = style.inkColor;
     ctx.textAlign = "center";
@@ -878,7 +1039,6 @@ export function renderMotionFrame(
       ctx.fillText(line, centerX, headY + idx * headFont * 1.15);
     });
 
-    // Animated polaroid/cutout frame
     const frameTop = headY + headLines.length * headFont * 1.15 + h * 0.035;
     const availH = contentBottom - frameTop - h * 0.03;
     const frameW = Math.min(contentW * 0.88, availH * (isWide ? 1.35 : 0.95));
@@ -886,7 +1046,9 @@ export function renderMotionFrame(
     const frameX = centerX - frameW / 2;
     const frameY = frameTop + (availH - frameH) / 2;
 
-    const tilt = style.strokeStyle === "hand_drawn" || style.strokeStyle === "cutout_shadow" ? -0.025 * Math.sin(progress * Math.PI) : 0;
+    const tilt = style.strokeStyle === "hand_drawn" || style.strokeStyle === "cutout_shadow" || style.strokeStyle === "ripped_paper"
+      ? -0.025 * Math.sin(progress * Math.PI)
+      : 0;
     ctx.translate(centerX, frameY + frameH / 2);
     ctx.rotate(tilt);
     ctx.scale(0.92 + 0.08 * pop, 0.92 + 0.08 * pop);
@@ -904,7 +1066,6 @@ export function renderMotionFrame(
     drawRoundedRect(ctx, ix, iy, iw, ih, 14);
     ctx.clip();
     if (img && img.complete && img.naturalWidth > 0) {
-      // Smooth Ken Burns zoom
       const zoom = 1 + progress * 0.09;
       const imgRatio = img.naturalWidth / img.naturalHeight;
       const boxRatio = iw / ih;
@@ -918,26 +1079,22 @@ export function renderMotionFrame(
         dh = dw / imgRatio;
       }
       ctx.drawImage(img, ix + (iw - dw) / 2, iy + (ih - dh) / 2, dw, dh);
+    } else if (show2d) {
+      // Instead of boring text fallback, show full animated 2D vector illustration inside card!
+      drawIllustration2d(ctx, motif, ix + iw / 2, iy + ih / 2, iw * 0.92, ih * 0.92, progress, globalTime, style, accentColor);
     } else {
       ctx.fillStyle = `${accentColor}20`;
       ctx.fillRect(ix, iy, iw, ih);
-      ctx.fillStyle = accentColor;
-      const phFont = Math.max(16, Math.round(minDim * 0.036));
-      ctx.font = `700 ${phFont}px "Plus Jakarta Sans", sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      const phLines = wrapText(ctx, scene.headline || "Foto Produk", iw - 28).slice(0, 3);
-      phLines.forEach((ln, idx) => {
-        ctx.fillText(ln, centerX, iy + ih / 2 - ((phLines.length - 1) * phFont * 1.2) / 2 + idx * phFont * 1.2);
-      });
     }
     ctx.restore();
   } else if (preset === "checklist" || preset === "flowchart") {
-    const headFont = Math.max(22, Math.round(minDim * 0.052));
+    const headFont = Math.max(20, Math.round(minDim * 0.048));
     const displayFont =
-      style.strokeStyle === "hand_drawn" || style.strokeStyle === "cutout_shadow"
-        ? `"Baloo 2", "Plus Jakarta Sans", sans-serif`
-        : `"Plus Jakarta Sans", sans-serif`;
+      style.strokeStyle === "ripped_paper"
+        ? `"Space Mono", "Plus Jakarta Sans", monospace`
+        : style.strokeStyle === "hand_drawn" || style.strokeStyle === "cutout_shadow"
+          ? `"Baloo 2", "Plus Jakarta Sans", sans-serif`
+          : `"Plus Jakarta Sans", sans-serif`;
     ctx.font = `800 ${headFont}px ${displayFont}`;
     ctx.fillStyle = style.inkColor;
     ctx.textAlign = "center";
@@ -953,26 +1110,41 @@ export function renderMotionFrame(
         ? scene.bullets.slice(0, 4)
         : ["Langkah Pertama", "Proses Cepat", "Hasil Maksimal"];
 
-    const listTop = headY + headLines.length * headFont * 1.15 + h * 0.04;
-    const availH = contentBottom - listTop - h * 0.02;
-    const rowGap = Math.max(12, availH * 0.065);
-    const rowH = Math.min(h * 0.14, (availH - rowGap * (items.length - 1)) / items.length);
-    const cardW = Math.min(contentW, isWide ? w * 0.68 : contentW);
-    const cardX = centerX - cardW / 2;
+    const afterHeadY = headY + headLines.length * headFont * 1.15 + h * 0.025;
+    let listTop = afterHeadY;
+    let cardW = Math.min(contentW, isWide ? w * 0.68 : contentW);
+    let cardX = centerX - cardW / 2;
+
+    if (show2d) {
+      if (isWide) {
+        const illusW = contentW * 0.34;
+        const illusH = contentBottom - afterHeadY - 10;
+        drawIllustration2d(ctx, motif, padX + illusW * 0.48, afterHeadY + illusH * 0.5, illusW, illusH, progress, globalTime, style, accentColor);
+        cardW = contentW * 0.6;
+        cardX = w - padX - cardW;
+      } else {
+        const illusH = Math.min(contentH * 0.28, (contentBottom - afterHeadY) * 0.34);
+        drawIllustration2d(ctx, motif, centerX, afterHeadY + illusH * 0.5, contentW * 0.72, illusH, progress, globalTime, style, accentColor);
+        listTop = afterHeadY + illusH + h * 0.02;
+      }
+    }
+
+    const availH = Math.max(120, contentBottom - listTop - h * 0.015);
+    const rowGap = Math.max(10, availH * 0.055);
+    const rowH = Math.min(h * 0.13, (availH - rowGap * (items.length - 1)) / items.length);
     const badgeContrast = getContrastOnHex(accentColor);
 
     items.forEach((item, idx) => {
       const stagger = clamp01((progress - idx * 0.14) / 0.24);
       const e = easeOutCubic(stagger);
-      const ry = listTop + idx * (rowH + rowGap) + (1 - e) * 24;
+      const ry = listTop + idx * (rowH + rowGap) + (1 - e) * 20;
 
       ctx.save();
       ctx.globalAlpha = e;
       drawStyledCard(ctx, cardX, ry, cardW, rowH, 16, style, accentColor);
 
-      // Step badge or checkmark circle
-      const badgeR = Math.min(20, rowH * 0.28);
-      const bx = cardX + badgeR + 18;
+      const badgeR = Math.min(18, rowH * 0.28);
+      const bx = cardX + badgeR + 16;
       const by = ry + rowH / 2;
       ctx.fillStyle = accentColor;
       ctx.beginPath();
@@ -985,10 +1157,9 @@ export function renderMotionFrame(
       ctx.textBaseline = "middle";
       ctx.fillText(preset === "checklist" ? "✓" : String(idx + 1), bx, by + 1);
 
-      // Wrapped item text inside card scaled safely to rowH & minDim
-      const textStartX = bx + badgeR + 16;
-      const textMaxW = cardX + cardW - 20 - textStartX;
-      let itemFont = Math.max(14, Math.min(Math.round(rowH * 0.34), Math.round(minDim * 0.036)));
+      const textStartX = bx + badgeR + 14;
+      const textMaxW = cardX + cardW - 18 - textStartX;
+      let itemFont = Math.max(13, Math.min(Math.round(rowH * 0.34), Math.round(minDim * 0.035)));
       ctx.font = `700 ${itemFont}px "Plus Jakarta Sans", sans-serif`;
       let itemLines = wrapText(ctx, item, textMaxW);
       if (itemLines.length > 2) {
@@ -996,7 +1167,7 @@ export function renderMotionFrame(
         ctx.font = `700 ${itemFont}px "Plus Jakarta Sans", sans-serif`;
         itemLines = wrapText(ctx, item, textMaxW).slice(0, 2);
       }
-      ctx.fillStyle = style.inkColor;
+      ctx.fillStyle = style.strokeStyle === "ripped_paper" ? "#2B2A2E" : style.inkColor;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       const lineGap = itemFont * 1.18;
@@ -1005,23 +1176,24 @@ export function renderMotionFrame(
         ctx.fillText(ln, textStartX, ly);
       });
 
-      // Connector arrow for flowchart
       if (preset === "flowchart" && idx < items.length - 1) {
         ctx.strokeStyle = accentColor;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.moveTo(centerX, ry + rowH + 2);
-        ctx.lineTo(centerX, ry + rowH + rowGap - 2);
+        ctx.moveTo(cardX + cardW / 2, ry + rowH + 2);
+        ctx.lineTo(cardX + cardW / 2, ry + rowH + rowGap - 2);
         ctx.stroke();
       }
       ctx.restore();
     });
   } else if (preset === "split_compare") {
-    const headFont = Math.max(22, Math.round(minDim * 0.05));
+    const headFont = Math.max(20, Math.round(minDim * 0.048));
     const displayFont =
-      style.strokeStyle === "hand_drawn" || style.strokeStyle === "cutout_shadow"
-        ? `"Baloo 2", "Plus Jakarta Sans", sans-serif`
-        : `"Plus Jakarta Sans", sans-serif`;
+      style.strokeStyle === "ripped_paper"
+        ? `"Space Mono", "Plus Jakarta Sans", monospace`
+        : style.strokeStyle === "hand_drawn" || style.strokeStyle === "cutout_shadow"
+          ? `"Baloo 2", "Plus Jakarta Sans", sans-serif`
+          : `"Plus Jakarta Sans", sans-serif`;
     ctx.font = `800 ${headFont}px ${displayFont}`;
     ctx.fillStyle = style.inkColor;
     ctx.textAlign = "center";
@@ -1034,29 +1206,33 @@ export function renderMotionFrame(
 
     const boxTop = headY + headLines.length * headFont * 1.15 + h * 0.03;
     const boxH = (contentBottom - boxTop - 22) * 0.45;
-    const boxW = Math.min(contentW, isWide ? w * 0.68 : contentW);
-    const boxX = centerX - boxW / 2;
+    const boxW = isWide && show2d ? contentW * 0.6 : Math.min(contentW, isWide ? w * 0.68 : contentW);
+    const boxX = isWide && show2d ? w - padX - boxW : centerX - boxW / 2;
+
+    if (show2d && isWide) {
+      drawIllustration2d(ctx, motif, padX + contentW * 0.18, boxTop + boxH, contentW * 0.34, boxH * 1.85, progress, globalTime, style, accentColor);
+    }
 
     const leftText = scene.bullets[0]?.trim() || "Cara lama yang makan waktu";
     const rightText = scene.bullets[1]?.trim() || scene.headline || "Langkah praktis lebih rapi";
+    const cardInk = style.strokeStyle === "ripped_paper" ? "#2B2A2E" : style.inkColor;
+    const cardMuted = style.strokeStyle === "ripped_paper" ? "#5E5649" : style.mutedColor;
 
-    // Card 1 (muted)
-    drawStyledCard(ctx, boxX, boxTop, boxW, boxH, 18, style, style.mutedColor);
+    drawStyledCard(ctx, boxX, boxTop, boxW, boxH, 18, style, cardMuted);
     const tagFont = Math.max(12, Math.min(Math.round(boxH * 0.16), Math.round(minDim * 0.028)));
-    ctx.fillStyle = style.mutedColor;
+    ctx.fillStyle = cardMuted;
     ctx.font = `700 ${tagFont}px "Plus Jakarta Sans", sans-serif`;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.fillText("SEBELUMNYA", boxX + 24, boxTop + boxH * 0.25);
-    ctx.fillStyle = style.inkColor;
-    const cmpFont1 = Math.max(15, Math.min(Math.round(boxH * 0.22), Math.round(minDim * 0.036)));
+    ctx.fillStyle = cardInk;
+    const cmpFont1 = Math.max(14, Math.min(Math.round(boxH * 0.22), Math.round(minDim * 0.035)));
     ctx.font = `700 ${cmpFont1}px "Plus Jakarta Sans", sans-serif`;
     const leftLines = wrapText(ctx, leftText, boxW - 48).slice(0, 2);
     leftLines.forEach((ln, idx) => {
       ctx.fillText(ln, boxX + 24, boxTop + boxH * (leftLines.length > 1 ? 0.52 : 0.62) + idx * cmpFont1 * 1.2);
     });
 
-    // Card 2 (accented, enters slightly later)
     const e2 = easeOutBack((progress - 0.18) / 0.28);
     ctx.save();
     ctx.globalAlpha = clamp01(e2);
@@ -1067,8 +1243,8 @@ export function renderMotionFrame(
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.fillText("SOLUSINYA", boxX + 24, box2Y + boxH * 0.25);
-    ctx.fillStyle = style.inkColor;
-    const cmpFont2 = Math.max(15, Math.min(Math.round(boxH * 0.23), Math.round(minDim * 0.037)));
+    ctx.fillStyle = cardInk;
+    const cmpFont2 = Math.max(14, Math.min(Math.round(boxH * 0.23), Math.round(minDim * 0.036)));
     ctx.font = `800 ${cmpFont2}px "Plus Jakarta Sans", sans-serif`;
     const rightLines = wrapText(ctx, rightText, boxW - 48).slice(0, 2);
     rightLines.forEach((ln, idx) => {
@@ -1076,92 +1252,211 @@ export function renderMotionFrame(
     });
     ctx.restore();
   } else {
-    // kinetic_type or quote_callout
+    // kinetic_type or quote_callout with dedicated 2D animated illustration stage!
     const isQuote = preset === "quote_callout";
-    const cardW = Math.min(contentW, isWide ? w * 0.72 : contentW);
-    const cardH = Math.min(contentH * 0.8, h * 0.56);
-    const cardX = centerX - cardW / 2;
-    const cardY = centerY - cardH / 2;
-
-    if (isQuote) {
-      ctx.globalAlpha = entry;
-      drawStyledCard(ctx, cardX, cardY, cardW, cardH, 26, style, accentColor);
-    }
-
     const displayFont =
-      style.strokeStyle === "hand_drawn" || style.strokeStyle === "cutout_shadow"
-        ? `"Baloo 2", "Plus Jakarta Sans", sans-serif`
-        : `"Plus Jakarta Sans", sans-serif`;
+      style.strokeStyle === "ripped_paper"
+        ? `"Space Mono", "Plus Jakarta Sans", monospace`
+        : style.strokeStyle === "hand_drawn" || style.strokeStyle === "cutout_shadow"
+          ? `"Baloo 2", "Plus Jakarta Sans", sans-serif`
+          : `"Plus Jakarta Sans", sans-serif`;
 
     const safeCue = cleanStageCue(scene.visualCue);
-    const cueFont = Math.max(13, Math.round(minDim * 0.028));
-    ctx.font = `600 ${cueFont}px "Plus Jakarta Sans", sans-serif`;
-    const cueLines = safeCue ? wrapText(ctx, safeCue, cardW - 56).slice(0, 2) : [];
 
-    // Auto-fit headline font so it never overflows cardH in landscape or portrait
-    let headFont = Math.max(24, Math.round(minDim * 0.07));
-    const applyHeadFont = (sz: number) => {
-      ctx.font = isQuote
-        ? `400 ${Math.round(sz * 1.04)}px "Patrick Hand", cursive`
-        : `800 ${sz}px ${displayFont}`;
-    };
-    applyHeadFont(headFont);
-    let lines = wrapText(ctx, scene.headline, cardW - 48);
-    while (lines.length * headFont * 1.24 + cueLines.length * cueFont * 1.25 + 48 > cardH && headFont > 20) {
-      headFont -= 3;
-      applyHeadFont(headFont);
-      lines = wrapText(ctx, scene.headline, cardW - 48);
-    }
+    if (show2d) {
+      if (isWide) {
+        // Landscape 16:9: 2D Illustration on left 42%, Title/Card on right 54%
+        const illuW = contentW * 0.42;
+        const illuCX = padX + illuW * 0.5;
+        drawIllustration2d(ctx, motif, illuCX, centerY, illuW, contentH * 0.88, progress, globalTime, style, accentColor);
 
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
+        const textCardW = contentW * 0.54;
+        const textCardH = contentH * 0.72;
+        const textCardX = w - padX - textCardW;
+        const textCardY = centerY - textCardH / 2;
+        const textCX = textCardX + textCardW / 2;
 
-    const lineH = headFont * 1.24;
-    const totalTextH = lines.length * lineH;
-    const startY = centerY - totalTextH / 2 + lineH / 2 - (cueLines.length > 0 ? cueLines.length * 14 : 0);
+        if (isQuote || style.strokeStyle === "ripped_paper") {
+          ctx.globalAlpha = entry;
+          drawStyledCard(ctx, textCardX, textCardY, textCardW, textCardH, 22, style, accentColor);
+        }
 
-    // Animated highlight sweep behind last line
-    const sweep = easeOutCubic((progress - 0.15) / 0.35);
-    if (lines.length > 0 && sweep > 0) {
-      const lastLine = lines[lines.length - 1];
-      const lw = Math.min(cardW - 28, ctx.measureText(lastLine).width + 24);
-      const ly = startY + (lines.length - 1) * lineH;
-      ctx.save();
-      ctx.fillStyle = `${accentColor}30`;
-      drawRoundedRect(ctx, centerX - lw / 2, ly - headFont * 0.45, lw * sweep, headFont * 0.9, 10);
-      ctx.fill();
-      ctx.restore();
-    }
+        let headFont = Math.max(20, Math.round(minDim * 0.056));
+        const applyFont = (sz: number) => {
+          ctx.font = isQuote ? `400 ${Math.round(sz * 1.04)}px "Patrick Hand", cursive` : `800 ${sz}px ${displayFont}`;
+        };
+        applyFont(headFont);
+        let lines = wrapText(ctx, scene.headline, textCardW - 40);
+        while (lines.length * headFont * 1.24 + 44 > textCardH && headFont > 18) {
+          headFont -= 2;
+          applyFont(headFont);
+          lines = wrapText(ctx, scene.headline, textCardW - 40);
+        }
 
-    ctx.fillStyle = style.inkColor;
-    lines.forEach((line, idx) => {
-      const lineAnim = easeOutCubic((progress - idx * 0.08) / 0.25);
-      ctx.save();
-      ctx.globalAlpha = lineAnim;
-      ctx.fillText(line, centerX, startY + idx * lineH + (1 - lineAnim) * 18);
-      ctx.restore();
-    });
+        ctx.fillStyle = style.strokeStyle === "ripped_paper" ? "#2B2A2E" : style.inkColor;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const lineH = headFont * 1.24;
+        const startY = centerY - (lines.length * lineH) / 2 + lineH / 2;
+        lines.forEach((line, idx) => {
+          const lineAnim = easeOutCubic((progress - idx * 0.08) / 0.25);
+          ctx.save();
+          ctx.globalAlpha = lineAnim;
+          ctx.fillText(line, textCX, startY + idx * lineH + (1 - lineAnim) * 14);
+          ctx.restore();
+        });
 
-    // Kinetic accent bar + cleanly wrapped viewer sublabel (technical stage cues suppressed)
-    const barY = startY + (lines.length - 0.5) * lineH + 20;
-    ctx.save();
-    ctx.globalAlpha = easeOutCubic((progress - 0.2) / 0.25);
-    ctx.strokeStyle = accentColor;
-    ctx.lineWidth = 4;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(centerX - 38 * ctx.globalAlpha, barY);
-    ctx.lineTo(centerX + 38 * ctx.globalAlpha, barY);
-    ctx.stroke();
+        if (safeCue) {
+          const cueFont = Math.max(13, Math.round(minDim * 0.026));
+          ctx.font = `600 ${cueFont}px "Plus Jakarta Sans", sans-serif`;
+          ctx.fillStyle = style.strokeStyle === "ripped_paper" ? "#5E5649" : style.mutedColor;
+          ctx.fillText(safeCue, textCX, startY + lines.length * lineH + 14);
+        }
+      } else {
+        // Portrait / Square: Headline strip/card at top + big animated 2D illustration center stage!
+        const headBoxW = Math.min(contentW, w * 0.86);
+        let headFont = Math.max(20, Math.round(minDim * 0.052));
+        const applyFont = (sz: number) => {
+          ctx.font = isQuote ? `400 ${Math.round(sz * 1.04)}px "Patrick Hand", cursive` : `800 ${sz}px ${displayFont}`;
+        };
+        applyFont(headFont);
+        let headLines = wrapText(ctx, scene.headline, headBoxW - 36).slice(0, 2);
+        while (headLines.length * headFont * 1.2 > contentH * 0.24 && headFont > 17) {
+          headFont -= 2;
+          applyFont(headFont);
+          headLines = wrapText(ctx, scene.headline, headBoxW - 36).slice(0, 2);
+        }
 
-    if (cueLines.length > 0) {
+        const lineH = headFont * 1.22;
+        const stripH = headLines.length * lineH + 28;
+        const stripW = Math.min(headBoxW, Math.max(180, ...headLines.map((l) => ctx.measureText(l).width)) + 48);
+        const stripY = contentTop + h * 0.015;
+
+        ctx.save();
+        ctx.globalAlpha = entry;
+        ctx.translate(centerX, stripY + stripH / 2 + (1 - entry) * 16);
+        if (style.strokeStyle === "ripped_paper") {
+          ctx.rotate(-0.02);
+          drawPaperPiece(
+            ctx,
+            () => {
+              ctx.beginPath();
+              ctx.rect(-stripW / 2, -stripH / 2, stripW, stripH);
+            },
+            "#FBF6E9"
+          );
+        } else if (isQuote) {
+          drawStyledCard(ctx, -stripW / 2, -stripH / 2, stripW, stripH, 16, style, accentColor);
+        } else {
+          // Subtle sweep pill behind headline
+          ctx.fillStyle = `${accentColor}24`;
+          drawRoundedRect(ctx, -stripW / 2, -stripH / 2, stripW, stripH, 14);
+          ctx.fill();
+        }
+
+        ctx.fillStyle = style.strokeStyle === "ripped_paper" ? "#2B2A2E" : style.inkColor;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        applyFont(headFont);
+        headLines.forEach((ln, idx) => {
+          ctx.fillText(ln, 0, -((headLines.length - 1) * lineH) / 2 + idx * lineH);
+        });
+        ctx.restore();
+
+        // Central 2D Vector Illustration stage cleanly below headline
+        const illuTop = stripY + stripH + h * 0.03;
+        const cueSpace = safeCue ? h * 0.055 : h * 0.015;
+        const illuH = Math.max(120, contentBottom - illuTop - cueSpace);
+        drawIllustration2d(ctx, motif, centerX, illuTop + illuH * 0.5, contentW * 0.92, illuH, progress, globalTime, style, accentColor);
+
+        if (safeCue) {
+          const cueFont = Math.max(13, Math.round(minDim * 0.027));
+          ctx.font = `600 ${cueFont}px "Plus Jakarta Sans", sans-serif`;
+          ctx.fillStyle = style.mutedColor;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.globalAlpha = easeOutCubic((progress - 0.15) / 0.25);
+          ctx.fillText(safeCue, centerX, contentBottom - cueFont * 0.9);
+        }
+      }
+    } else {
+      // Classic text-focused kinetic_type / quote_callout when illustration2dEnabled is off
+      const cardW = Math.min(contentW, isWide ? w * 0.72 : contentW);
+      const cardH = Math.min(contentH * 0.8, h * 0.56);
+      const cardX = centerX - cardW / 2;
+      const cardY = centerY - cardH / 2;
+
+      if (isQuote) {
+        ctx.globalAlpha = entry;
+        drawStyledCard(ctx, cardX, cardY, cardW, cardH, 26, style, accentColor);
+      }
+
+      const cueFont = Math.max(13, Math.round(minDim * 0.028));
       ctx.font = `600 ${cueFont}px "Plus Jakarta Sans", sans-serif`;
-      ctx.fillStyle = style.mutedColor;
-      cueLines.forEach((ln, idx) => {
-        ctx.fillText(ln, centerX, barY + 22 + idx * cueFont * 1.25);
+      const cueLines = safeCue ? wrapText(ctx, safeCue, cardW - 56).slice(0, 2) : [];
+
+      let headFont = Math.max(24, Math.round(minDim * 0.07));
+      const applyHeadFont = (sz: number) => {
+        ctx.font = isQuote
+          ? `400 ${Math.round(sz * 1.04)}px "Patrick Hand", cursive`
+          : `800 ${sz}px ${displayFont}`;
+      };
+      applyHeadFont(headFont);
+      let lines = wrapText(ctx, scene.headline, cardW - 48);
+      while (lines.length * headFont * 1.24 + cueLines.length * cueFont * 1.25 + 48 > cardH && headFont > 20) {
+        headFont -= 3;
+        applyHeadFont(headFont);
+        lines = wrapText(ctx, scene.headline, cardW - 48);
+      }
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      const lineH = headFont * 1.24;
+      const totalTextH = lines.length * lineH;
+      const startY = centerY - totalTextH / 2 + lineH / 2 - (cueLines.length > 0 ? cueLines.length * 14 : 0);
+
+      const sweep = easeOutCubic((progress - 0.15) / 0.35);
+      if (lines.length > 0 && sweep > 0) {
+        const lastLine = lines[lines.length - 1];
+        const lw = Math.min(cardW - 28, ctx.measureText(lastLine).width + 24);
+        const ly = startY + (lines.length - 1) * lineH;
+        ctx.save();
+        ctx.fillStyle = `${accentColor}30`;
+        drawRoundedRect(ctx, centerX - lw / 2, ly - headFont * 0.45, lw * sweep, headFont * 0.9, 10);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = isQuote && style.strokeStyle === "ripped_paper" ? "#2B2A2E" : style.inkColor;
+      lines.forEach((line, idx) => {
+        const lineAnim = easeOutCubic((progress - idx * 0.08) / 0.25);
+        ctx.save();
+        ctx.globalAlpha = lineAnim;
+        ctx.fillText(line, centerX, startY + idx * lineH + (1 - lineAnim) * 18);
+        ctx.restore();
       });
+
+      const barY = startY + (lines.length - 0.5) * lineH + 20;
+      ctx.save();
+      ctx.globalAlpha = easeOutCubic((progress - 0.2) / 0.25);
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = 4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(centerX - 38 * ctx.globalAlpha, barY);
+      ctx.lineTo(centerX + 38 * ctx.globalAlpha, barY);
+      ctx.stroke();
+
+      if (cueLines.length > 0) {
+        ctx.font = `600 ${cueFont}px "Plus Jakarta Sans", sans-serif`;
+        ctx.fillStyle = style.mutedColor;
+        cueLines.forEach((ln, idx) => {
+          ctx.fillText(ln, centerX, barY + 22 + idx * cueFont * 1.25);
+        });
+      }
+      ctx.restore();
     }
-    ctx.restore();
   }
 
   ctx.restore();

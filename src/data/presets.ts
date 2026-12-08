@@ -2,6 +2,25 @@ import { AspectRatio, ExportResolution, MotionProject, MusicMood, VisualStyle, V
 
 export const BUILTIN_STYLES: VisualStyle[] = [
   {
+    id: "sobekan",
+    name: "Sobekan Kertas",
+    tagline: "Kolase kertas washi sobek, lipatan & ilustrasi 2D",
+    bgColor: "#F3EBD8",
+    surfaceColor: "#FBF6E9",
+    inkColor: "#2B2A2E",
+    mutedColor: "#5E5649",
+    accentColor: "#E07A3F",
+    secondaryColor: "#2D4468",
+    pattern: "washi_sobekan",
+    strokeStyle: "ripped_paper",
+    isDark: false,
+    bgSpec: {
+      paper: { top: "#F3EBD8", bottom: "#EBE0C8" },
+      dusk: { top: "#F1DFC4", bottom: "#E8CBA6" },
+      night: { top: "#26365A", bottom: "#1A2640" },
+    },
+  },
+  {
     id: "scribble3d",
     name: "Scribble 3D",
     tagline: "Kertas krem, coretan tangan & objek 3D",
@@ -437,6 +456,9 @@ export function createBlankProject(): MotionProject {
     voiceName: "Kore",
     speakingStyle: "Clear, warm, conversational Indonesian content creator",
     musicMood: "lofi",
+    sfxEnabled: true,
+    sfxVolume: 0.65,
+    illustration2dEnabled: true,
     photos: [],
     updatedAt: Date.now(),
   };

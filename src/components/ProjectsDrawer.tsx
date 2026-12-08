@@ -1,5 +1,7 @@
-import { Crown, Home, Plus, Trash2, X } from "lucide-react";
+import { ChangeEvent, useState } from "react";
+import { Crown, FileUp, Home, Loader2, Plus, Trash2, X } from "lucide-react";
 import { MotionProject } from "../types/motion";
+import { parseImportedMotionJson } from "../utils/satsetImporter";
 import { MembershipTier } from "./LandingPage";
 
 interface ProjectsDrawerProps {
@@ -9,6 +11,7 @@ interface ProjectsDrawerProps {
   onClose: () => void;
   onSelectProject: (id: string) => void;
   onCreateProject: () => void;
+  onImportProject?: (proj: MotionProject) => void;
   onDeleteProject: (id: string) => void;
   tier?: MembershipTier;
   trialProjectLimitReached?: boolean;
@@ -23,13 +26,40 @@ export function ProjectsDrawer({
   onClose,
   onSelectProject,
   onCreateProject,
+  onImportProject,
   onDeleteProject,
   tier = "member",
   trialProjectLimitReached = false,
   onUpgradeToMember,
   onGoBeranda,
 }: ProjectsDrawerProps) {
+  const [isImporting, setIsImporting] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+
   if (!open) return null;
+
+  const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !onImportProject) return;
+
+    setImportError(null);
+    setIsImporting(true);
+    try {
+      const raw = await file.text();
+      const res = await parseImportedMotionJson(raw, file.name);
+      if (res.kind !== "project" || !res.project) {
+        setImportError("File ini hanya berisi gaya visual. Impor di langkah 3 (Gaya & Visual).");
+        return;
+      }
+      onImportProject(res.project);
+      onClose();
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : "Gagal mengimpor file JSON.");
+    } finally {
+      setIsImporting(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm">
@@ -71,17 +101,39 @@ export function ProjectsDrawer({
             )}
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={() => {
-              onCreateProject();
-              onClose();
-            }}
-            className="galore-btn mt-4 flex w-full items-center justify-center gap-2 rounded-xl border-[#00f0ff]/60 bg-[#00f0ff] px-4 py-3 text-sm font-extrabold text-[#060913] shadow-[0_0_18px_rgba(0,240,255,0.35)]"
-          >
-            <Plus className="h-4 w-4" />
-            Buat Proyek Baru
-          </button>
+          <div className="mt-4 grid gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => {
+                onCreateProject();
+                onClose();
+              }}
+              className="galore-btn flex w-full items-center justify-center gap-2 rounded-xl border-[#00f0ff]/60 bg-[#00f0ff] px-3 py-3 text-xs font-extrabold text-[#060913] shadow-[0_0_18px_rgba(0,240,255,0.35)]"
+            >
+              <Plus className="h-4 w-4" />
+              Proyek Baru
+            </button>
+
+            {onImportProject && (
+              <label className="galore-btn flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-white/20 bg-[#141c31] px-3 py-3 text-xs font-extrabold text-[#f1f5f9] hover:border-[#00f0ff]">
+                {isImporting ? <Loader2 className="h-4 w-4 animate-spin text-[#00f0ff]" /> : <FileUp className="h-4 w-4 text-[#00f0ff]" />}
+                {isImporting ? "Memuat..." : "Impor .json"}
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={handleImportFile}
+                  disabled={isImporting}
+                  className="hidden"
+                />
+              </label>
+            )}
+          </div>
+        )}
+
+        {importError && (
+          <p className="mt-2.5 rounded-xl border border-[#ff2e93]/50 bg-[#2a0c1d] px-3 py-2 text-xs font-bold text-[#ff8ac2]">
+            {importError}
+          </p>
         )}
 
         <div className="mt-5 flex-1 space-y-3 overflow-y-auto pr-1">

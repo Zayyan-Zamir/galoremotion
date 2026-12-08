@@ -1,0 +1,1267 @@
+import { Illustration2dId, SceneItem, VisualStyle } from "../types/motion";
+
+export function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}
+
+export function easeOutCubic(t: number): number {
+  const x = clamp01(t);
+  return 1 - Math.pow(1 - x, 3);
+}
+
+export function easeInOutCubic(t: number): number {
+  const x = clamp01(t);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+}
+
+export function easeOutBack(t: number): number {
+  const x = clamp01(t);
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+}
+
+export function drawPaperPiece(
+  ctx: CanvasRenderingContext2D,
+  build: () => void,
+  fill: string,
+  edge?: string,
+  shadowAlpha = 0.2
+) {
+  ctx.save();
+  ctx.translate(3.5, 5);
+  ctx.fillStyle = `rgba(40, 30, 18, ${shadowAlpha})`;
+  build();
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = fill;
+  build();
+  ctx.fill();
+
+  if (edge) {
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 2.5;
+    ctx.lineJoin = "round";
+    build();
+    ctx.stroke();
+  }
+}
+
+export function traceRippedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  seed = 1,
+  jag = 5.5
+) {
+  ctx.beginPath();
+  const n = 28;
+  for (let i = 0; i < n; i++) {
+    const u = i / n;
+    const j = Math.sin(i * 12.9 + seed * 7.1) * jag;
+    let px = x;
+    let py = y;
+    if (u < 0.25) {
+      px = x + w * u * 4;
+      py = y + j;
+    } else if (u < 0.5) {
+      px = x + w + j;
+      py = y + h * (u - 0.25) * 4;
+    } else if (u < 0.75) {
+      px = x + w - w * (u - 0.5) * 4;
+      py = y + h + j;
+    } else {
+      px = x + j;
+      py = y + h - h * (u - 0.75) * 4;
+    }
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+export function drawPaperFoldCrease(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  w: number,
+  h: number
+) {
+  ctx.save();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "rgba(255, 250, 235, 0.55)";
+  ctx.beginPath();
+  ctx.moveTo(cx - w * 0.1, cy - h / 2 + 8);
+  ctx.lineTo(cx + w * 0.06, cy + h / 2 - 8);
+  ctx.stroke();
+
+  ctx.strokeStyle = "rgba(60, 45, 25, 0.12)";
+  ctx.beginPath();
+  ctx.moveTo(cx - w * 0.1 + 3, cy - h / 2 + 8);
+  ctx.lineTo(cx + w * 0.06 + 3, cy + h / 2 - 8);
+  ctx.stroke();
+
+  ctx.fillStyle = "rgba(70, 55, 30, 0.12)";
+  for (let i = 0; i < 12; i++) {
+    ctx.fillRect(
+      cx + Math.sin(i * 8.3) * w * 0.42,
+      cy + Math.sin(i * 5.7 + 1) * h * 0.42,
+      8 + (i % 3) * 4,
+      2
+    );
+  }
+  ctx.restore();
+}
+
+export function drawPaperStar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  color: string,
+  points = 8
+) {
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  for (let i = 0; i < points * 2; i++) {
+    const a = (i / (points * 2)) * Math.PI * 2 - Math.PI / 2;
+    const rad = i % 2 ? r * 0.44 : r;
+    const px = x + Math.cos(a) * rad;
+    const py = y + Math.sin(a) * rad;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+export function drawPaperLeaf(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  len: number,
+  ang: number,
+  color: string
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ang);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(len * 0.5, -len * 0.36, len, 0);
+  ctx.quadraticCurveTo(len * 0.5, len * 0.36, 0, 0);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.45)";
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(3, 0);
+  ctx.lineTo(len * 0.84, 0);
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function drawPaperHeart(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  color: string
+) {
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x, y + r * 0.9);
+  ctx.bezierCurveTo(x - r * 1.5, y - r * 0.1, x - r * 0.7, y - r * 1.1, x, y - r * 0.4);
+  ctx.bezierCurveTo(x + r * 0.7, y - r * 1.1, x + r * 1.5, y - r * 0.1, x, y + r * 0.9);
+  ctx.fill();
+  ctx.restore();
+}
+
+export function drawLayeredDisc(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  rings: [number, string][]
+) {
+  rings.forEach(([radius, fill]) => {
+    drawPaperPiece(
+      ctx,
+      () => {
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+      },
+      fill
+    );
+  });
+}
+
+export const ILLUSTRATION_2D_OPTIONS: { id: Illustration2dId; label: string }[] = [
+  { id: "auto", label: "Otomatis Sesuai Topik" },
+  { id: "cat_box", label: "Kucing & Kardus" },
+  { id: "cozy_bed", label: "Kasur & Tag Harga" },
+  { id: "note_question", label: "Catatan Tanda Tanya" },
+  { id: "stress_corner", label: "Cemas & Petir Stres" },
+  { id: "shield_wall", label: "Benteng Pelindung" },
+  { id: "heat_warm", label: "Termometer & Hangat" },
+  { id: "laptop_tabs", label: "Laptop & Tab Browser" },
+  { id: "clock_timer", label: "Timer / 5 Menit" },
+  { id: "coffee_steam", label: "Kopi / Minuman" },
+  { id: "food_promo", label: "Kue / Kuliner UMKM" },
+  { id: "chart_growth", label: "Grafik Naik & Target" },
+  { id: "lightbulb_idea", label: "Lampu Ide & Solusi" },
+  { id: "brain_focus", label: "Otak & Fokus Tenang" },
+  { id: "phone_viral", label: "HP Konten & Likes" },
+  { id: "money_save", label: "Uang & Hemat Biaya" },
+  { id: "rocket_boost", label: "Roket Performa Cepat" },
+  { id: "science_flask", label: "Fakta & Riset Sains" },
+  { id: "megaphone_cta", label: "Megafon Ajakan / CTA" },
+  { id: "heart_care", label: "Peduli & Kesehatan" },
+  { id: "book_story", label: "Buku & Cerita" },
+  { id: "none", label: "Tanpa Gambar 2D" },
+];
+
+export function inferIllustration2d(scene: SceneItem): Exclude<Illustration2dId, "auto"> {
+  if (scene.illustration2d && scene.illustration2d !== "auto") {
+    return scene.illustration2d;
+  }
+
+  const text = `${scene.headline || ""} ${scene.narasi || ""} ${scene.visualCue || ""} ${(scene.bullets || []).join(" ")}`.toLowerCase();
+
+  if (/\b(kucing|kardus|kotak|box|meong)\b/.test(text)) {
+    if (/\b(kasur|mahal|bantal|empuk)\b/.test(text)) return "cozy_bed";
+    if (/\b(stres|takut|penakut|tegang|meringkuk)\b/.test(text)) return "stress_corner";
+    if (/\b(aman|dinding|tertutup|angin|benteng|lindungi)\b/.test(text)) return "shield_wall";
+    if (/\b(hangat|panas|suhu|dingin|kalor)\b/.test(text)) return "heat_warm";
+    return "cat_box";
+  }
+  if (/\b(kasur|bantal|sofa|empuk)\b/.test(text)) return "cozy_bed";
+  if (/\b(laptop|tab|browser|komputer|pc|lemot|kipas|ram|ekstensi)\b/.test(text)) return "laptop_tabs";
+  if (/\b(kopi|espresso|latte|matcha|minuman|teh|es|boba|gelas)\b/.test(text)) return "coffee_steam";
+  if (/\b(kue|pukis|roti|cokelat|keju|makan|bakso|pedas|kuliner|jajan|snack|cemilan)\b/.test(text)) return "food_promo";
+  if (/\b(waktu|menit|detik|jam|pagi|sore|rutin|timer|jadwal|konsisten)\b/.test(text)) return "clock_timer";
+  if (/\b(ilmiah|riset|penelitian|eksperimen|studi|sains|kimia)\b/.test(text)) return "science_flask";
+  if (/\b(otak|overthinking|pikiran|fokus|mental|tenang|malas|psikologi)\b/.test(text)) return "brain_focus";
+  if (/\b(stres|cemas|takut|panik|gagal|bahaya)\b/.test(text)) return "stress_corner";
+  if (/\b(aman|lindungi|privasi|benteng|proteksi|tahan)\b/.test(text)) return "shield_wall";
+  if (/\b(suhu|panas|hangat|dingin|cuaca|demam|api)\b/.test(text)) return "heat_warm";
+  if (/\b(uang|harga|rp|ribu|juta|hemat|diskon|murah|mahal|cuan|untung|profit|modal)\b/.test(text)) return "money_save";
+  if (/\b(naik|tumbuh|grafik|omzet|penjualan|persen|%|angka|statistik)\b/.test(text)) return "chart_growth";
+  if (/\b(tiktok|reels|shorts|hp|video|viral|konten|rekam|upload)\b/.test(text)) return "phone_viral";
+  if (/\b(cepat|ngebut|kilat|roket|mulai|langsung|boost)\b/.test(text)) return "rocket_boost";
+  if (/\b(follow|subscribe|bagikan|share|klik|bio|whatsapp|pesan|order|simpan|komen)\b/.test(text)) return "megaphone_cta";
+  if (/\b(sehat|jantung|sayang|cinta|peduli|bahagia|nyaman)\b/.test(text)) return "heart_care";
+  if (/\b(cerita|buku|baca|artikel|naskah|tips|catatan|rahasia|kenapa)\b/.test(text)) {
+    return /\?/.test(text) || /\bkenapa|alasan|ternyata\b/.test(text) ? "note_question" : "book_story";
+  }
+  if (/\?/.test(text)) return "note_question";
+  return "lightbulb_idea";
+}
+
+function drawShapeWithStyle(
+  ctx: CanvasRenderingContext2D,
+  build: () => void,
+  fill: string,
+  style: VisualStyle,
+  strokeOverride?: string
+) {
+  if (style.strokeStyle === "ripped_paper" || style.strokeStyle === "cutout_shadow") {
+    drawPaperPiece(ctx, build, fill, strokeOverride);
+    return;
+  }
+  ctx.save();
+  if (style.strokeStyle === "brutalist_hard") {
+    ctx.save();
+    ctx.translate(4, 4);
+    ctx.fillStyle = style.inkColor;
+    build();
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = fill;
+    build();
+    ctx.fill();
+    ctx.strokeStyle = strokeOverride || style.inkColor;
+    ctx.lineWidth = 2.6;
+    ctx.lineJoin = "round";
+    build();
+    ctx.stroke();
+  } else if (style.strokeStyle === "neon_glow") {
+    ctx.shadowColor = `${fill}88`;
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = fill;
+    build();
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+    ctx.strokeStyle = strokeOverride || "rgba(255,255,255,0.45)";
+    ctx.lineWidth = 1.8;
+    build();
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = fill;
+    build();
+    ctx.fill();
+    if (strokeOverride) {
+      ctx.strokeStyle = strokeOverride;
+      ctx.lineWidth = 2;
+      build();
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+export function drawIllustration2d(
+  ctx: CanvasRenderingContext2D,
+  id: Exclude<Illustration2dId, "auto">,
+  cx: number,
+  cy: number,
+  boxW: number,
+  boxH: number,
+  progress: number,
+  t: number,
+  style: VisualStyle,
+  accent: string
+) {
+  if (id === "none") return;
+
+  const size = Math.min(boxW, boxH);
+  const scale = size / 240; // Canonical 240x240 space centered at (0,0)
+  const enter = easeOutBack(clamp01(progress / 0.34));
+  const p2 = easeInOutCubic(clamp01((progress - 0.18) / 0.5));
+  const wave = (freq = 1.4, amp = 1) => Math.sin(t * freq) * amp;
+
+  const NAVY = style.id === "sobekan" ? "#2D4468" : style.secondaryColor || "#2D4468";
+  const ORANGE = style.id === "sobekan" ? "#E07A3F" : accent;
+  const TEAL = style.id === "sobekan" ? "#4F9A98" : "#22C58B";
+  const SAND = style.id === "sobekan" ? "#D4C8AE" : style.isDark ? "rgba(255,255,255,0.12)" : "#E7DEC8";
+  const PAPER = style.id === "sobekan" ? "#FBF6E9" : style.surfaceColor;
+  const GOLD = "#F2B04E";
+  const INK = style.inkColor;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale * (0.85 + 0.15 * enter), scale * (0.85 + 0.15 * enter));
+  ctx.globalAlpha *= clamp01(progress / 0.18);
+
+  // Soft stage plate behind illustration for collage depth
+  if (style.strokeStyle === "ripped_paper") {
+    ctx.save();
+    ctx.rotate(wave(0.7, 0.015));
+    drawPaperPiece(ctx, () => traceRippedRectPath(ctx, -108, -94, 216, 188, 17, 4), SAND, "rgba(255,250,235,0.6)", 0.16);
+    drawPaperFoldCrease(ctx, 0, 0, 210, 182);
+    ctx.restore();
+  } else {
+    ctx.save();
+    ctx.fillStyle = `${accent}16`;
+    ctx.beginPath();
+    ctx.arc(0, 4, 96, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  switch (id) {
+    case "cat_box": {
+      // Wooden plank
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.roundRect(-98, 62, 196, 18, 6);
+      }, "#B88A58", style);
+
+      ctx.save();
+      ctx.rotate(wave(1.2, 0.018));
+      // Box back interior & flap
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.roundRect(-62, -24, 124, 68, 8);
+      }, "#7C5634", style);
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.moveTo(-62, -24);
+        ctx.lineTo(-48, -48);
+        ctx.lineTo(48, -48);
+        ctx.lineTo(62, -24);
+        ctx.closePath();
+      }, "#A8794B", style);
+
+      // Animated paper cat jumping into the box
+      const jump = clamp01((progress - 0.15) / 0.45);
+      const jumpX = (1 - jump) * -72;
+      const jumpArc = -Math.sin(jump * Math.PI) * 58 + easeOutBack(clamp01((progress - 0.55) / 0.25)) * 16;
+      ctx.save();
+      ctx.translate(jumpX, -14 + jumpArc);
+      ctx.rotate((1 - jump) * -0.4 + wave(1.8, 0.03));
+      ctx.strokeStyle = NAVY;
+      ctx.lineWidth = 7;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-18, 8);
+      ctx.quadraticCurveTo(-36, -6, -30, -24);
+      ctx.stroke();
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.ellipse(0, 6, 22, 16, 0, 0, Math.PI * 2);
+        ctx.arc(12, -10, 14, 0, Math.PI * 2);
+        ctx.moveTo(4, -20);
+        ctx.lineTo(5, -34);
+        ctx.lineTo(13, -22);
+        ctx.moveTo(13, -22);
+        ctx.lineTo(22, -33);
+        ctx.lineTo(24, -18);
+      }, NAVY, style);
+      ctx.restore();
+
+      // Box front & tape
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.roundRect(-66, -16, 132, 78, 9);
+      }, "#C99663", style);
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.moveTo(-62, -16);
+        ctx.lineTo(-54, 8);
+        ctx.lineTo(54, 8);
+        ctx.lineTo(62, -16);
+        ctx.closePath();
+      }, "#D8A876", style);
+      ctx.fillStyle = PAPER;
+      ctx.fillRect(-10, 8, 20, 54);
+      ctx.restore();
+
+      drawPaperStar(ctx, 84, -46, 14 * enter, GOLD);
+      drawPaperLeaf(ctx, -88, 42, 38 * enter, -0.5, TEAL);
+      break;
+    }
+
+    case "cozy_bed": {
+      const bounce = wave(1.3, 3);
+      ctx.save();
+      ctx.translate(-24, 16 + bounce);
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 64, 36, 0, 0, Math.PI * 2);
+      }, ORANGE, style, PAPER);
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.ellipse(0, 2, 46, 22, 0, 0, Math.PI * 2);
+      }, "#F4A574", style);
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.roundRect(-20, -10, 40, 18, 7);
+      }, PAPER, style);
+      ctx.restore();
+
+      // Side box with cat ears peeking
+      ctx.save();
+      ctx.translate(68, 22);
+      ctx.rotate(wave(1.1, 0.02));
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.arc(0, -24, 14, Math.PI, 0);
+        ctx.moveTo(-13, -24);
+        ctx.lineTo(-11, -39);
+        ctx.lineTo(-3, -29);
+        ctx.moveTo(3, -29);
+        ctx.lineTo(11, -39);
+        ctx.lineTo(13, -24);
+      }, NAVY, style);
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.roundRect(-34, -20, 68, 52, 8);
+      }, "#C99663", style);
+      ctx.restore();
+
+      // $$$ price tag
+      ctx.save();
+      ctx.translate(-34, -52);
+      ctx.rotate(-0.12 + wave(1.5, 0.04));
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.moveTo(-34, -13);
+        ctx.lineTo(22, -13);
+        ctx.lineTo(34, 0);
+        ctx.lineTo(22, 13);
+        ctx.lineTo(-34, 13);
+        ctx.closePath();
+      }, NAVY, style);
+      ctx.fillStyle = GOLD;
+      ctx.font = `700 14px "Space Mono", monospace`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("$$$", -4, 1);
+      ctx.restore();
+      break;
+    }
+
+    case "note_question": {
+      drawLayeredDisc(ctx, 0, 4, [
+        [76, SAND],
+        [58, TEAL],
+        [42, NAVY],
+      ]);
+      ctx.save();
+      ctx.translate(wave(1.5, 5), -6 + wave(1.9, 4));
+      ctx.rotate(-0.06 + wave(1.2, 0.04));
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.roundRect(-42, -52, 84, 104, 8);
+      }, PAPER, style);
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.rect(-18, -58, 36, 12);
+      }, TEAL, style);
+      ctx.fillStyle = ORANGE;
+      ctx.font = `700 66px "Space Mono", monospace`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("?", 0, 4);
+      ctx.restore();
+      drawPaperStar(ctx, -78, -52, 14 * p2, GOLD);
+      drawPaperStar(ctx, 76, -42, 16 * enter, ORANGE);
+      break;
+    }
+
+    case "stress_corner": {
+      const shiver = Math.sin(t * 28) * 2.5;
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.roundRect(-78, -64, 156, 132, 12);
+      }, "#A8794B", style);
+      ctx.fillStyle = "#3C2E26";
+      ctx.fillRect(-64, -50, 128, 104);
+      ctx.strokeStyle = "#261D18";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-14, -50);
+      ctx.lineTo(-14, 18);
+      ctx.lineTo(-64, 54);
+      ctx.moveTo(-14, 18);
+      ctx.lineTo(64, 54);
+      ctx.stroke();
+
+      // Curled silhouette
+      ctx.save();
+      ctx.translate(-12 + shiver, 24);
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.ellipse(0, 6, 22, 15, 0, 0, Math.PI * 2);
+        ctx.arc(-14, -6, 12, 0, Math.PI * 2);
+      }, PAPER, style);
+      ctx.restore();
+
+      // Zigzag zaps
+      ctx.save();
+      ctx.translate(-28 + shiver * 0.6, -24);
+      ctx.strokeStyle = ORANGE;
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-10, 6);
+      ctx.lineTo(-2, -10);
+      ctx.lineTo(6, 4);
+      ctx.lineTo(14, -12);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(28 - shiver * 0.6, -26);
+      ctx.strokeStyle = GOLD;
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-8, -10);
+      ctx.lineTo(-2, 6);
+      ctx.lineTo(6, -8);
+      ctx.lineTo(14, 8);
+      ctx.stroke();
+      ctx.restore();
+      break;
+    }
+
+    case "shield_wall": {
+      const wind = wave(2.5, 4);
+      ctx.strokeStyle = TEAL;
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-98, -22 + wind);
+      ctx.quadraticCurveTo(-76, -30 + wind, -58, -18 + wind);
+      ctx.moveTo(98, -14 - wind);
+      ctx.quadraticCurveTo(76, -22 - wind, 58, -10 - wind);
+      ctx.stroke();
+
+      // Protective shield / walls
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.moveTo(0, -64);
+        ctx.lineTo(54, -40);
+        ctx.quadraticCurveTo(50, 26, 0, 62);
+        ctx.quadraticCurveTo(-50, 26, -54, -40);
+        ctx.closePath();
+      }, NAVY, style, PAPER);
+
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.moveTo(0, -44);
+        ctx.lineTo(36, -28);
+        ctx.quadraticCurveTo(33, 16, 0, 42);
+        ctx.quadraticCurveTo(-33, 16, -36, -28);
+        ctx.closePath();
+      }, TEAL, style);
+
+      // Checkmark
+      ctx.strokeStyle = PAPER;
+      ctx.lineWidth = 5.5;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(-16, 0);
+      ctx.lineTo(-4, 12);
+      ctx.lineTo(18, -12);
+      ctx.stroke();
+      break;
+    }
+
+    case "heat_warm": {
+      // Warm glow rings
+      ctx.fillStyle = `${ORANGE}28`;
+      ctx.beginPath();
+      ctx.arc(0, 6, 62 + wave(2, 4), 0, Math.PI * 2);
+      ctx.fill();
+
+      // Thermometer body
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.roundRect(-16, -64, 32, 92, 16);
+        ctx.arc(0, 36, 26, 0, Math.PI * 2);
+      }, PAPER, style, INK);
+
+      const level = 0.25 + 0.65 * p2;
+      ctx.fillStyle = ORANGE;
+      ctx.beginPath();
+      ctx.arc(0, 36, 17, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.roundRect(-7, 24 - level * 70, 14, level * 70 + 14, 7);
+      ctx.fill();
+
+      // Rising heat waves
+      [-48, 48].forEach((wx, idx) => {
+        ctx.strokeStyle = idx === 0 ? ORANGE : GOLD;
+        ctx.lineWidth = 3.5;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(wx, 24);
+        ctx.quadraticCurveTo(wx - 10, 4, wx + 6, -16 + wave(2.4, 3));
+        ctx.quadraticCurveTo(wx + 16, -34, wx, -52);
+        ctx.stroke();
+      });
+      break;
+    }
+
+    case "laptop_tabs": {
+      // Laptop screen
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.roundRect(-72, -52, 144, 88, 10);
+      }, NAVY, style, PAPER);
+      ctx.fillStyle = PAPER;
+      ctx.fillRect(-62, -42, 124, 68);
+
+      // Stacked tabs sliding neat
+      const collapse = p2;
+      for (let i = 0; i < 3; i++) {
+        const tx = -48 + i * (18 * (1 - collapse * 0.65));
+        const ty = -30 + i * (12 * (1 - collapse * 0.5));
+        drawShapeWithStyle(ctx, () => {
+          ctx.beginPath();
+          ctx.roundRect(tx, ty, 64, 24, 5);
+        }, i === 2 ? TEAL : i === 1 ? ORANGE : SAND, style);
+      }
+
+      // Laptop base
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.moveTo(-84, 40);
+        ctx.lineTo(84, 40);
+        ctx.lineTo(96, 56);
+        ctx.lineTo(-96, 56);
+        ctx.closePath();
+      }, SAND, style, INK);
+
+      // Clean checkmark badge
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.arc(54, -44, 17 * enter, 0, Math.PI * 2);
+      }, TEAL, style, PAPER);
+      ctx.strokeStyle = PAPER;
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(47, -44);
+      ctx.lineTo(52, -39);
+      ctx.lineTo(62, -49);
+      ctx.stroke();
+      break;
+    }
+
+    case "clock_timer": {
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.roundRect(-14, -78, 28, 12, 4);
+      }, ORANGE, style);
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.arc(0, 4, 62, 0, Math.PI * 2);
+      }, PAPER, style, NAVY);
+
+      // Progress sweep arc
+      ctx.strokeStyle = ORANGE;
+      ctx.lineWidth = 9;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(0, 4, 46, -Math.PI / 2, -Math.PI / 2 + Math.PI * 1.45 * p2);
+      ctx.stroke();
+
+      // Hands
+      const handAng = -Math.PI / 2 + Math.PI * 1.45 * p2;
+      ctx.strokeStyle = NAVY;
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.moveTo(0, 4);
+      ctx.lineTo(Math.cos(handAng) * 32, 4 + Math.sin(handAng) * 32);
+      ctx.stroke();
+
+      ctx.fillStyle = ORANGE;
+      ctx.beginPath();
+      ctx.arc(0, 4, 6, 0, Math.PI * 2);
+      ctx.fill();
+      drawPaperStar(ctx, 68, -46, 13 * enter, GOLD);
+      break;
+    }
+
+    case "coffee_steam": {
+      // Saucer
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.ellipse(0, 56, 62, 12, 0, 0, Math.PI * 2);
+      }, SAND, style);
+      // Cup handle
+      ctx.strokeStyle = NAVY;
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.arc(42, 14, 18, -Math.PI * 0.45, Math.PI * 0.45);
+      ctx.stroke();
+      // Cup body
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.moveTo(-42, -16);
+        ctx.lineTo(42, -16);
+        ctx.quadraticCurveTo(36, 52, 0, 52);
+        ctx.quadraticCurveTo(-36, 52, -42, -16);
+        ctx.closePath();
+      }, PAPER, style, NAVY);
+      // Coffee top
+      ctx.fillStyle = "#8C4F28";
+      ctx.beginPath();
+      ctx.ellipse(0, -16, 38, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Steam waves
+      [-16, 0, 16].forEach((sx, i) => {
+        ctx.strokeStyle = ORANGE;
+        ctx.lineWidth = 3.2;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(sx, -30);
+        ctx.quadraticCurveTo(sx - 8, -46 + wave(2.2 + i * 0.3, 3), sx + 6, -64);
+        ctx.stroke();
+      });
+      break;
+    }
+
+    case "food_promo": {
+      // Plate
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.ellipse(0, 46, 76, 16, 0, 0, Math.PI * 2);
+      }, PAPER, style, SAND);
+      // Warm cake/pastry stack
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.roundRect(-52, 2, 104, 42, 14);
+      }, GOLD, style);
+      // Choco frosting wave
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.moveTo(-54, 10);
+        ctx.quadraticCurveTo(-50, -16, 0, -16);
+        ctx.quadraticCurveTo(50, -16, 54, 10);
+        ctx.quadraticCurveTo(30, 22, 18, 12);
+        ctx.quadraticCurveTo(0, 24, -18, 12);
+        ctx.quadraticCurveTo(-36, 22, -54, 10);
+        ctx.closePath();
+      }, "#7C4527", style);
+
+      // Promo star badge
+      ctx.save();
+      ctx.translate(58, -40);
+      ctx.rotate(wave(1.5, 0.08));
+      drawPaperStar(ctx, 0, 0, 24 * enter, ORANGE, 9);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = `800 13px "Plus Jakarta Sans", sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("HOT", 0, 1);
+      ctx.restore();
+      break;
+    }
+
+    case "chart_growth": {
+      // Axis
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-72, -58);
+      ctx.lineTo(-72, 54);
+      ctx.lineTo(76, 54);
+      ctx.stroke();
+
+      const bars = [
+        { x: -50, h: 42, c: SAND },
+        { x: -12, h: 72, c: TEAL },
+        { x: 26, h: 102, c: ORANGE },
+      ];
+      bars.forEach((b, i) => {
+        const bh = b.h * easeOutBack(clamp01((progress - i * 0.1) / 0.35));
+        drawShapeWithStyle(ctx, () => {
+          ctx.beginPath();
+          ctx.roundRect(b.x, 52 - bh, 28, Math.max(4, bh), 6);
+        }, b.c, style);
+      });
+
+      // Upward trend arrow
+      ctx.strokeStyle = NAVY;
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.moveTo(-52, 16);
+      ctx.quadraticCurveTo(-4, -10, 56, -54);
+      ctx.stroke();
+      drawPaperStar(ctx, 64, -58, 14 * p2, GOLD);
+      break;
+    }
+
+    case "lightbulb_idea": {
+      ctx.fillStyle = `${GOLD}36`;
+      ctx.beginPath();
+      ctx.arc(0, -14, 58 + wave(2.2, 4), 0, Math.PI * 2);
+      ctx.fill();
+
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.arc(0, -16, 40, Math.PI * 0.78, Math.PI * 2.22);
+        ctx.lineTo(18, 34);
+        ctx.lineTo(-18, 34);
+        ctx.closePath();
+      }, GOLD, style, PAPER);
+
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.roundRect(-16, 36, 32, 18, 6);
+      }, NAVY, style);
+
+      // Rays
+      ctx.strokeStyle = ORANGE;
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = "round";
+      for (let i = 0; i < 6; i++) {
+        const a = -Math.PI * 0.85 + (i / 5) * Math.PI * 0.7;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * 52, -16 + Math.sin(a) * 52);
+        ctx.lineTo(Math.cos(a) * (64 + 6 * p2), -16 + Math.sin(a) * (64 + 6 * p2));
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case "brain_focus": {
+      drawLayeredDisc(ctx, 0, 2, [
+        [68, SAND],
+        [48, TEAL],
+      ]);
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.ellipse(-16, 0, 28, 34, -0.15, 0, Math.PI * 2);
+        ctx.ellipse(16, 0, 28, 34, 0.15, 0, Math.PI * 2);
+      }, PAPER, style, NAVY);
+      ctx.strokeStyle = ORANGE;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(-16, -6, 12, 0.4, Math.PI * 1.4);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(16, 4, 12, -0.5, Math.PI * 0.9);
+      ctx.stroke();
+      drawPaperStar(ctx, 64, -46, 14 * enter, GOLD);
+      drawPaperLeaf(ctx, -68, 46, 32 * enter, -0.6, ORANGE);
+      break;
+    }
+
+    case "phone_viral": {
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.roundRect(-42, -68, 84, 136, 14);
+      }, NAVY, style, PAPER);
+      ctx.fillStyle = PAPER;
+      ctx.beginPath();
+      ctx.roundRect(-34, -54, 68, 108, 9);
+      ctx.fill();
+
+      // Play circle
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.arc(0, -2, 22, 0, Math.PI * 2);
+      }, ORANGE, style);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.beginPath();
+      ctx.moveTo(-6, -11);
+      ctx.lineTo(12, -2);
+      ctx.lineTo(-6, 7);
+      ctx.closePath();
+      ctx.fill();
+
+      // Floating hearts
+      drawPaperHeart(ctx, 56, -24 + wave(2.2, 6), 13 * enter, ORANGE);
+      drawPaperHeart(ctx, -56, 18 - wave(2, 5), 11 * p2, TEAL);
+      drawPaperStar(ctx, 52, 34, 12 * enter, GOLD);
+      break;
+    }
+
+    case "money_save": {
+      // Wallet / banknote base
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.roundRect(-66, -12, 132, 74, 14);
+      }, TEAL, style, PAPER);
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.roundRect(14, 12, 56, 26, 8);
+      }, NAVY, style);
+
+      // Rising gold coins
+      [-26, 4, 34].forEach((cxCoin, idx) => {
+        const dropY = -36 + idx * 6 + wave(1.8 + idx * 0.4, 4);
+        drawShapeWithStyle(ctx, () => {
+          ctx.beginPath();
+          ctx.arc(cxCoin, dropY, 17, 0, Math.PI * 2);
+        }, GOLD, style, PAPER);
+        ctx.fillStyle = NAVY;
+        ctx.font = `800 13px "Space Mono", monospace`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("$", cxCoin, dropY + 1);
+      });
+      break;
+    }
+
+    case "rocket_boost": {
+      ctx.save();
+      ctx.rotate(-0.45);
+      ctx.translate(0, wave(3, 3));
+      // Flame
+      ctx.fillStyle = GOLD;
+      ctx.beginPath();
+      ctx.moveTo(-12, 38);
+      ctx.lineTo(0, 68 + wave(8, 6));
+      ctx.lineTo(12, 38);
+      ctx.closePath();
+      ctx.fill();
+
+      // Fins
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.moveTo(-22, 14);
+        ctx.lineTo(-40, 42);
+        ctx.lineTo(-14, 36);
+        ctx.closePath();
+        ctx.moveTo(22, 14);
+        ctx.lineTo(40, 42);
+        ctx.lineTo(14, 36);
+        ctx.closePath();
+      }, ORANGE, style);
+
+      // Body
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.moveTo(0, -64);
+        ctx.quadraticCurveTo(30, -24, 22, 38);
+        ctx.lineTo(-22, 38);
+        ctx.quadraticCurveTo(-30, -24, 0, -64);
+        ctx.closePath();
+      }, PAPER, style, NAVY);
+
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.arc(0, -10, 12, 0, Math.PI * 2);
+      }, TEAL, style);
+      ctx.restore();
+      drawPaperStar(ctx, -68, -42, 12 * enter, GOLD);
+      drawPaperStar(ctx, 68, 36, 14 * p2, ORANGE);
+      break;
+    }
+
+    case "science_flask": {
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.moveTo(-16, -62);
+        ctx.lineTo(16, -62);
+        ctx.lineTo(16, -24);
+        ctx.lineTo(54, 48);
+        ctx.quadraticCurveTo(58, 60, 42, 60);
+        ctx.lineTo(-42, 60);
+        ctx.quadraticCurveTo(-58, 60, -54, 48);
+        ctx.lineTo(-16, -24);
+        ctx.closePath();
+      }, PAPER, style, NAVY);
+
+      // Liquid inside
+      ctx.fillStyle = TEAL;
+      ctx.beginPath();
+      ctx.moveTo(-28, 12);
+      ctx.lineTo(28, 12);
+      ctx.lineTo(48, 52);
+      ctx.lineTo(-48, 52);
+      ctx.closePath();
+      ctx.fill();
+
+      // Bubbles
+      [-14, 6, 18].forEach((bx, idx) => {
+        const by = 28 - ((t * 28 + idx * 24) % 48);
+        ctx.fillStyle = idx === 1 ? ORANGE : PAPER;
+        ctx.beginPath();
+        ctx.arc(bx, by, 5 + (idx % 2) * 2, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      drawPaperStar(ctx, 64, -44, 14 * enter, GOLD);
+      break;
+    }
+
+    case "megaphone_cta": {
+      ctx.save();
+      ctx.rotate(-0.18 + wave(1.8, 0.04));
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.roundRect(-52, 8, 16, 36, 6);
+      }, NAVY, style);
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.moveTo(-58, -14);
+        ctx.lineTo(30, -48);
+        ctx.lineTo(30, 34);
+        ctx.lineTo(-58, 8);
+        ctx.closePath();
+      }, ORANGE, style, PAPER);
+      ctx.restore();
+
+      // Sound waves
+      [1, 2].forEach((ring) => {
+        ctx.strokeStyle = ring === 1 ? TEAL : GOLD;
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.arc(36, -12, 22 * ring + wave(3, 3), -0.7, 0.7);
+        ctx.stroke();
+      });
+      drawPaperHeart(ctx, 64, -50, 14 * enter, ORANGE);
+      break;
+    }
+
+    case "heart_care": {
+      const pulse = 1 + Math.abs(Math.sin(t * 2.5)) * 0.08;
+      ctx.save();
+      ctx.scale(pulse, pulse);
+      drawPaperHeart(ctx, 0, -6, 52, ORANGE);
+      drawPaperHeart(ctx, 0, -4, 30, PAPER);
+      ctx.restore();
+      drawPaperLeaf(ctx, -78, 34, 42 * enter, -0.45, TEAL);
+      drawPaperLeaf(ctx, 78, 34, 42 * enter, -2.65, TEAL);
+      drawPaperStar(ctx, 58, -50, 14 * p2, GOLD);
+      break;
+    }
+
+    case "book_story":
+    default: {
+      drawShapeWithStyle(ctx, () => {
+        ctx.beginPath();
+        ctx.roundRect(-74, -42, 72, 92, 8);
+        ctx.roundRect(2, -42, 72, 92, 8);
+      }, PAPER, style, NAVY);
+      ctx.strokeStyle = ORANGE;
+      ctx.lineWidth = 3;
+      [-20, 0, 20].forEach((ly) => {
+        ctx.beginPath();
+        ctx.moveTo(-56, ly);
+        ctx.lineTo(-16, ly);
+        ctx.moveTo(18, ly);
+        ctx.lineTo(58, ly);
+        ctx.stroke();
+      });
+      drawPaperStar(ctx, 64, -52, 15 * enter, GOLD);
+      drawPaperLeaf(ctx, -78, 46, 36 * enter, -0.5, TEAL);
+      break;
+    }
+  }
+
+  ctx.restore();
+}
+
+// ---------- Hardened Sandboxed Custom 2D Scene Code Runner ----------
+
+const FORBIDDEN_CODE_PATTERN =
+  /\b(window|document|globalThis|self|top|parent|frames|fetch|XMLHttpRequest|WebSocket|EventSource|localStorage|sessionStorage|indexedDB|cookie|eval|Function|constructor|__proto__|prototype|import|export|require|process|navigator|location|history|alert|confirm|prompt|open|Worker|SharedWorker|ServiceWorker|setTimeout|setInterval|requestAnimationFrame|Audio|Image|HTMLElement)\b/;
+
+type CompiledRunner = (
+  ctx: CanvasRenderingContext2D,
+  s: Record<string, unknown>,
+  W: number,
+  H: number,
+  PALETTE: Record<string, string>,
+  // Shadowed undefined globals to isolate scene execution
+  window?: undefined,
+  document?: undefined,
+  globalThis?: undefined,
+  self?: undefined,
+  fetch?: undefined,
+  localStorage?: undefined,
+  sessionStorage?: undefined,
+  Function?: undefined
+) => void;
+
+const compiledRunnerCache = new Map<string, CompiledRunner | null>();
+
+export function isCustomCodeSafe(code: string): boolean {
+  if (!code || typeof code !== "string") return false;
+  if (code.length > 48000) return false;
+  if (FORBIDDEN_CODE_PATTERN.test(code)) return false;
+  return true;
+}
+
+function getCompiledRunner(code: string): CompiledRunner | null {
+  if (compiledRunnerCache.has(code)) {
+    return compiledRunnerCache.get(code) ?? null;
+  }
+  if (!isCustomCodeSafe(code)) {
+    compiledRunnerCache.set(code, null);
+    return null;
+  }
+  try {
+    const fn = new Function(
+      "ctx",
+      "s",
+      "W",
+      "H",
+      "PALETTE",
+      "window",
+      "document",
+      "globalThis",
+      "self",
+      "fetch",
+      "localStorage",
+      "sessionStorage",
+      "Function",
+      `"use strict";\n${code}`
+    ) as CompiledRunner;
+    compiledRunnerCache.set(code, fn);
+    return fn;
+  } catch {
+    compiledRunnerCache.set(code, null);
+    return null;
+  }
+}
+
+export function runCustomSceneCode(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  code: string,
+  sceneProgress: number,
+  durationSec: number,
+  style: VisualStyle,
+  accent: string
+): boolean {
+  const fn = getCompiledRunner(code);
+  if (!fn) return false;
+
+  const dur = Math.max(1, durationSec || 4);
+  const p = clamp01(sceneProgress);
+  const t = p * dur;
+
+  const sApi = {
+    t,
+    dur,
+    p,
+    w: 720,
+    h: 1280,
+    sfx: () => {
+      // SFX cues are pre-scheduled cleanly in audioEngine & MotionPreviewPlayer
+    },
+    clamp: (v: number, min = 0, max = 1) => Math.max(min, Math.min(max, v)),
+    lerp: (a: number, b: number, k: number) => a + (b - a) * k,
+    wave: (freq = 1, amp = 1, phase = 0) => Math.sin(t * freq * Math.PI * 2 + phase) * amp,
+    ease: {
+      in: (x: number) => {
+        const c = clamp01(x);
+        return c * c * c;
+      },
+      out: (x: number) => easeOutCubic(x),
+      inOut: (x: number) => easeInOutCubic(x),
+      back: (x: number) => easeOutBack(x),
+    },
+    keys: (pairs: [number, number][], mode: "linear" | "inOut" | "out" = "linear") => {
+      if (!Array.isArray(pairs) || pairs.length === 0) return 0;
+      if (t <= pairs[0][0]) return pairs[0][1];
+      for (let i = 0; i < pairs.length - 1; i++) {
+        const [t0, v0] = pairs[i];
+        const [t1, v1] = pairs[i + 1];
+        if (t <= t1) {
+          const span = Math.max(0.0001, t1 - t0);
+          let u = clamp01((t - t0) / span);
+          if (mode === "inOut") u = easeInOutCubic(u);
+          else if (mode === "out") u = easeOutCubic(u);
+          return v0 + (v1 - v0) * u;
+        }
+      }
+      return pairs[pairs.length - 1][1];
+    },
+  };
+
+  const palette = {
+    bg: style.bgColor,
+    surface: style.surfaceColor,
+    ink: style.inkColor,
+    muted: style.mutedColor,
+    accent,
+    secondary: style.secondaryColor,
+  };
+
+  // Scale canonical 720x1280 custom drawing space cleanly into target canvas dimensions
+  const scale = Math.min(w / 720, h / 1280);
+  const offsetX = (w - 720 * scale) / 2;
+  const offsetY = (h - 1280 * scale) / 2;
+
+  ctx.save();
+  try {
+    ctx.translate(offsetX, offsetY);
+    ctx.scale(scale, scale);
+    fn(ctx, sApi, 720, 1280, palette);
+    ctx.restore();
+    return true;
+  } catch {
+    ctx.restore();
+    return false;
+  }
+}

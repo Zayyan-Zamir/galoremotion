@@ -1,4 +1,4 @@
-import { MotionPreset, MotionProject, SceneItem, VideoIdea } from "../types/motion";
+import { Illustration2dId, MotionPreset, MotionProject, SceneItem, SceneMood, VideoIdea } from "../types/motion";
 
 const VALID_PRESETS: MotionPreset[] = [
   "kinetic_type",
@@ -9,6 +9,31 @@ const VALID_PRESETS: MotionPreset[] = [
   "checklist",
   "quote_callout",
 ];
+
+const VALID_2D_IDS = new Set<Illustration2dId>([
+  "auto",
+  "none",
+  "cat_box",
+  "cozy_bed",
+  "note_question",
+  "stress_corner",
+  "shield_wall",
+  "heat_warm",
+  "laptop_tabs",
+  "clock_timer",
+  "coffee_steam",
+  "food_promo",
+  "chart_growth",
+  "lightbulb_idea",
+  "brain_focus",
+  "phone_viral",
+  "money_save",
+  "rocket_boost",
+  "science_flask",
+  "megaphone_cta",
+  "heart_care",
+  "book_story",
+]);
 
 export function buildIdeasPrompt(project: MotionProject): string {
   const topicLine = project.topic.trim()
@@ -64,10 +89,14 @@ ${ideaBlock}
 Pilihan motionPreset yang valid:
 "kinetic_type", "flowchart", "stat_counter", "split_compare", "photo_showcase", "checklist", "quote_callout".
 
+Pilihan illustration2d yang valid:
+"cat_box", "cozy_bed", "note_question", "stress_corner", "shield_wall", "heat_warm", "laptop_tabs", "clock_timer", "coffee_steam", "food_promo", "chart_growth", "lightbulb_idea", "brain_focus", "phone_viral", "money_save", "rocket_boost", "science_flask", "megaphone_cta", "heart_care", "book_story".
+
 Aturan penting field tiap scene:
 - "headline": teks besar singkat di layar (2–5 kata).
 - "narasi": kalimat ucapan narator yang natural (8–22 kata).
 - "visualCue": isi "" atau subjudul penonton sangat singkat (2–4 kata saja). DILARANG menulis instruksi kamera/animasi/ilustrasi (misal "animasi berputar", "ikon jempol", "layar terbelah").
+- "sceneMood": bergantian di antara "paper", "dusk", "night".
 - "bullets": WAJIB isi 2–3 poin singkat untuk "checklist"/"flowchart"; WAJIB isi tepat 2 poin ["Cara lama...", "Solusi baru..."] untuk "split_compare"; atau [] untuk preset lain.
 
 PENTING: Balas HANYA dengan blok JSON valid seperti format berikut:
@@ -80,6 +109,8 @@ PENTING: Balas HANYA dengan blok JSON valid seperti format berikut:
       "narasi": "Kalimat ucapan narator yang natural (8-22 kata)",
       "visualCue": "",
       "motionPreset": "kinetic_type",
+      "illustration2d": "lightbulb_idea",
+      "sceneMood": "paper",
       "statValue": "",
       "statLabel": "",
       "bullets": [],
@@ -204,10 +235,19 @@ export function parseScriptResponse(rawText: string): SceneItem[] {
     throw new Error("Tidak ditemukan daftar scene di jawaban AI. Pastikan memakai prompt naskah Galore Motion.");
   }
 
+  const moods: SceneMood[] = ["paper", "dusk", "night"];
+
   return list.map((item, idx) => {
     const obj = (item || {}) as Record<string, unknown>;
     const rawPreset = String(obj.motionPreset || "kinetic_type") as MotionPreset;
     const motionPreset = VALID_PRESETS.includes(rawPreset) ? rawPreset : "kinetic_type";
+    const rawIllus = String(obj.illustration2d || "auto") as Illustration2dId;
+    const illustration2d = VALID_2D_IDS.has(rawIllus) ? rawIllus : "auto";
+    const rawMood = String(obj.sceneMood || "").toLowerCase();
+    const sceneMood: SceneMood =
+      rawMood === "paper" || rawMood === "dusk" || rawMood === "night"
+        ? (rawMood as SceneMood)
+        : moods[idx % moods.length];
     const bullets = Array.isArray(obj.bullets) ? obj.bullets.map((b) => String(b).trim()).filter(Boolean) : [];
     const headline = String(obj.headline || obj.judul || `Scene ${idx + 1}`).trim();
 
@@ -217,6 +257,8 @@ export function parseScriptResponse(rawText: string): SceneItem[] {
       narasi: String(obj.narasi || obj.script || obj.text || ""),
       visualCue: sanitizeRelayCue(String(obj.visualCue || obj.visual || ""), motionPreset),
       motionPreset,
+      illustration2d,
+      sceneMood,
       statValue: String(obj.statValue || ""),
       statLabel: String(obj.statLabel || ""),
       bullets:

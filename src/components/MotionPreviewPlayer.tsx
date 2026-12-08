@@ -3,6 +3,7 @@ import { Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import { ASPECT_RATIO_DIMENSIONS } from "../data/presets";
 import { AmbientMusicSynth } from "../engine/audioEngine";
 import { renderMotionFrame } from "../engine/canvasRenderer";
+import { playSfxLive, resolveSceneSfxCues } from "../engine/sfxEngine";
 import { MotionProject, VisualStyle } from "../types/motion";
 
 interface MotionPreviewPlayerProps {
@@ -37,6 +38,7 @@ export function MotionPreviewPlayer({
 
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
   const lastSpokenSceneRef = useRef<number>(-1);
+  const firedSfxRef = useRef<Set<string>>(new Set());
   const musicSynthRef = useRef<AmbientMusicSynth | null>(null);
 
   const dims = ASPECT_RATIO_DIMENSIONS[project.aspectRatio];
@@ -51,6 +53,11 @@ export function MotionPreviewPlayer({
       return { start, end: acc, duration: dur };
     });
   }, [scenes]);
+
+  const sceneSfxCues = useMemo(
+    () => scenes.map((sc, idx) => resolveSceneSfxCues(sc, idx, scenes.length)),
+    [scenes]
+  );
 
   const totalDuration = sceneRanges.length > 0 ? sceneRanges[sceneRanges.length - 1].end : 0;
 
@@ -106,6 +113,7 @@ export function MotionPreviewPlayer({
       activeAudioRef.current = null;
     }
     lastSpokenSceneRef.current = -1;
+    firedSfxRef.current.clear();
     musicSynthRef.current?.stop();
   };
 
@@ -137,6 +145,7 @@ export function MotionPreviewPlayer({
         const next = prev + dt;
         if (next >= totalDuration) {
           setIsPlaying(false);
+          firedSfxRef.current.clear();
           return 0;
         }
         return next;
@@ -151,6 +160,7 @@ export function MotionPreviewPlayer({
     };
   }, [isPlaying, totalDuration, muted, project.musicMood]);
 
+  // Narrator voice playback
   useEffect(() => {
     if (!isPlaying || muted || scenes.length === 0) return;
     const idx = activeSceneInfo.index;
@@ -173,6 +183,25 @@ export function MotionPreviewPlayer({
       activeAudioRef.current = audio;
     }
   }, [isPlaying, muted, activeSceneInfo.index, scenes, currentTime, sceneRanges]);
+
+  // Synchronized live SFX trigger
+  useEffect(() => {
+    if (!isPlaying || muted || project.sfxEnabled === false || scenes.length === 0) return;
+    const idx = activeSceneInfo.index;
+    const range = sceneRanges[idx];
+    if (!range) return;
+    const localTime = Math.max(0, currentTime - range.start);
+    const cues = sceneSfxCues[idx] || [];
+    const masterVol = Math.max(0.1, Math.min(1, project.sfxVolume ?? 0.65));
+
+    cues.forEach((cue, cIdx) => {
+      const key = `${idx}:${cIdx}:${cue.name}:${cue.atSec}`;
+      if (!firedSfxRef.current.has(key) && localTime >= cue.atSec && localTime <= cue.atSec + 0.4) {
+        firedSfxRef.current.add(key);
+        playSfxLive(cue.name, (cue.volume ?? 0.55) * masterVol, cue.pitch ?? 1);
+      }
+    });
+  }, [isPlaying, muted, project.sfxEnabled, project.sfxVolume, activeSceneInfo.index, currentTime, sceneRanges, sceneSfxCues, scenes.length]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -197,6 +226,7 @@ export function MotionPreviewPlayer({
       accentColor: project.brandAccentOverride || style.accentColor,
       brandName: project.brandName,
       subtitleStyle: project.subtitleStyle,
+      illustration2dEnabled: project.illustration2dEnabled,
       loadedImages,
       photoUrls: project.photos.map((p) => p.dataUrl),
     });
@@ -210,6 +240,7 @@ export function MotionPreviewPlayer({
     project.brandAccentOverride,
     project.brandName,
     project.subtitleStyle,
+    project.illustration2dEnabled,
     project.photos,
     loadedImages,
   ]);
@@ -227,11 +258,15 @@ export function MotionPreviewPlayer({
 
   const togglePlay = () => {
     if (scenes.length === 0) return;
+    if (!isPlaying) {
+      firedSfxRef.current.clear();
+    }
     setIsPlaying((p) => !p);
   };
 
   const resetPlay = () => {
     setIsPlaying(false);
+    firedSfxRef.current.clear();
     setCurrentTime(0);
   };
 
