@@ -753,6 +753,19 @@ export function renderMotionFrame(
   // Optional Scribble / Geometric motif icon
   const preset = scene.motionPreset || "kinetic_type";
 
+  const cleanStageCue = (raw: string): string => {
+    const trimmed = raw.trim();
+    if (!trimmed) return "";
+    if (
+      /animasi\s|layar\s*terbelah|di\s*tengah\s*layar|ikon\s|tombol\s*(follow|subscribe)|berputar\s*kencang|efek\s*zoom/i.test(
+        trimmed
+      )
+    ) {
+      return "";
+    }
+    return trimmed;
+  };
+
   if (preset === "stat_counter") {
     // Giant animated number or stat value
     const rawStat = scene.statValue || "100%";
@@ -765,7 +778,7 @@ export function renderMotionFrame(
     }
 
     const cardW = Math.min(contentW, isWide ? w * 0.65 : contentW);
-    const cardH = Math.min(contentH * 0.78, h * 0.5);
+    const cardH = Math.min(contentH * 0.78, h * 0.52);
     const cardX = centerX - cardW / 2;
     const cardY = centerY - cardH / 2;
 
@@ -773,43 +786,65 @@ export function renderMotionFrame(
     ctx.translate(0, (1 - entry) * 28);
     drawStyledCard(ctx, cardX, cardY, cardW, cardH, 26, style, accentColor);
 
-    // Burst rays around stat
+    // Subtle halo rays tightly circling behind the big number (away from headline & bottom label)
     const rayProgress = easeOutCubic((progress - 0.1) / 0.35);
+    const statCenterY = cardY + cardH * 0.52;
+    ctx.save();
+    ctx.globalAlpha = entry * 0.45;
     ctx.strokeStyle = accentColor;
-    ctx.lineWidth = Math.max(3, w * 0.005);
+    ctx.lineWidth = Math.max(2.5, w * 0.004);
     for (let i = 0; i < 8; i++) {
-      const ang = (i / 8) * Math.PI * 2 + globalTime * 0.2;
+      // Skip directly vertical angles (top/bottom) so rays never cross headline or label text
+      const ang = (i / 8) * Math.PI * 2 + 0.39 + globalTime * 0.15;
+      if (Math.abs(Math.sin(ang)) > 0.85) continue;
       const r1 = Math.min(cardW, cardH) * 0.34;
-      const r2 = r1 + Math.min(cardW, cardH) * 0.08 * rayProgress;
+      const r2 = r1 + Math.min(cardW, cardH) * 0.065 * rayProgress;
       ctx.beginPath();
-      ctx.moveTo(centerX + Math.cos(ang) * r1, centerY - cardH * 0.08 + Math.sin(ang) * r1);
-      ctx.lineTo(centerX + Math.cos(ang) * r2, centerY - cardH * 0.08 + Math.sin(ang) * r2);
+      ctx.moveTo(centerX + Math.cos(ang) * r1, statCenterY + Math.sin(ang) * r1);
+      ctx.lineTo(centerX + Math.cos(ang) * r2, statCenterY + Math.sin(ang) * r2);
       ctx.stroke();
     }
+    ctx.restore();
 
-    // Headline above
-    const headFont = Math.max(20, Math.round(w * 0.042));
+    // Wrapped Headline above
+    const headFont = Math.max(19, Math.round(w * 0.04));
     ctx.font = `700 ${headFont}px "Plus Jakarta Sans", sans-serif`;
     ctx.fillStyle = style.mutedColor;
     ctx.textAlign = "center";
-    ctx.fillText(scene.headline, centerX, cardY + cardH * 0.2);
+    ctx.textBaseline = "middle";
+    const statHeadLines = wrapText(ctx, scene.headline, cardW - 44).slice(0, 2);
+    const headStartY = cardY + cardH * (statHeadLines.length > 1 ? 0.14 : 0.18);
+    statHeadLines.forEach((ln, idx) => {
+      ctx.fillText(ln, centerX, headStartY + idx * headFont * 1.18);
+    });
 
     const displayFont =
       style.strokeStyle === "hand_drawn" || style.strokeStyle === "cutout_shadow"
         ? `"Baloo 2", "Plus Jakarta Sans", sans-serif`
         : `"Plus Jakarta Sans", sans-serif`;
 
-    // Big Stat
-    const statFont = Math.max(54, Math.round(Math.min(w, h) * 0.145));
+    // Big Stat (auto-fit width inside card)
+    let statFont = Math.max(48, Math.round(Math.min(w, h) * 0.14));
     ctx.font = `800 ${statFont}px ${displayFont}`;
+    while (ctx.measureText(displayStat).width > cardW - 56 && statFont > 28) {
+      statFont -= 4;
+      ctx.font = `800 ${statFont}px ${displayFont}`;
+    }
     ctx.fillStyle = accentColor;
-    ctx.fillText(displayStat, centerX, centerY + cardH * 0.04);
+    ctx.fillText(displayStat, centerX, statCenterY);
 
-    // Stat label
-    const labelFont = Math.max(18, Math.round(w * 0.036));
-    ctx.font = `600 ${labelFont}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillStyle = style.inkColor;
-    ctx.fillText(scene.statLabel || scene.visualCue, centerX, cardY + cardH * 0.8);
+    // Wrapped Stat label below
+    const safeStatLabel = scene.statLabel?.trim() || cleanStageCue(scene.visualCue);
+    if (safeStatLabel) {
+      const labelFont = Math.max(16, Math.round(w * 0.034));
+      ctx.font = `600 ${labelFont}px "Plus Jakarta Sans", sans-serif`;
+      ctx.fillStyle = style.inkColor;
+      const lblLines = wrapText(ctx, safeStatLabel, cardW - 48).slice(0, 2);
+      const lblBaseY = cardY + cardH * (lblLines.length > 1 ? 0.78 : 0.82);
+      lblLines.forEach((ln, idx) => {
+        ctx.fillText(ln, centerX, lblBaseY + idx * labelFont * 1.2);
+      });
+    }
   } else if (preset === "photo_showcase") {
     const photoUrl =
       scene.photoIndex >= 0 && scene.photoIndex < data.photoUrls.length
@@ -877,13 +912,18 @@ export function renderMotionFrame(
       ctx.fillStyle = `${accentColor}20`;
       ctx.fillRect(ix, iy, iw, ih);
       ctx.fillStyle = accentColor;
-      ctx.font = `700 ${Math.round(w * 0.036)}px "Plus Jakarta Sans", sans-serif`;
+      const phFont = Math.max(16, Math.round(w * 0.034));
+      ctx.font = `700 ${phFont}px "Plus Jakarta Sans", sans-serif`;
       ctx.textAlign = "center";
-      ctx.fillText(scene.visualCue || "Foto Produk", centerX, iy + ih / 2);
+      ctx.textBaseline = "middle";
+      const phLines = wrapText(ctx, cleanStageCue(scene.visualCue) || scene.headline || "Foto Produk", iw - 28).slice(0, 3);
+      phLines.forEach((ln, idx) => {
+        ctx.fillText(ln, centerX, iy + ih / 2 - ((phLines.length - 1) * phFont * 1.2) / 2 + idx * phFont * 1.2);
+      });
     }
     ctx.restore();
   } else if (preset === "checklist" || preset === "flowchart") {
-    const headFont = Math.max(24, Math.round(w * 0.056));
+    const headFont = Math.max(24, Math.round(w * 0.054));
     const displayFont =
       style.strokeStyle === "hand_drawn" || style.strokeStyle === "cutout_shadow"
         ? `"Baloo 2", "Plus Jakarta Sans", sans-serif`
@@ -901,14 +941,15 @@ export function renderMotionFrame(
     const items =
       scene.bullets && scene.bullets.length > 0
         ? scene.bullets.slice(0, 4)
-        : [scene.visualCue || "Langkah Pertama", "Proses Cepat", "Hasil Maksimal"];
+        : [cleanStageCue(scene.visualCue) || "Langkah Pertama", "Proses Cepat", "Hasil Maksimal"];
 
-    const listTop = headY + headLines.length * headFont * 1.15 + h * 0.045;
+    const listTop = headY + headLines.length * headFont * 1.15 + h * 0.04;
     const availH = contentBottom - listTop - h * 0.02;
     const rowGap = Math.max(14, availH * 0.07);
-    const rowH = Math.min(h * 0.115, (availH - rowGap * (items.length - 1)) / items.length);
+    const rowH = Math.min(h * 0.125, (availH - rowGap * (items.length - 1)) / items.length);
     const cardW = Math.min(contentW, isWide ? w * 0.68 : contentW);
     const cardX = centerX - cardW / 2;
+    const badgeContrast = getContrastOnHex(accentColor);
 
     items.forEach((item, idx) => {
       const stagger = clamp01((progress - idx * 0.14) / 0.24);
@@ -928,18 +969,31 @@ export function renderMotionFrame(
       ctx.arc(bx, by, badgeR, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = "#FFFFFF";
+      ctx.fillStyle = badgeContrast;
       ctx.font = `800 ${Math.round(badgeR * 0.95)}px "Plus Jakarta Sans", sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(preset === "checklist" ? "✓" : String(idx + 1), bx, by + 1);
 
-      // Item text
-      const itemFont = Math.max(16, Math.round(w * 0.036));
+      // Wrapped item text inside card
+      const textStartX = bx + badgeR + 16;
+      const textMaxW = cardX + cardW - 20 - textStartX;
+      let itemFont = Math.max(15, Math.round(w * 0.034));
       ctx.font = `700 ${itemFont}px "Plus Jakarta Sans", sans-serif`;
+      let itemLines = wrapText(ctx, item, textMaxW);
+      if (itemLines.length > 2) {
+        itemFont = Math.max(13, Math.round(itemFont * 0.86));
+        ctx.font = `700 ${itemFont}px "Plus Jakarta Sans", sans-serif`;
+        itemLines = wrapText(ctx, item, textMaxW).slice(0, 2);
+      }
       ctx.fillStyle = style.inkColor;
       ctx.textAlign = "left";
-      ctx.fillText(item, bx + badgeR + 16, by);
+      ctx.textBaseline = "middle";
+      const lineGap = itemFont * 1.18;
+      itemLines.forEach((ln, lIdx) => {
+        const ly = by - ((itemLines.length - 1) * lineGap) / 2 + lIdx * lineGap;
+        ctx.fillText(ln, textStartX, ly);
+      });
 
       // Connector arrow for flowchart
       if (preset === "flowchart" && idx < items.length - 1) {
@@ -953,7 +1007,7 @@ export function renderMotionFrame(
       ctx.restore();
     });
   } else if (preset === "split_compare") {
-    const headFont = Math.max(24, Math.round(w * 0.054));
+    const headFont = Math.max(24, Math.round(w * 0.052));
     const displayFont =
       style.strokeStyle === "hand_drawn" || style.strokeStyle === "cutout_shadow"
         ? `"Baloo 2", "Plus Jakarta Sans", sans-serif`
@@ -962,25 +1016,35 @@ export function renderMotionFrame(
     ctx.fillStyle = style.inkColor;
     ctx.textAlign = "center";
     ctx.globalAlpha = entry;
-    ctx.fillText(scene.headline, centerX, contentTop + headFont * 0.7);
+    const headLines = wrapText(ctx, scene.headline, contentW).slice(0, 2);
+    const headY = contentTop + headFont * 0.7;
+    headLines.forEach((ln, idx) => {
+      ctx.fillText(ln, centerX, headY + idx * headFont * 1.15);
+    });
 
-    const boxTop = contentTop + headFont * 1.9;
+    const boxTop = headY + headLines.length * headFont * 1.15 + h * 0.03;
     const boxH = (contentBottom - boxTop - 24) * 0.44;
     const boxW = Math.min(contentW, isWide ? w * 0.68 : contentW);
     const boxX = centerX - boxW / 2;
 
-    const leftText = scene.bullets[0] || "Cara lama yang ribet";
-    const rightText = scene.bullets[1] || scene.visualCue || "Cara baru lebih instan";
+    const cleanCue = cleanStageCue(scene.visualCue);
+    const leftText = scene.bullets[0] || "Cara lama yang makan waktu";
+    const rightText = scene.bullets[1] || cleanCue || scene.headline || "Langkah praktis lebih rapi";
 
     // Card 1 (muted)
     drawStyledCard(ctx, boxX, boxTop, boxW, boxH, 18, style, style.mutedColor);
     ctx.fillStyle = style.mutedColor;
-    ctx.font = `700 ${Math.round(w * 0.03)}px "Plus Jakarta Sans", sans-serif`;
+    ctx.font = `700 ${Math.max(13, Math.round(w * 0.028))}px "Plus Jakarta Sans", sans-serif`;
     ctx.textAlign = "left";
-    ctx.fillText("SEBELUMNYA", boxX + 24, boxTop + boxH * 0.32);
+    ctx.textBaseline = "middle";
+    ctx.fillText("SEBELUMNYA", boxX + 24, boxTop + boxH * 0.27);
     ctx.fillStyle = style.inkColor;
-    ctx.font = `700 ${Math.round(w * 0.038)}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText(leftText, boxX + 24, boxTop + boxH * 0.66);
+    const cmpFont1 = Math.max(16, Math.round(w * 0.035));
+    ctx.font = `700 ${cmpFont1}px "Plus Jakarta Sans", sans-serif`;
+    const leftLines = wrapText(ctx, leftText, boxW - 48).slice(0, 2);
+    leftLines.forEach((ln, idx) => {
+      ctx.fillText(ln, boxX + 24, boxTop + boxH * (leftLines.length > 1 ? 0.54 : 0.62) + idx * cmpFont1 * 1.2);
+    });
 
     // Card 2 (accented, enters slightly later)
     const e2 = easeOutBack((progress - 0.18) / 0.28);
@@ -989,17 +1053,23 @@ export function renderMotionFrame(
     const box2Y = boxTop + boxH + 18 + (1 - clamp01(e2)) * 20;
     drawStyledCard(ctx, boxX, box2Y, boxW, boxH, 18, style, accentColor);
     ctx.fillStyle = accentColor;
-    ctx.font = `800 ${Math.round(w * 0.03)}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText("SOLUSINYA", boxX + 24, box2Y + boxH * 0.32);
+    ctx.font = `800 ${Math.max(13, Math.round(w * 0.028))}px "Plus Jakarta Sans", sans-serif`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText("SOLUSINYA", boxX + 24, box2Y + boxH * 0.27);
     ctx.fillStyle = style.inkColor;
-    ctx.font = `800 ${Math.round(w * 0.04)}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText(rightText, boxX + 24, box2Y + boxH * 0.66);
+    const cmpFont2 = Math.max(16, Math.round(w * 0.036));
+    ctx.font = `800 ${cmpFont2}px "Plus Jakarta Sans", sans-serif`;
+    const rightLines = wrapText(ctx, rightText, boxW - 48).slice(0, 2);
+    rightLines.forEach((ln, idx) => {
+      ctx.fillText(ln, boxX + 24, box2Y + boxH * (rightLines.length > 1 ? 0.54 : 0.62) + idx * cmpFont2 * 1.2);
+    });
     ctx.restore();
   } else {
     // kinetic_type or quote_callout
     const isQuote = preset === "quote_callout";
     const cardW = Math.min(contentW, isWide ? w * 0.72 : contentW);
-    const cardH = Math.min(contentH * 0.74, h * 0.48);
+    const cardH = Math.min(contentH * 0.76, h * 0.5);
     const cardX = centerX - cardW / 2;
     const cardY = centerY - cardH / 2;
 
@@ -1014,7 +1084,7 @@ export function renderMotionFrame(
         ? `"Baloo 2", "Plus Jakarta Sans", sans-serif`
         : `"Plus Jakarta Sans", sans-serif`;
     ctx.font = isQuote
-      ? `400 ${Math.round(headFont * 1.08)}px "Patrick Hand", cursive`
+      ? `400 ${Math.round(headFont * 1.04)}px "Patrick Hand", cursive`
       : `800 ${headFont}px ${displayFont}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -1022,13 +1092,24 @@ export function renderMotionFrame(
     const lines = wrapText(ctx, scene.headline, cardW - 48);
     const lineH = headFont * 1.24;
     const totalTextH = lines.length * lineH;
-    const startY = centerY - totalTextH / 2 + lineH / 2 - (scene.visualCue ? 18 : 0);
+
+    const safeCue = cleanStageCue(scene.visualCue);
+    const cueFont = Math.max(14, Math.round(w * 0.028));
+    ctx.font = `600 ${cueFont}px "Plus Jakarta Sans", sans-serif`;
+    const cueLines = safeCue ? wrapText(ctx, safeCue, cardW - 56).slice(0, 2) : [];
+
+    // Restore headline font for measurement & drawing
+    ctx.font = isQuote
+      ? `400 ${Math.round(headFont * 1.04)}px "Patrick Hand", cursive`
+      : `800 ${headFont}px ${displayFont}`;
+
+    const startY = centerY - totalTextH / 2 + lineH / 2 - (cueLines.length > 0 ? cueLines.length * 14 : 0);
 
     // Animated highlight sweep behind last line
     const sweep = easeOutCubic((progress - 0.15) / 0.35);
     if (lines.length > 0 && sweep > 0) {
       const lastLine = lines[lines.length - 1];
-      const lw = ctx.measureText(lastLine).width + 24;
+      const lw = Math.min(cardW - 28, ctx.measureText(lastLine).width + 24);
       const ly = startY + (lines.length - 1) * lineH;
       ctx.save();
       ctx.fillStyle = `${accentColor}30`;
@@ -1046,23 +1127,26 @@ export function renderMotionFrame(
       ctx.restore();
     });
 
-    // Subtle visual cue / decorative kinetic underline below headline
-    if (scene.visualCue) {
-      const cueY = startY + totalTextH + 14;
-      ctx.save();
-      ctx.globalAlpha = easeOutCubic((progress - 0.25) / 0.25);
-      ctx.strokeStyle = accentColor;
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.moveTo(centerX - 36, cueY - 22);
-      ctx.lineTo(centerX + 36, cueY - 22);
-      ctx.stroke();
+    // Kinetic accent bar + cleanly wrapped subtitle/cue (never clipped!)
+    const barY = startY + (lines.length - 0.5) * lineH + 22;
+    ctx.save();
+    ctx.globalAlpha = easeOutCubic((progress - 0.2) / 0.25);
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 4;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(centerX - 38 * ctx.globalAlpha, barY);
+    ctx.lineTo(centerX + 38 * ctx.globalAlpha, barY);
+    ctx.stroke();
 
-      ctx.font = `600 ${Math.max(14, Math.round(w * 0.028))}px "Plus Jakarta Sans", sans-serif`;
+    if (cueLines.length > 0) {
+      ctx.font = `600 ${cueFont}px "Plus Jakarta Sans", sans-serif`;
       ctx.fillStyle = style.mutedColor;
-      ctx.fillText(scene.visualCue, centerX, cueY + 6);
-      ctx.restore();
+      cueLines.forEach((ln, idx) => {
+        ctx.fillText(ln, centerX, barY + 24 + idx * cueFont * 1.25);
+      });
     }
+    ctx.restore();
   }
 
   ctx.restore();

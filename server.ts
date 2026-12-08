@@ -533,11 +533,11 @@ Jumlah foto pengguna tersedia: ${photoCount} (indeks foto 0 sampai ${Math.max(0,
 Aturan tiap scene:
 - "narasi": kalimat yang diucapkan narator (8–22 kata, enak didengar, natural bahasa Indonesia sehari-hari).
 - "headline": teks besar singkat yang muncul di layar animasi (2–5 kata).
-- "visualCue": deskripsi singkat elemen visual/ikon yang digambar animasi.
+- "visualCue": subjudul atau keterangan sangat singkat (2–5 kata) yang rapi tampil di layar untuk penonton. JANGAN menulis instruksi kamera/animasi (seperti "animasi berputar", "ikon jempol", atau "layar terbelah").
 - "motionPreset": pilih salah satu dari: "kinetic_type", "flowchart", "stat_counter", "split_compare", "photo_showcase", "checklist", "quote_callout". Gunakan "photo_showcase" jika ada foto pengguna (${photoCount > 0 ? "WAJIB pakai minimal di 1-2 scene dengan photoIndex valid" : "jangan pakai photo_showcase jika photoCount = 0"}).
 - "statValue": angka/metrik singkat jika memakai stat_counter atau penekanan angka (misal "3x", "5 Menit", "100%"), jika tidak pakai string kosong "".
-- "statLabel": keterangan singkat di bawah angka, atau "".
-- "bullets": 2-3 poin sangat singkat (masing-masing 2-4 kata) untuk checklist/flowchart, atau array kosong [].
+- "statLabel": keterangan singkat 2–4 kata di bawah angka, atau "".
+- "bullets": WAJIB isi 2–3 poin singkat (2–4 kata per poin) untuk "checklist" atau "flowchart"; WAJIB isi tepat 2 poin [masalah/cara lama, solusi/cara baru] (masing-masing 3–6 kata) untuk "split_compare"; atau array kosong [] untuk preset lainnya.
 - "photoIndex": angka index foto (0..${Math.max(0, photoCount - 1)}) jika motionPreset adalah "photo_showcase", atau -1.
 - "durationSec": estimasi durasi baca alami antara 3 sampai 6 detik.`,
         config: {
