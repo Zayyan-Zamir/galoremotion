@@ -11,6 +11,7 @@ import { getJson, postJson } from "../utils/apiClient";
 interface MemberCheckoutModalProps {
   open: boolean;
   initialTab?: "register" | "login";
+  initialPlanId?: MembershipPlanId;
   onClose: () => void;
   onGoConfirmation: (prefill?: {
     orderCode?: string;
@@ -33,13 +34,14 @@ function formatRupiah(value: number) {
 export function MemberCheckoutModal({
   open,
   initialTab = "register",
+  initialPlanId = "yearly",
   onClose,
   onGoConfirmation,
   onMemberActivated,
 }: MemberCheckoutModalProps) {
   const [tab, setTab] = useState<"register" | "login">(initialTab);
   const [config, setConfig] = useState<PaymentConfig | null>(null);
-  const [planId, setPlanId] = useState<MembershipPlanId>("monthly");
+  const [planId, setPlanId] = useState<MembershipPlanId>(initialPlanId);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
@@ -48,40 +50,62 @@ export function MemberCheckoutModal({
   const [createdOrder, setCreatedOrder] = useState<MembershipOrderSummary | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
-  // Login tab state
+  // Email-only login tab state
   const [loginEmail, setLoginEmail] = useState("");
-  const [memberCode, setMemberCode] = useState("");
   const [isActivating, setIsActivating] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setTab(initialTab);
+    setPlanId(initialPlanId);
+    setCreatedOrder(null);
     setError(null);
     getJson<PaymentConfig>("/api/membership/config")
       .then((res) => setConfig(res))
       .catch(() => {
         // fallback defaults if config fails temporarily
       });
-  }, [open, initialTab]);
+  }, [open, initialTab, initialPlanId]);
 
   if (!open) return null;
 
-  const plans = config?.plans || [
-    {
-      id: "monthly" as const,
-      name: "Paid Member Bulanan",
-      durationLabel: "Aktif 30 hari",
-      price: 99000,
-      note: "Cocok untuk mulai rutin produksi video harian 1080p.",
-    },
+  const basePlans = config?.plans || [
     {
       id: "yearly" as const,
-      name: "Paid Member Tahunan",
-      durationLabel: "Aktif 12 bulan (Hemat 42%)",
-      price: 690000,
-      note: "Akses studio penuh sepanjang tahun tanpa perpanjangan bulanan.",
+      name: "Lifetime",
+      durationLabel: "Sekali bayar, akses selamanya",
+      price: 149000,
+      originalPrice: 249000,
+      note: "Bikin proyek sepuasnya, export 1080p unlimited, dapat update fitur baru.",
+    },
+    {
+      id: "monthly" as const,
+      name: "Bulanan",
+      durationLabel: "Aktif 30 hari",
+      price: 47000,
+      originalPrice: 99000,
+      note: "Akses selama langganan aktif dengan export 1080p unlimited.",
     },
   ];
+
+  const creditPlans = [
+    {
+      id: "credit_10" as const,
+      name: "10 Kredit (+2 Bonus)",
+      durationLabel: "12 kredit (6 ekspor) · Aktif selamanya",
+      price: 10000,
+      note: "1 export = 2 kredit.",
+    },
+    {
+      id: "credit_20" as const,
+      name: "20 Kredit (+6 Bonus)",
+      durationLabel: "26 kredit (13 ekspor) · Paling Hemat",
+      price: 20000,
+      note: "1 export = 2 kredit.",
+    },
+  ];
+
+  const plans = planId === "credit_10" || planId === "credit_20" ? [...basePlans, ...creditPlans] : basePlans;
 
   const handleCopy = async (label: string, text: string) => {
     try {
@@ -121,7 +145,6 @@ export function MemberCheckoutModal({
         "/api/membership/activate",
         {
           email: loginEmail,
-          memberCode,
         }
       );
       if (data.active && data.member) {
@@ -146,19 +169,19 @@ export function MemberCheckoutModal({
         <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
           <div className="min-w-0">
             <p className="text-[11px] font-extrabold tracking-wide text-[#00f0ff]">
-              Paid Member · Studio Penuh 1080p
+              Member · Studio Penuh 1080p
             </p>
             <h2
               id="member-modal-title"
               className="mt-0.5 font-[var(--font-display)] text-xl font-extrabold text-[#f1f5f9] sm:text-2xl"
             >
-              {createdOrder ? "Selesaikan Pembayaran" : "Daftar atau Masuk Paid Member"}
+              {createdOrder ? "Selesaikan Pembayaran" : "Daftar atau Masuk Member"}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Tutup jendela Paid Member"
+            aria-label="Tutup jendela Member"
             className="rounded-xl border border-white/20 bg-[#141c31] p-2 text-[#cbd5e1] transition hover:border-[#00f0ff] hover:text-[#00f0ff]"
           >
             <X className="h-4 w-4" />
@@ -180,7 +203,7 @@ export function MemberCheckoutModal({
                   : "text-[#94a3b8] hover:text-[#f1f5f9]"
               }`}
             >
-              Daftar & Bayar Baru
+              Daftar Member
             </button>
             <button
               type="button"
@@ -194,7 +217,7 @@ export function MemberCheckoutModal({
                   : "text-[#94a3b8] hover:text-[#f1f5f9]"
               }`}
             >
-              Sudah Punya Kode Akses
+              Masuk Member (Email)
             </button>
           </div>
         )}
@@ -407,17 +430,17 @@ export function MemberCheckoutModal({
           </div>
         )}
 
-        {/* TAB 2: MEMBER LOGIN / ACTIVATION */}
+        {/* TAB 2: MEMBER LOGIN (EMAIL-ONLY CHECK) */}
         {tab === "login" && (
           <form onSubmit={handleActivate} className="mt-5 space-y-4">
             <p className="text-xs leading-relaxed text-[#94a3b8]">
-              Masukkan Email terdaftar dan <strong className="text-[#f1f5f9]">Kode Akses Member</strong> yang Anda terima
-              setelah konfirmasi pembayaran diverifikasi admin.
+              Cukup masukkan <strong className="text-[#f1f5f9]">Email Member terdaftar</strong>. Jika status member sudah
+              aktif terverifikasi admin, Anda langsung masuk ke Studio tanpa perlu kode akses tambahan.
             </p>
 
             <div>
               <label className="mb-1 block text-xs font-extrabold text-[#cbd5e1]">
-                Email Paid Member
+                Email Member Terdaftar
               </label>
               <input
                 type="email"
@@ -429,27 +452,13 @@ export function MemberCheckoutModal({
               />
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-extrabold text-[#cbd5e1]">
-                Kode Akses Member
-              </label>
-              <input
-                type="text"
-                required
-                value={memberCode}
-                onChange={(e) => setMemberCode(e.target.value.toUpperCase())}
-                placeholder="GLM-PRO-XXXXXX"
-                className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 font-mono text-sm text-[#00f0ff] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
-              />
-            </div>
-
             <button
               type="submit"
               disabled={isActivating}
               className="galore-btn flex w-full items-center justify-center gap-2 rounded-xl border-[#00f0ff]/75 bg-[#00f0ff] px-5 py-3 text-sm font-extrabold text-[#060913] disabled:opacity-50"
             >
               {isActivating ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
-              {isActivating ? "Memverifikasi Akses..." : "Masuk Studio Paid Member"}
+              {isActivating ? "Memeriksa Email Member..." : "Masuk Studio Member"}
             </button>
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3 text-xs text-[#94a3b8]">

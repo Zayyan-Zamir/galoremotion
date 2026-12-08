@@ -83,7 +83,7 @@ export function ConfirmationPage({
   const [whatsapp, setWhatsapp] = useState(prefill?.whatsapp || "");
   const [paymentMethod, setPaymentMethod] = useState("Transfer Bank BCA");
   const [amountPaid, setAmountPaid] = useState(
-    prefill?.amountPaid ? String(prefill.amountPaid) : "99000"
+    prefill?.amountPaid ? String(prefill.amountPaid) : "47000"
   );
   const [transferDate, setTransferDate] = useState(todayIso);
   const [notes, setNotes] = useState("");
@@ -100,9 +100,8 @@ export function ConfirmationPage({
   const [statusError, setStatusError] = useState<string | null>(null);
   const [checkedOrder, setCheckedOrder] = useState<MembershipOrderSummary | null>(null);
 
-  // Member Activation
+  // Member Activation (Email-only)
   const [actEmail, setActEmail] = useState(prefill?.email || "");
-  const [actCode, setActCode] = useState("");
   const [isActivating, setIsActivating] = useState(false);
   const [actError, setActError] = useState<string | null>(null);
 
@@ -209,14 +208,13 @@ export function ConfirmationPage({
         "/api/membership/activate",
         {
           email: actEmail,
-          memberCode: actCode,
         }
       );
       if (data.active && data.member) {
         onMemberActivated(data.member);
       }
     } catch (err) {
-      setActError(err instanceof Error ? err.message : "Gagal mengaktifkan akses Paid Member.");
+      setActError(err instanceof Error ? err.message : "Gagal memeriksa status Member.");
     } finally {
       setIsActivating(false);
     }
@@ -581,17 +579,17 @@ export function ConfirmationPage({
             )}
           </div>
 
-          {/* Card 2: Activate Member Access */}
+          {/* Card 2: Activate Member Access via Email */}
           <div className="galore-card border-[#00f0ff]/50 bg-gradient-to-br from-[#0e1930] to-[#111226] p-5">
             <div className="flex items-center gap-2">
               <KeyRound className="h-4 w-4 text-[#00f0ff]" />
               <h2 className="font-[var(--font-display)] text-base font-extrabold text-[#f1f5f9]">
-                Aktivasi Akun Paid Member
+                Masuk Akun Member
               </h2>
             </div>
             <p className="mt-1 text-xs leading-relaxed text-[#cbd5e1]">
-              Sudah mendapat <strong className="text-[#f1f5f9]">Kode Akses Member</strong> setelah verifikasi? Masukkan
-              di sini untuk membuka Studio 1080p tanpa batas.
+              Sudah diverifikasi admin? Cukup masukkan <strong className="text-[#f1f5f9]">Email terdaftar</strong> untuk
+              langsung membuka Studio 1080p tanpa batas.
             </p>
 
             {actError && (
@@ -612,21 +610,13 @@ export function ConfirmationPage({
                 placeholder="Email terdaftar"
                 className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-2 text-xs text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
               />
-              <input
-                type="text"
-                required
-                value={actCode}
-                onChange={(e) => setActCode(e.target.value.toUpperCase())}
-                placeholder="Kode Akses (mis. GLM-PRO-XXXXXX)"
-                className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-2 font-mono text-xs text-[#00f0ff] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
-              />
               <button
                 type="submit"
                 disabled={isActivating}
                 className="galore-btn flex w-full items-center justify-center gap-2 rounded-xl border-[#00f0ff]/70 bg-[#00f0ff] px-4 py-2.5 text-xs font-extrabold text-[#060913] disabled:opacity-50"
               >
                 {isActivating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Crown className="h-3.5 w-3.5" />}
-                {isActivating ? "Memverifikasi..." : "Aktifkan & Masuk Studio Member"}
+                {isActivating ? "Memeriksa Email..." : "Masuk Studio Member"}
               </button>
             </form>
           </div>

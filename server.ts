@@ -278,7 +278,7 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
   };
 }
 
-type StoredPlanId = "monthly" | "yearly";
+type StoredPlanId = "monthly" | "yearly" | "credit_10" | "credit_20";
 type StoredOrderStatus = "awaiting_payment" | "pending_verification" | "active" | "rejected";
 
 interface StoredMembershipOrder {
@@ -303,25 +303,51 @@ interface StoredMembershipOrder {
   notes?: string;
   rejectionReason?: string;
   memberPass?: string;
+  creditsGranted?: number;
+  creditsRemaining?: number;
 }
 
 function getMembershipPlans() {
-  const monthlyPrice = Math.max(10000, Number(process.env.MEMBER_PRICE_MONTHLY) || 99000);
-  const yearlyPrice = Math.max(50000, Number(process.env.MEMBER_PRICE_YEARLY) || 690000);
+  const monthlyPrice = Math.max(10000, Number(process.env.MEMBER_PRICE_MONTHLY) || 47000);
+  const lifetimePrice = Math.max(50000, Number(process.env.MEMBER_PRICE_YEARLY) || 149000);
   return [
     {
-      id: "monthly" as const,
-      name: "Paid Member Bulanan",
-      durationLabel: "Aktif 30 hari",
-      price: monthlyPrice,
-      note: "Cocok untuk mulai rutin produksi video harian 1080p.",
+      id: "yearly" as const,
+      name: "Lifetime",
+      durationLabel: "Sekali bayar, akses selamanya",
+      price: lifetimePrice,
+      originalPrice: 249000,
+      note: "Bikin proyek sepuasnya, export 1080p unlimited, dapat update fitur baru.",
     },
     {
-      id: "yearly" as const,
-      name: "Paid Member Tahunan",
-      durationLabel: "Aktif 12 bulan (Hemat 42%)",
-      price: yearlyPrice,
-      note: "Akses studio penuh sepanjang tahun tanpa perpanjangan bulanan.",
+      id: "monthly" as const,
+      name: "Bulanan",
+      durationLabel: "Aktif 30 hari",
+      price: monthlyPrice,
+      originalPrice: 99000,
+      note: "Akses selama langganan aktif dengan export 1080p unlimited.",
+    },
+  ];
+}
+
+function getAllOrderablePlans() {
+  return [
+    ...getMembershipPlans(),
+    {
+      id: "credit_10" as const,
+      name: "Isi 10 Kredit (+2 Bonus)",
+      durationLabel: "12 kredit (6 ekspor) · Aktif selamanya",
+      price: 10000,
+      note: "1 export = 2 kredit. Sekali beli kredit, akun aktif selamanya.",
+      credits: 12,
+    },
+    {
+      id: "credit_20" as const,
+      name: "Isi 20 Kredit (+6 Bonus)",
+      durationLabel: "26 kredit (13 ekspor) · Paling Hemat",
+      price: 20000,
+      note: "1 export = 2 kredit. Sekali beli kredit, akun aktif selamanya.",
+      credits: 26,
     },
   ];
 }
@@ -759,7 +785,11 @@ Pilih strokeStyle dari: "hand_drawn", "cutout_shadow", "technical_line", "ui_car
     const fullName = String(body.fullName || "").trim();
     const email = String(body.email || "").trim().toLowerCase();
     const whatsapp = String(body.whatsapp || "").replace(/[^\d+]/g, "").trim();
-    const planId: StoredPlanId = body.planId === "yearly" ? "yearly" : "monthly";
+    const rawPlanId = String(body.planId || "monthly").trim();
+    const planId: StoredPlanId =
+      rawPlanId === "yearly" || rawPlanId === "credit_10" || rawPlanId === "credit_20"
+        ? rawPlanId
+        : "monthly";
 
     if (fullName.length < 2 || fullName.length > 80) {
       res.status(400).json({ error: "Isi nama lengkap minimal 2 karakter." });
@@ -775,11 +805,12 @@ Pilih strokeStyle dari: "hand_drawn", "cutout_shadow", "technical_line", "ui_car
       return;
     }
 
-    const plans = getMembershipPlans();
+    const plans = getAllOrderablePlans();
     const selectedPlan = plans.find((p) => p.id === planId) || plans[0];
     const orders = readOrders();
     const orderCode = generateUniqueOrderCode(orders);
     const uniqueCode = crypto.randomInt(105, 995);
+    const creditsGranted = "credits" in selectedPlan ? selectedPlan.credits : undefined;
     const newOrder: StoredMembershipOrder = {
       orderCode,
       fullName,
@@ -792,6 +823,7 @@ Pilih strokeStyle dari: "hand_drawn", "cutout_shadow", "technical_line", "ui_car
       exactAmount: selectedPlan.price + uniqueCode,
       status: "awaiting_payment",
       createdAt: Date.now(),
+      ...(creditsGranted ? { creditsGranted, creditsRemaining: creditsGranted } : {}),
     };
 
     orders.unshift(newOrder);
@@ -934,27 +966,47 @@ Pilih strokeStyle dari: "hand_drawn", "cutout_shadow", "technical_line", "ui_car
     res.json({ order: toPublicOrderSummary(found) });
   });
 
-  // 9. Activate / Login Paid Member via Verified Email + Member Code
+  // 9. Activate / Login Member via Verified Email (or optional Member Code)
   app.post("/api/membership/activate", (req: Request, res: Response) => {
     const email = String(req.body?.email || "").trim().toLowerCase();
     const memberCode = String(req.body?.memberCode || "").trim().toUpperCase();
-    if (!email || !memberCode) {
-      res.status(400).json({ error: "Masukkan Email dan Kode Akses Member." });
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: "Masukkan Email yang terdaftar dengan format valid." });
       return;
     }
 
     const orders = readOrders();
-    const found = orders.find(
-      (o) =>
-        o.email.toLowerCase() === email &&
-        o.status === "active" &&
-        typeof o.memberPass === "string" &&
-        timingSafeEqualsText(o.memberPass.toUpperCase(), memberCode)
+    const activeOrdersForEmail = orders.filter(
+      (o) => o.email.toLowerCase() === email && o.status === "active"
     );
 
+    const found = memberCode
+      ? activeOrdersForEmail.find(
+          (o) =>
+            typeof o.memberPass === "string" &&
+            timingSafeEqualsText(o.memberPass.toUpperCase(), memberCode)
+        )
+      : activeOrdersForEmail.find(
+          (o) => o.planId === "yearly" || o.planId === "monthly"
+        ) || activeOrdersForEmail[0];
+
     if (!found) {
+      const pendingOrder = orders.find(
+        (o) =>
+          o.email.toLowerCase() === email &&
+          (o.status === "pending_verification" || o.status === "awaiting_payment")
+      );
+      if (pendingOrder) {
+        res.status(401).json({
+          error:
+            pendingOrder.status === "pending_verification"
+              ? "Pembayaran untuk email ini sedang menunggu verifikasi admin."
+              : "Email sudah terdaftar tetapi belum ada konfirmasi pembayaran.",
+        });
+        return;
+      }
       res.status(401).json({
-        error: "Email atau Kode Akses Member belum aktif. Pastikan pembayaran sudah diverifikasi admin.",
+        error: "Email belum terdaftar sebagai Member aktif. Silakan daftar atau pastikan sudah diverifikasi admin.",
       });
       return;
     }
@@ -965,11 +1017,51 @@ Pilih strokeStyle dari: "hand_drawn", "cutout_shadow", "technical_line", "ui_car
         email: found.email,
         fullName: found.fullName,
         orderCode: found.orderCode,
+        planId: found.planId,
         planLabel: found.planLabel,
-        memberCode: found.memberPass,
+        memberCode: found.memberPass || found.orderCode,
         activatedAt: found.activatedAt || Date.now(),
+        ...(typeof found.creditsRemaining === "number"
+          ? { creditsRemaining: found.creditsRemaining }
+          : {}),
       },
     });
+  });
+
+  // 9b. Consume 2 export credits for credit-pack members
+  app.post("/api/membership/consume-credit", (req: Request, res: Response) => {
+    const email = String(req.body?.email || "").trim().toLowerCase();
+    const orderCode = String(req.body?.orderCode || "").trim().toUpperCase();
+    const cost = Math.max(1, Number(req.body?.cost) || 2);
+    if (!email || !orderCode) {
+      res.status(400).json({ error: "Data sesi member tidak lengkap." });
+      return;
+    }
+    const orders = readOrders();
+    const idx = orders.findIndex(
+      (o) =>
+        o.email.toLowerCase() === email &&
+        o.orderCode.toUpperCase() === orderCode &&
+        o.status === "active"
+    );
+    if (idx === -1) {
+      res.status(404).json({ error: "Sesi member aktif tidak ditemukan." });
+      return;
+    }
+    const order = orders[idx];
+    if (order.planId === "monthly" || order.planId === "yearly") {
+      res.json({ ok: true, unlimited: true });
+      return;
+    }
+    const currentCredits = typeof order.creditsRemaining === "number" ? order.creditsRemaining : 0;
+    if (currentCredits < cost) {
+      res.status(402).json({ error: "Kredit ekspor sudah habis. Silakan isi kredit atau upgrade member." });
+      return;
+    }
+    const updatedCredits = Math.max(0, currentCredits - cost);
+    orders[idx] = { ...order, creditsRemaining: updatedCredits };
+    writeOrders(orders);
+    res.json({ ok: true, creditsRemaining: updatedCredits });
   });
 
   // 10. Admin Verification Console Endpoints (/admingaloremotion)

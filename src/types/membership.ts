@@ -1,4 +1,4 @@
-export type MembershipPlanId = "monthly" | "yearly";
+export type MembershipPlanId = "monthly" | "yearly" | "credit_10" | "credit_20";
 
 export type MembershipOrderStatus =
   | "awaiting_payment"
@@ -11,7 +11,9 @@ export interface MembershipPlan {
   name: string;
   durationLabel: string;
   price: number;
+  originalPrice?: number;
   note: string;
+  credits?: number;
 }
 
 export interface PaymentConfig {
@@ -45,6 +47,7 @@ export interface MembershipOrderSummary {
   transferDate?: string;
   notes?: string;
   rejectionReason?: string;
+  creditsGranted?: number;
 }
 
 export interface AdminMembershipOrder extends MembershipOrderSummary {
@@ -56,7 +59,9 @@ export interface MemberSession {
   email: string;
   fullName: string;
   orderCode: string;
+  planId?: MembershipPlanId;
   planLabel: string;
   memberCode: string;
   activatedAt: number;
+  creditsRemaining?: number;
 }

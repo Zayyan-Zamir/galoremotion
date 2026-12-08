@@ -66,7 +66,7 @@ export function ProjectsDrawer({
                 className="galore-btn mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border-[#facc15]/60 bg-[#facc15] px-4 py-2.5 text-xs font-extrabold text-[#060913]"
               >
                 <Crown className="h-3.5 w-3.5" />
-                Daftar / Aktivasi Paid Member
+                Daftar / Aktivasi Member
               </button>
             )}
           </div>

@@ -451,7 +451,7 @@ export function LandingPage({
 
           <h1 className="font-[var(--font-display)] text-2xl font-extrabold leading-[1.12] text-[#f1f5f9] sm:text-4xl lg:text-[2.65rem] [text-wrap:balance]">
             Video animasi pendek,{" "}
-            <span className="galore-hl mt-1">galore jadi.</span>
+            <span className="galore-hl mt-1">galoremotion aja</span>
           </h1>
 
           <p className="max-w-xl text-[13px] leading-relaxed text-[#94a3b8] sm:text-[15px]">
@@ -907,7 +907,7 @@ export function LandingPage({
                 onClick={onRequestPaidMember}
                 className="galore-btn flex w-full items-center justify-center gap-2 rounded-xl border-[#00f0ff]/75 bg-[#00f0ff] px-4 py-3 text-xs font-extrabold text-[#060913] shadow-[0_0_20px_rgba(0,240,255,0.4)] sm:text-sm"
               >
-                {tier === "member" ? "Buka Studio Member" : "Daftar Paid Member"}
+                {tier === "member" ? "Buka Studio Member" : "Daftar Member"}
                 <ArrowRight className="h-4 w-4" />
               </button>
 

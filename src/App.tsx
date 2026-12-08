@@ -10,7 +10,8 @@ import { StepScriptAudio } from "./components/StepScriptAudio";
 import { StepStyleBrand } from "./components/StepStyleBrand";
 import { StepTopicIdeas } from "./components/StepTopicIdeas";
 import { BUILTIN_STYLES, createBlankProject } from "./data/presets";
-import { MemberSession } from "./types/membership";
+import { TrialExpiredView } from "./components/TrialExpiredView";
+import { MemberSession, MembershipPlanId } from "./types/membership";
 import { MotionProject, SceneItem, VideoIdea } from "./types/motion";
 import { postJson } from "./utils/apiClient";
 
@@ -18,6 +19,8 @@ const STORAGE_KEY = "galore_motion_projects_v1";
 const LEGACY_STORAGE_KEY = "satset_motion_projects_v1";
 const MEMBER_SESSION_KEY = "galore_motion_member_v1";
 const TRIAL_EXPORTS_STORAGE_KEY = "galore_motion_trial_exports_v1";
+const TRIAL_STARTED_STORAGE_KEY = "galore_motion_trial_started_v1";
+const TRIAL_DURATION_MS = 3 * 24 * 60 * 60 * 1000;
 
 type AppView = "beranda" | "studio" | "konfirmasi" | "admin";
 type StudioStep = 1 | 2 | 3 | 4;
@@ -101,12 +104,29 @@ export default function App() {
     }
   });
 
+  const [trialStartedAt, setTrialStartedAt] = useState<number>(() => {
+    try {
+      const raw = Number(localStorage.getItem(TRIAL_STARTED_STORAGE_KEY));
+      if (Number.isFinite(raw) && raw > 0) return raw;
+      const now = Date.now();
+      localStorage.setItem(TRIAL_STARTED_STORAGE_KEY, String(now));
+      return now;
+    } catch {
+      return Date.now();
+    }
+  });
+
+  const [trialJustExportedThisVisit, setTrialJustExportedThisVisit] = useState(false);
+  const [urlQuery, setUrlQuery] = useState(() =>
+    typeof window !== "undefined" ? window.location.search : ""
+  );
   const [view, setView] = useState<AppView>(resolveInitialView);
   const [activeProjectId, setActiveProjectId] = useState<string>(() => projects[0]?.id ?? "");
   const [step, setStep] = useState<StudioStep>(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutTab, setCheckoutTab] = useState<"register" | "login">("register");
+  const [checkoutPlanId, setCheckoutPlanId] = useState<MembershipPlanId>("yearly");
   const [confirmationPrefill, setConfirmationPrefill] = useState<ConfirmationPrefill | null>(null);
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
   const [scriptError, setScriptError] = useState<string | null>(null);
@@ -115,6 +135,8 @@ export default function App() {
   useEffect(() => {
     const onPopState = () => {
       setView(resolveInitialView());
+      setUrlQuery(window.location.search);
+      setTrialJustExportedThisVisit(false);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -193,23 +215,34 @@ export default function App() {
   };
 
   const navigatePath = (
-    targetPath: "/" | "/app" | "/konfirmasi" | "/admingaloremotion",
+    targetUrl: "/" | "/app" | "/app?trial" | "/konfirmasi" | "/admingaloremotion",
     nextView: AppView
   ) => {
-    if (typeof window !== "undefined" && window.location.pathname !== targetPath) {
-      window.history.pushState(null, "", targetPath);
+    if (typeof window !== "undefined") {
+      const currentFull = `${window.location.pathname}${window.location.search}`;
+      if (currentFull !== targetUrl) {
+        window.history.pushState(null, "", targetUrl);
+      }
+      setUrlQuery(window.location.search);
     }
     setView(nextView);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const openStudioView = (nextStep?: StudioStep) => {
+  const openStudioView = (nextStep?: StudioStep, forceTrial?: boolean) => {
     setScriptError(null);
+    setTrialJustExportedThisVisit(false);
     if (nextStep) setStep(nextStep);
-    navigatePath("/app", "studio");
+    const useTrialUrl = forceTrial ?? tier === "trial";
+    if (useTrialUrl && !trialStartedAt) {
+      const now = Date.now();
+      setTrialStartedAt(now);
+    }
+    navigatePath(useTrialUrl ? "/app?trial" : "/app", "studio");
   };
 
   const openBerandaView = () => {
+    setTrialJustExportedThisVisit(false);
     navigatePath("/", "beranda");
   };
 
@@ -219,14 +252,15 @@ export default function App() {
   };
 
   const handleStartTrial = () => {
-    openStudioView(1);
+    openStudioView(1, tier === "trial");
   };
 
-  const handleRequestPaidMember = () => {
+  const handleRequestPaidMember = (planId: MembershipPlanId = "yearly") => {
     if (tier === "member") {
-      openStudioView(1);
+      openStudioView(1, false);
       return;
     }
+    setCheckoutPlanId(planId);
     setCheckoutTab("register");
     setCheckoutOpen(true);
   };
@@ -234,11 +268,12 @@ export default function App() {
   const handleMemberActivated = (session: MemberSession) => {
     setMemberSession(session);
     setCheckoutOpen(false);
-    openStudioView(step);
+    openStudioView(step, false);
   };
 
   const handleLogoutMember = () => {
     setMemberSession(null);
+    openBerandaView();
   };
 
   const handleSelectDemoStyle = (styleId: string) => {
@@ -331,6 +366,20 @@ export default function App() {
   };
 
   const hasScenes = (activeProject?.scenes.length ?? 0) > 0;
+  const trialParam = useMemo(() => new URLSearchParams(urlQuery).get("trial") || "", [urlQuery]);
+  const isTrialTimeExpired = Date.now() - trialStartedAt >= TRIAL_DURATION_MS;
+  const isTrialExpired =
+    tier === "trial" &&
+    (trialParam === "habis" ||
+      trialParam === "expired" ||
+      isTrialTimeExpired ||
+      (trialExportsUsed >= 1 && !trialJustExportedThisVisit));
+  const isCreditExhausted =
+    tier === "member" &&
+    typeof memberSession?.creditsRemaining === "number" &&
+    memberSession.creditsRemaining < 2 &&
+    !trialJustExportedThisVisit;
+  const showTrialExpiredScreen = view === "studio" && (isTrialExpired || isCreditExhausted);
 
   return (
     <div className="flex min-h-screen flex-col overflow-x-clip text-[#f1f5f9]">
@@ -350,7 +399,7 @@ export default function App() {
           </button>
 
           {/* Zone 2: Beranda / Subpage Links OR 4-Step Studio Tabs */}
-          {view === "studio" ? (
+          {view === "studio" && !showTrialExpiredScreen ? (
             <nav
               aria-label="Tahapan Studio"
               className="hidden items-center gap-1 rounded-xl border border-white/10 bg-[#070912]/80 p-1 lg:flex"
@@ -405,7 +454,7 @@ export default function App() {
           )}
 
           {/* Zone 3: Single Primary Action */}
-          {view === "studio" ? (
+          {view === "studio" && !showTrialExpiredScreen ? (
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
@@ -413,6 +462,18 @@ export default function App() {
             >
               <FolderOpen className="h-3.5 w-3.5 text-[#00f0ff] sm:h-4 sm:w-4" />
               Proyek Saya
+            </button>
+          ) : showTrialExpiredScreen ? (
+            <button
+              type="button"
+              onClick={() => {
+                setCheckoutTab("login");
+                setCheckoutOpen(true);
+              }}
+              className="galore-btn inline-flex items-center gap-1.5 rounded-xl border-[#00f0ff]/60 bg-[#00f0ff] px-2.5 py-1.5 text-[11px] font-extrabold text-[#060913] whitespace-nowrap shrink-0 sm:gap-2 sm:px-4 sm:py-2 sm:text-xs"
+            >
+              <Crown className="h-3.5 w-3.5" />
+              Masuk Member
             </button>
           ) : (
             <button
@@ -427,7 +488,7 @@ export default function App() {
         </header>
 
         {/* Mobile Stepper in Studio */}
-        {view === "studio" && (
+        {view === "studio" && !showTrialExpiredScreen && (
           <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:hidden">
             {STEPS.map((st) => {
               const active = step === st.id;
@@ -479,7 +540,23 @@ export default function App() {
           />
         )}
 
-        {view === "studio" && (
+        {view === "studio" && showTrialExpiredScreen && (
+          <TrialExpiredView
+            onSelectPlan={(selectedPlan) => {
+              setCheckoutPlanId(selectedPlan);
+              setCheckoutTab("register");
+              setCheckoutOpen(true);
+            }}
+            onOpenMemberLogin={() => {
+              setCheckoutTab("login");
+              setCheckoutOpen(true);
+            }}
+            onGoConfirmation={() => openConfirmationView()}
+            onExitToHome={openBerandaView}
+          />
+        )}
+
+        {view === "studio" && !showTrialExpiredScreen && (
           <>
             {/* Compact Studio Tier & Navigation Bar */}
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0c1120]/90 px-4 py-2.5 text-xs">
@@ -496,7 +573,10 @@ export default function App() {
                 {tier === "member" && memberSession ? (
                   <span className="inline-flex items-center gap-1.5 font-extrabold text-[#00f0ff]">
                     <Crown className="h-3.5 w-3.5" />
-                    Paid Member ({memberSession.email}) · 1080p tanpa batas
+                    Member ({memberSession.email}) ·{" "}
+                    {typeof memberSession.creditsRemaining === "number"
+                      ? `Sisa ${memberSession.creditsRemaining} kredit`
+                      : "1080p tanpa batas"}
                   </span>
                 ) : (
                   <span className="font-semibold text-[#cbd5e1]">
@@ -520,13 +600,14 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
+                      setCheckoutPlanId("yearly");
                       setCheckoutTab("register");
                       setCheckoutOpen(true);
                     }}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-[#facc15]/50 bg-[#facc15]/15 px-3 py-1.5 font-extrabold text-[#facc15] transition hover:bg-[#facc15] hover:text-[#060913]"
                   >
                     <Crown className="h-3.5 w-3.5" />
-                    Daftar Paid Member
+                    Daftar Member
                   </button>
                 </div>
               ) : (
@@ -600,8 +681,33 @@ export default function App() {
                 onDuplicateProject={handleDuplicateProject}
                 tier={tier}
                 trialExportsUsed={trialExportsUsed}
-                onExportCompleted={() => setTrialExportsUsed((n) => n + 1)}
+                onExportCompleted={() => {
+                  setTrialJustExportedThisVisit(true);
+                  if (tier === "trial") {
+                    setTrialExportsUsed((n) => n + 1);
+                  } else if (memberSession && typeof memberSession.creditsRemaining === "number") {
+                    postJson<{ ok: boolean; creditsRemaining?: number }>(
+                      "/api/membership/consume-credit",
+                      {
+                        email: memberSession.email,
+                        orderCode: memberSession.orderCode,
+                        cost: 2,
+                      }
+                    )
+                      .then((res) => {
+                        if (typeof res.creditsRemaining === "number") {
+                          setMemberSession((prev) =>
+                            prev ? { ...prev, creditsRemaining: res.creditsRemaining } : prev
+                          );
+                        }
+                      })
+                      .catch(() => {
+                        // ignore network error on credit sync
+                      });
+                  }
+                }}
                 onUpgradeToMember={() => {
+                  setCheckoutPlanId("yearly");
                   setCheckoutTab("register");
                   setCheckoutOpen(true);
                 }}
@@ -627,7 +733,7 @@ export default function App() {
             </a>
             <span aria-hidden="true">·</span>
             <a
-              href="/app"
+              href={tier === "trial" ? "/app?trial" : "/app"}
               onClick={(e) => {
                 e.preventDefault();
                 openStudioView(1);
@@ -667,6 +773,7 @@ export default function App() {
         tier={tier}
         trialProjectLimitReached={trialProjectLimitReached}
         onUpgradeToMember={() => {
+          setCheckoutPlanId("yearly");
           setCheckoutTab("register");
           setCheckoutOpen(true);
         }}
@@ -676,6 +783,7 @@ export default function App() {
       <MemberCheckoutModal
         open={checkoutOpen}
         initialTab={checkoutTab}
+        initialPlanId={checkoutPlanId}
         onClose={() => setCheckoutOpen(false)}
         onGoConfirmation={(prefill) => openConfirmationView(prefill)}
         onMemberActivated={handleMemberActivated}
