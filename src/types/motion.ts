@@ -15,7 +15,12 @@ export type PatternType =
   | "blueprint_grid"
   | "retro_horizon"
   | "hud_scan"
-  | "clean_minimal";
+  | "clean_minimal"
+  | "brutalist_grid"
+  | "glass_aurora"
+  | "chalkboard_dust"
+  | "comic_halftone"
+  | "editorial_lines";
 
 export type StrokeStyle =
   | "hand_drawn"
@@ -23,7 +28,10 @@ export type StrokeStyle =
   | "technical_line"
   | "ui_card"
   | "neon_glow"
-  | "continuous_line";
+  | "continuous_line"
+  | "brutalist_hard"
+  | "glass_frost"
+  | "chalk_sketch";
 
 export interface VisualStyle {
   id: string;
@@ -71,7 +79,17 @@ export interface ProjectPhoto {
   dataUrl: string;
 }
 
-export type SubtitleStyle = "handwritten" | "boxed" | "minimal" | "off";
+export type SubtitleStyle =
+  | "handwritten"
+  | "boxed"
+  | "karaoke_pop"
+  | "neon_pill"
+  | "yellow_cinema"
+  | "outline_bold"
+  | "glass_blur"
+  | "typewriter"
+  | "minimal"
+  | "off";
 export type MusicMood = "none" | "lofi" | "upbeat" | "ambient";
 export type VoiceName = "Kore" | "Puck" | "Charon" | "Fenrir" | "Zephyr";
 export type ExportResolution = "720p" | "1080p";

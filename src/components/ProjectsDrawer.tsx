@@ -40,7 +40,7 @@ export function ProjectsDrawer({
               Proyek Galore Saya
             </h2>
             <p className="text-xs font-semibold text-[#94a3b8]">
-              {tier === "member" ? "Paid Member Aktif · Proyek tanpa batas" : "Mode Trial · Maksimal 1 proyek baru"}
+              {tier === "member" ? "Paid Member Aktif · Proyek tanpa batas" : "Mode Trial · Maksimal 1 proyek"}
             </p>
           </div>
           <button

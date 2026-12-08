@@ -120,6 +120,66 @@ const DEMO_SCENES: Record<string, SceneItem> = {
     photoIndex: -1,
     durationSec: 4,
   },
+  neobrutal: {
+    id: "demo-neobrutal",
+    headline: "Berani Tampil Beda",
+    narasi: "Gaya poster tebal dengan kontras tinggi bikin penonton langsung berhenti scroll.",
+    visualCue: "Poster grafis tegas",
+    motionPreset: "kinetic_type",
+    statValue: "",
+    statLabel: "",
+    bullets: [],
+    photoIndex: -1,
+    durationSec: 4,
+  },
+  glassdark: {
+    id: "demo-glassdark",
+    headline: "Tampilan Modern",
+    narasi: "Kartu kaca buram dengan pendar cahaya halus untuk brand teknologi dan edukasi.",
+    visualCue: "Kaca buram aurora",
+    motionPreset: "checklist",
+    statValue: "",
+    statLabel: "",
+    bullets: ["Teks super jelas", "Transisi halus", "Siap 1080p HD"],
+    photoIndex: -1,
+    durationSec: 4,
+  },
+  chalkboard: {
+    id: "demo-chalkboard",
+    headline: "Rumus Fokus 10 Menit",
+    narasi: "Ubah materi pelajaran dan tips harian jadi visual papan tulis yang akrab.",
+    visualCue: "Kapur papan tulis",
+    motionPreset: "stat_counter",
+    statValue: "10 Mnt",
+    statLabel: "Tanpa distraksi HP",
+    bullets: [],
+    photoIndex: -1,
+    durationSec: 4,
+  },
+  mangapop: {
+    id: "demo-mangapop",
+    headline: "Wajib Coba Hari Ini!",
+    narasi: "Titik halftone komik dan frame pop yang seru untuk konten anak muda.",
+    visualCue: "Panel komik dinamis",
+    motionPreset: "quote_callout",
+    statValue: "",
+    statLabel: "",
+    bullets: [],
+    photoIndex: -1,
+    durationSec: 4,
+  },
+  editorial: {
+    id: "demo-editorial",
+    headline: "Catatan Redaksi",
+    narasi: "Tata letak majalah klasik untuk fakta mendalam, opini, dan cerita inspiratif.",
+    visualCue: "Gaya koran editorial",
+    motionPreset: "split_compare",
+    statValue: "",
+    statLabel: "",
+    bullets: ["Sekadar opini", "Data & cerita nyata"],
+    photoIndex: -1,
+    durationSec: 4,
+  },
 };
 
 function LiveDemoCanvas({ style, phaseOffset = 0 }: { style: VisualStyle; phaseOffset?: number }) {
@@ -312,8 +372,8 @@ const CAPABILITIES = [
   },
   {
     icon: Palette,
-    title: "7 gaya animasi",
-    desc: "Dari coretan tangan sampai neon futuristik.",
+    title: "12 gaya animasi",
+    desc: "Dari coretan tangan, neo brutal, sampai neon futuristik.",
   },
   {
     icon: Scissors,
@@ -532,8 +592,8 @@ export function LandingPage({
             );
           })}
 
-          {/* Custom Style Showcase Card (spans remaining 2 columns cleanly in 3-col grid) */}
-          <aside className="galore-card col-span-2 flex min-w-0 flex-col justify-between border-[#ff2e93]/50 bg-gradient-to-br from-[#160e26] to-[#0e1322] p-4 sm:p-6 sm:rotate-[0.6deg]">
+          {/* Custom Style Showcase Card */}
+          <aside className="galore-card col-span-3 flex min-w-0 flex-col justify-between border-[#ff2e93]/50 bg-gradient-to-br from-[#160e26] to-[#0e1322] p-4 sm:p-6">
             <div className="min-w-0 space-y-2 sm:space-y-3">
               <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#ff2e93]/50 bg-[#ff2e93]/15 text-[#ff8ac2] sm:h-10 sm:w-10">
                 <Scissors className="h-4 w-4" />
@@ -787,7 +847,7 @@ export function LandingPage({
                 </li>
                 <li className="flex items-start gap-2">
                   <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#22ff88]" />
-                  <span>Semua 7 gaya animasi bawaan</span>
+                  <span>Semua 12 gaya animasi bawaan</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#22ff88]" />

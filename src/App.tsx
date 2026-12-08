@@ -9,7 +9,7 @@ import { StepPreviewExport } from "./components/StepPreviewExport";
 import { StepScriptAudio } from "./components/StepScriptAudio";
 import { StepStyleBrand } from "./components/StepStyleBrand";
 import { StepTopicIdeas } from "./components/StepTopicIdeas";
-import { BUILTIN_STYLES, createBlankProject, createSampleProjects } from "./data/presets";
+import { BUILTIN_STYLES, createBlankProject } from "./data/presets";
 import { MemberSession } from "./types/membership";
 import { MotionProject, SceneItem, VideoIdea } from "./types/motion";
 import { postJson } from "./utils/apiClient";
@@ -36,11 +36,18 @@ const LANDING_LINKS: { href: string; label: string }[] = [
   { href: "#paket", label: "Trial & Paket" },
 ];
 
+const SEEDED_SAMPLE_IDS = new Set([
+  "proj-pukis-umkm",
+  "proj-fokus-pagi",
+  "proj-fokus-5menit",
+]);
+
 function resolveInitialView(): AppView {
   if (typeof window === "undefined") return "beranda";
-  const path = window.location.pathname.toLowerCase();
-  if (path === "/konfirmasi" || path === "/konfirmasi/") return "konfirmasi";
-  if (path === "/admin" || path === "/admin/") return "admin";
+  const path = window.location.pathname.toLowerCase().replace(/\/+$/, "") || "/";
+  if (path === "/konfirmasi") return "konfirmasi";
+  if (path === "/admingaloremotion") return "admin";
+  if (path === "/app") return "studio";
   return "beranda";
 }
 
@@ -51,16 +58,21 @@ export default function App() {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((p: Partial<MotionProject>) => ({
-            ...createBlankProject(),
-            ...p,
-          }));
+          const userProjects = parsed
+            .filter((p: Partial<MotionProject>) => !p?.id || !SEEDED_SAMPLE_IDS.has(p.id))
+            .map((p: Partial<MotionProject>) => ({
+              ...createBlankProject(),
+              ...p,
+            }));
+          if (userProjects.length > 0) {
+            return userProjects;
+          }
         }
       }
     } catch {
       // ignore storage errors
     }
-    return createSampleProjects();
+    return [createBlankProject()];
   });
 
   const [memberSession, setMemberSession] = useState<MemberSession | null>(() => {
@@ -180,7 +192,10 @@ export default function App() {
     );
   };
 
-  const navigatePath = (targetPath: "/" | "/konfirmasi" | "/admin", nextView: AppView) => {
+  const navigatePath = (
+    targetPath: "/" | "/app" | "/konfirmasi" | "/admingaloremotion",
+    nextView: AppView
+  ) => {
     if (typeof window !== "undefined" && window.location.pathname !== targetPath) {
       window.history.pushState(null, "", targetPath);
     }
@@ -191,11 +206,7 @@ export default function App() {
   const openStudioView = (nextStep?: StudioStep) => {
     setScriptError(null);
     if (nextStep) setStep(nextStep);
-    if (typeof window !== "undefined" && window.location.pathname !== "/") {
-      window.history.pushState(null, "", "/");
-    }
-    setView("studio");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    navigatePath("/app", "studio");
   };
 
   const openBerandaView = () => {
@@ -205,10 +216,6 @@ export default function App() {
   const openConfirmationView = (prefill?: ConfirmationPrefill) => {
     if (prefill) setConfirmationPrefill(prefill);
     navigatePath("/konfirmasi", "konfirmasi");
-  };
-
-  const openAdminView = () => {
-    navigatePath("/admin", "admin");
   };
 
   const handleStartTrial = () => {
@@ -278,11 +285,7 @@ export default function App() {
     }
   };
 
-  const userCreatedProjectsCount = useMemo(
-    () => projects.filter((p) => !["proj-pukis-umkm", "proj-fokus-5menit"].includes(p.id)).length,
-    [projects]
-  );
-  const trialProjectLimitReached = tier === "trial" && userCreatedProjectsCount >= 1;
+  const trialProjectLimitReached = tier === "trial" && projects.length >= 1;
 
   const handleCreateProject = () => {
     if (trialProjectLimitReached) {
@@ -624,6 +627,17 @@ export default function App() {
             </a>
             <span aria-hidden="true">·</span>
             <a
+              href="/app"
+              onClick={(e) => {
+                e.preventDefault();
+                openStudioView(1);
+              }}
+              className="hover:text-[#00f0ff]"
+            >
+              Studio
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
               href="/konfirmasi"
               onClick={(e) => {
                 e.preventDefault();
@@ -632,17 +646,6 @@ export default function App() {
               className="hover:text-[#00f0ff]"
             >
               Konfirmasi Pembayaran
-            </a>
-            <span aria-hidden="true">·</span>
-            <a
-              href="/admin"
-              onClick={(e) => {
-                e.preventDefault();
-                openAdminView();
-              }}
-              className="hover:text-[#00f0ff]"
-            >
-              Admin
             </a>
           </div>
         </div>

@@ -700,8 +700,8 @@ Aturan tiap scene:
 "${prompt.trim()}"
 
 Pastikan kontras warna antara background (bgColor) dan teks utama (inkColor) sangat tinggi dan terbaca jelas (WCAG AA >= 4.5:1).
-Pilih pattern dari: "paper_grain", "dot_grid", "blueprint_grid", "retro_horizon", "hud_scan", "clean_minimal".
-Pilih strokeStyle dari: "hand_drawn", "cutout_shadow", "technical_line", "ui_card", "neon_glow", "continuous_line".`,
+Pilih pattern dari: "paper_grain", "dot_grid", "blueprint_grid", "retro_horizon", "hud_scan", "clean_minimal", "brutalist_grid", "glass_aurora", "chalkboard_dust", "comic_halftone", "editorial_lines".
+Pilih strokeStyle dari: "hand_drawn", "cutout_shadow", "technical_line", "ui_card", "neon_glow", "continuous_line", "brutalist_hard", "glass_frost", "chalk_sketch".`,
         config: {
           systemInstruction: "Kamu adalah desainer visual Galore Motion. Buat palet warna harmonis berkarakter dan mudah dibaca di layar HP.",
           responseMimeType: "application/json",
@@ -972,7 +972,7 @@ Pilih strokeStyle dari: "hand_drawn", "cutout_shadow", "technical_line", "ui_car
     });
   });
 
-  // 10. Admin Verification Console Endpoints (/admin)
+  // 10. Admin Verification Console Endpoints (/admingaloremotion)
   app.get("/api/admin/orders", (req: Request, res: Response) => {
     if (!requireAdminKey(req, res)) return;
     const orders = readOrders();

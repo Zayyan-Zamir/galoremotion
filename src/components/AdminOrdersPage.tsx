@@ -165,7 +165,7 @@ export function AdminOrdersPage({ onBackBeranda }: AdminOrdersPageProps) {
 
       <section className="max-w-2xl space-y-1.5">
         <p className="text-[11px] font-extrabold tracking-wide text-[#00f0ff] sm:text-xs">
-          Verifikasi Pembayaran · /admin
+          Verifikasi Pembayaran · /admingaloremotion
         </p>
         <h1 className="font-[var(--font-display)] text-2xl font-extrabold text-[#f1f5f9] sm:text-3xl">
           Panel Verifikasi Paid Member

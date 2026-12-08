@@ -24,10 +24,16 @@ const ACCENT_SWATCHES = [
 ];
 
 const SUBTITLE_OPTIONS: { id: SubtitleStyle; label: string }[] = [
-  { id: "handwritten", label: "Tulis Tangan" },
-  { id: "boxed", label: "Kotak Kontras" },
-  { id: "minimal", label: "Minimalis" },
-  { id: "off", label: "Tanpa Subtitle" },
+  { id: "karaoke_pop", label: "Karaoke Sorot Kata — Gaya TikTok & Reels" },
+  { id: "handwritten", label: "Tulis Tangan — Hangat & Organik" },
+  { id: "boxed", label: "Kotak Kontras — Tebal & Rapi" },
+  { id: "neon_pill", label: "Pil Neon Glow — Futuristik Bersinar" },
+  { id: "yellow_cinema", label: "Kuning Sinema — Gaya Film & YouTube" },
+  { id: "outline_bold", label: "Tebal Outline — Pop Tanpa Kotak" },
+  { id: "glass_blur", label: "Kaca Transparan — Frosted Modern" },
+  { id: "typewriter", label: "Mesin Ketik Mono — Efek Ketik Bertahap" },
+  { id: "minimal", label: "Minimalis — Teks Bersih" },
+  { id: "off", label: "Tanpa Subtitle — Sembunyikan" },
 ];
 
 function StyleMiniThumb({ style }: { style: VisualStyle }) {

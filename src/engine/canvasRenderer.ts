@@ -200,6 +200,143 @@ function drawBackground(
     }
     ctx.stroke();
     ctx.restore();
+  } else if (style.pattern === "brutalist_grid") {
+    ctx.save();
+    ctx.strokeStyle = "rgba(17, 17, 17, 0.1)";
+    ctx.lineWidth = 1.5;
+    const step = Math.round(w * 0.1);
+    for (let x = 0; x < w; x += step) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+    for (let y = 0; y < h; y += step) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+    // Bold geometric poster blocks in opposite corners
+    const bSize = Math.round(w * 0.14);
+    ctx.fillStyle = style.secondaryColor;
+    ctx.fillRect(w - bSize * 0.9, h * 0.08, bSize * 0.65, bSize * 0.65);
+    ctx.strokeStyle = style.inkColor;
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(w - bSize * 0.9, h * 0.08, bSize * 0.65, bSize * 0.65);
+
+    ctx.fillStyle = `${accent}26`;
+    ctx.fillRect(w * 0.05, h * 0.78, bSize * 0.9, bSize * 0.45);
+    ctx.restore();
+  } else if (style.pattern === "glass_aurora") {
+    ctx.save();
+    const ox1 = w * (0.25 + Math.sin(t * 0.4) * 0.08);
+    const oy1 = h * (0.22 + Math.cos(t * 0.35) * 0.06);
+    const g1 = ctx.createRadialGradient(ox1, oy1, 10, ox1, oy1, w * 0.62);
+    g1.addColorStop(0, `${accent}55`);
+    g1.addColorStop(1, "rgba(9, 11, 22, 0)");
+    ctx.fillStyle = g1;
+    ctx.fillRect(0, 0, w, h);
+
+    const ox2 = w * (0.78 + Math.cos(t * 0.3) * 0.08);
+    const oy2 = h * (0.74 + Math.sin(t * 0.45) * 0.06);
+    const g2 = ctx.createRadialGradient(ox2, oy2, 10, ox2, oy2, w * 0.58);
+    g2.addColorStop(0, `${style.secondaryColor}4D`);
+    g2.addColorStop(1, "rgba(9, 11, 22, 0)");
+    ctx.fillStyle = g2;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle frosted lattice
+    ctx.strokeStyle = "rgba(255,255,255,0.045)";
+    ctx.lineWidth = 1;
+    const gap = Math.round(w * 0.09);
+    for (let x = gap; x < w; x += gap) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (style.pattern === "chalkboard_dust") {
+    ctx.save();
+    const spot = ctx.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.45, w * 0.8);
+    spot.addColorStop(0, "rgba(255,255,255,0.06)");
+    spot.addColorStop(1, "rgba(0,0,0,0.22)");
+    ctx.fillStyle = spot;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle inner chalk border
+    const pad = w * 0.045;
+    ctx.strokeStyle = "rgba(246, 245, 236, 0.28)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([10, 6]);
+    ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
+    ctx.setLineDash([]);
+
+    // Chalk dust flecks
+    ctx.fillStyle = "rgba(255,255,255,0.12)";
+    for (let i = 0; i < 18; i++) {
+      const fx = ((i * 73 + 19) % 92 + 4) * (w / 100);
+      const fy = ((i * 137 + 41) % 88 + 6) * (h / 100);
+      ctx.beginPath();
+      ctx.arc(fx, fy, (i % 3) + 1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  } else if (style.pattern === "comic_halftone") {
+    ctx.save();
+    const dotGap = Math.max(12, Math.round(w * 0.032));
+    for (let x = dotGap * 0.5; x < w; x += dotGap) {
+      for (let y = dotGap * 0.5; y < h; y += dotGap) {
+        const distTopRight = Math.hypot(w - x, y) / Math.hypot(w, h);
+        const distBotLeft = Math.hypot(x, h - y) / Math.hypot(w, h);
+        const edgeFactor = Math.max(0, 1 - Math.min(distTopRight, distBotLeft) * 2.1);
+        if (edgeFactor > 0.12) {
+          ctx.fillStyle = distTopRight < distBotLeft ? `${accent}35` : `${style.secondaryColor}2E`;
+          ctx.beginPath();
+          ctx.arc(x, y, edgeFactor * (w * 0.0085), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+    // Crisp black comic frame border
+    const pad = w * 0.035;
+    ctx.strokeStyle = style.inkColor;
+    ctx.lineWidth = Math.max(3, w * 0.006);
+    ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
+    ctx.restore();
+  } else if (style.pattern === "editorial_lines") {
+    ctx.save();
+    const pad = w * 0.06;
+    // Double top masthead rule
+    ctx.strokeStyle = style.inkColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(pad, h * 0.088);
+    ctx.lineTo(w - pad, h * 0.088);
+    ctx.stroke();
+
+    ctx.strokeStyle = `${accent}99`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(pad, h * 0.095);
+    ctx.lineTo(w - pad, h * 0.095);
+    ctx.stroke();
+
+    // Subtle vertical print column rules
+    ctx.strokeStyle = "rgba(28, 25, 23, 0.08)";
+    ctx.beginPath();
+    ctx.moveTo(w / 2, h * 0.11);
+    ctx.lineTo(w / 2, h * 0.92);
+    ctx.stroke();
+
+    // Bottom rule
+    ctx.strokeStyle = "rgba(28, 25, 23, 0.35)";
+    ctx.beginPath();
+    ctx.moveTo(pad, h * 0.935);
+    ctx.lineTo(w - pad, h * 0.935);
+    ctx.stroke();
+    ctx.restore();
   }
 }
 
@@ -255,6 +392,47 @@ function drawStyledCard(
     ctx.lineWidth = 2;
     drawRoundedRect(ctx, x + 5, y + 5, w, h, r);
     ctx.stroke();
+  } else if (style.strokeStyle === "brutalist_hard") {
+    const off = Math.max(5, Math.round(w * 0.016));
+    ctx.fillStyle = style.inkColor;
+    drawRoundedRect(ctx, x + off, y + off, w, h, Math.min(r, 12));
+    ctx.fill();
+
+    ctx.fillStyle = style.surfaceColor;
+    drawRoundedRect(ctx, x, y, w, h, Math.min(r, 12));
+    ctx.fill();
+    ctx.strokeStyle = style.inkColor;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  } else if (style.strokeStyle === "glass_frost") {
+    ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 10;
+    ctx.fillStyle = style.isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(255, 255, 255, 0.72)";
+    drawRoundedRect(ctx, x, y, w, h, r);
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+
+    ctx.strokeStyle = style.isDark ? "rgba(255, 255, 255, 0.24)" : "rgba(15, 23, 42, 0.14)";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Top specular glass gleam
+    ctx.strokeStyle = `${accent}70`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y + 1.5);
+    ctx.lineTo(x + w - r, y + 1.5);
+    ctx.stroke();
+  } else if (style.strokeStyle === "chalk_sketch") {
+    ctx.fillStyle = style.surfaceColor;
+    drawRoundedRect(ctx, x, y, w, h, r);
+    ctx.fill();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([10, 6]);
+    ctx.stroke();
+    ctx.setLineDash([]);
   } else {
     ctx.shadowColor = "rgba(15, 23, 42, 0.08)";
     ctx.shadowBlur = 20;
@@ -314,6 +492,16 @@ function drawTopHeader(
   ctx.restore();
 }
 
+function getContrastOnHex(hexColor: string): string {
+  const clean = hexColor.replace("#", "").trim();
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return "#FFFFFF";
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luma > 0.62 ? "#060913" : "#FFFFFF";
+}
+
 function drawSubtitles(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -332,37 +520,135 @@ function drawSubtitles(
   if (chunks.length === 0) return;
 
   const safeProgress = clamp01(Number.isFinite(data.progress) ? data.progress : 0);
-  const activeIdx = Math.max(0, Math.min(chunks.length - 1, Math.floor(safeProgress * chunks.length)));
+  const scaledProgress = safeProgress * chunks.length;
+  const activeIdx = Math.max(0, Math.min(chunks.length - 1, Math.floor(scaledProgress)));
+  const chunkProgress = clamp01(scaledProgress - activeIdx);
   const activeText = chunks[activeIdx] || "";
 
-  const maxW = w * 0.82;
+  const maxW = w * 0.84;
+  const centerY = h * 0.875;
+
+  ctx.save();
+
+  if (data.subtitleStyle === "karaoke_pop") {
+    const fontSize = Math.max(19, Math.round(w * 0.041));
+    ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+    ctx.textBaseline = "middle";
+    const chunkWords = activeText.split(/\s+/).filter(Boolean);
+    const activeWordIdx = Math.max(
+      0,
+      Math.min(chunkWords.length - 1, Math.floor(chunkProgress * chunkWords.length))
+    );
+
+    // Group words into wrapped lines preserving global index
+    const linesOfWords: { word: string; idx: number; width: number }[][] = [];
+    let currentLine: { word: string; idx: number; width: number }[] = [];
+    let currentLineW = 0;
+    const spaceW = ctx.measureText(" ").width + 4;
+
+    chunkWords.forEach((word, idx) => {
+      const ww = ctx.measureText(word).width;
+      if (currentLine.length > 0 && currentLineW + spaceW + ww > maxW - 32) {
+        linesOfWords.push(currentLine);
+        currentLine = [{ word, idx, width: ww }];
+        currentLineW = ww;
+      } else {
+        if (currentLine.length > 0) currentLineW += spaceW;
+        currentLineW += ww;
+        currentLine.push({ word, idx, width: ww });
+      }
+    });
+    if (currentLine.length > 0) linesOfWords.push(currentLine);
+
+    const lineH = fontSize * 1.45;
+    const widest = Math.max(
+      130,
+      ...linesOfWords.map((ln) => ln.reduce((s, item, i) => s + item.width + (i > 0 ? spaceW : 0), 0))
+    );
+    const boxW = Math.min(maxW, widest + 38);
+    const boxH = linesOfWords.length * lineH + 20;
+
+    ctx.fillStyle = "rgba(8, 11, 20, 0.84)";
+    drawRoundedRect(ctx, (w - boxW) / 2, centerY - boxH / 2, boxW, boxH, 16);
+    ctx.fill();
+
+    const activeContrastInk = getContrastOnHex(data.accentColor);
+
+    linesOfWords.forEach((ln, lineIdx) => {
+      const ly = centerY - ((linesOfWords.length - 1) * lineH) / 2 + lineIdx * lineH;
+      const lnW = ln.reduce((s, item, i) => s + item.width + (i > 0 ? spaceW : 0), 0);
+      let cursorX = w / 2 - lnW / 2;
+
+      ln.forEach((item) => {
+        const isCurrent = item.idx === activeWordIdx;
+        if (isCurrent) {
+          const padX = 7;
+          const padY = fontSize * 0.56;
+          ctx.fillStyle = data.accentColor;
+          drawRoundedRect(
+            ctx,
+            cursorX - padX,
+            ly - padY,
+            item.width + padX * 2,
+            padY * 2,
+            9
+          );
+          ctx.fill();
+          ctx.fillStyle = activeContrastInk;
+        } else {
+          ctx.fillStyle = item.idx < activeWordIdx ? "rgba(255,255,255,0.95)" : "rgba(226,232,240,0.72)";
+        }
+        ctx.textAlign = "left";
+        ctx.fillText(item.word, cursorX, ly);
+        cursorX += item.width + spaceW;
+      });
+    });
+    ctx.restore();
+    return;
+  }
+
   const fontSize =
     data.subtitleStyle === "handwritten"
       ? Math.max(22, Math.round(w * 0.046))
-      : Math.max(18, Math.round(w * 0.035));
+      : data.subtitleStyle === "outline_bold" || data.subtitleStyle === "yellow_cinema"
+        ? Math.max(20, Math.round(w * 0.042))
+        : data.subtitleStyle === "typewriter"
+          ? Math.max(16, Math.round(w * 0.032))
+          : Math.max(18, Math.round(w * 0.035));
 
-  ctx.save();
+  let renderText = activeText;
+  if (data.subtitleStyle === "typewriter") {
+    const visibleChars = Math.max(
+      Math.min(activeText.length, 6),
+      Math.round(activeText.length * Math.min(1, 0.25 + chunkProgress / 0.72))
+    );
+    const showCursor = Math.floor(data.globalTime * 4) % 2 === 0;
+    renderText = activeText.slice(0, visibleChars) + (visibleChars < activeText.length || showCursor ? " |" : "");
+  }
+
   ctx.font =
     data.subtitleStyle === "handwritten"
       ? `400 ${fontSize}px "Patrick Hand", cursive`
-      : `700 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+      : data.subtitleStyle === "typewriter"
+        ? `600 ${fontSize}px "JetBrains Mono", monospace`
+        : data.subtitleStyle === "outline_bold"
+          ? `800 ${fontSize}px "Baloo 2", "Plus Jakarta Sans", sans-serif`
+          : `700 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
-  const lines = wrapText(ctx, activeText, maxW - 36);
+  const lines = wrapText(ctx, renderText, maxW - 36);
   const lineH = fontSize * 1.28;
   const boxH = lines.length * lineH + 24;
-  const centerY = h * 0.875;
+  const widest = Math.max(...lines.map((l) => ctx.measureText(l).width), 120);
 
   if (data.subtitleStyle === "boxed") {
-    const widest = Math.max(...lines.map((l) => ctx.measureText(l).width), 120);
     const boxW = Math.min(maxW, widest + 42);
     ctx.fillStyle = data.style.isDark ? "rgba(255,255,255,0.95)" : "rgba(24,20,18,0.9)";
     drawRoundedRect(ctx, (w - boxW) / 2, centerY - boxH / 2, boxW, boxH, 14);
     ctx.fill();
     ctx.fillStyle = data.style.isDark ? "#111827" : "#FFFFFF";
   } else if (data.subtitleStyle === "handwritten") {
-    const widest = Math.max(...lines.map((l) => ctx.measureText(l).width), 120);
     const boxW = Math.min(maxW, widest + 40);
     ctx.fillStyle = data.style.isDark ? "rgba(15,23,42,0.82)" : "rgba(255,255,255,0.9)";
     drawRoundedRect(ctx, (w - boxW) / 2, centerY - boxH / 2, boxW, boxH, 16);
@@ -371,6 +657,54 @@ function drawSubtitles(
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.fillStyle = data.style.inkColor;
+  } else if (data.subtitleStyle === "neon_pill") {
+    const boxW = Math.min(maxW, widest + 46);
+    ctx.shadowColor = `${data.accentColor}88`;
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = "rgba(6, 9, 19, 0.9)";
+    drawRoundedRect(ctx, (w - boxW) / 2, centerY - boxH / 2, boxW, boxH, boxH / 2);
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+    ctx.strokeStyle = data.accentColor;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = "#F8FAFC";
+  } else if (data.subtitleStyle === "glass_blur") {
+    const boxW = Math.min(maxW, widest + 44);
+    ctx.fillStyle = data.style.isDark ? "rgba(255, 255, 255, 0.14)" : "rgba(255, 255, 255, 0.78)";
+    drawRoundedRect(ctx, (w - boxW) / 2, centerY - boxH / 2, boxW, boxH, 16);
+    ctx.fill();
+    ctx.strokeStyle = data.style.isDark ? "rgba(255, 255, 255, 0.34)" : "rgba(15, 23, 42, 0.16)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = data.style.inkColor;
+  } else if (data.subtitleStyle === "typewriter") {
+    const boxW = Math.min(maxW, widest + 44);
+    const bx = (w - boxW) / 2;
+    const by = centerY - boxH / 2;
+    ctx.fillStyle = "rgba(10, 15, 30, 0.92)";
+    drawRoundedRect(ctx, bx, by, boxW, boxH, 10);
+    ctx.fill();
+    ctx.fillStyle = data.accentColor;
+    ctx.fillRect(bx, by + 6, 4, boxH - 12);
+    ctx.fillStyle = "#E2E8F0";
+  } else if (data.subtitleStyle === "yellow_cinema" || data.subtitleStyle === "outline_bold") {
+    lines.forEach((line, idx) => {
+      const ly = centerY - ((lines.length - 1) * lineH) / 2 + idx * lineH;
+      ctx.lineJoin = "round";
+      ctx.miterLimit = 2;
+      ctx.strokeStyle = "#09090B";
+      ctx.lineWidth = Math.max(4.5, fontSize * 0.22);
+      ctx.strokeText(line, w / 2, ly);
+      if (data.subtitleStyle === "outline_bold") {
+        ctx.fillStyle = data.accentColor;
+        ctx.fillText(line, w / 2 + 2, ly + 2);
+      }
+      ctx.fillStyle = data.subtitleStyle === "yellow_cinema" ? "#FACC15" : "#FFFFFF";
+      ctx.fillText(line, w / 2, ly);
+    });
+    ctx.restore();
+    return;
   } else {
     ctx.fillStyle = data.style.inkColor;
   }
