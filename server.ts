@@ -518,20 +518,49 @@ Gunakan bahasa Indonesia yang luwes, komunikatif, tidak kaku, cocok untuk kreato
         return;
       }
 
-      const clampedScenes = Math.max(3, Math.min(10, Number(sceneCount) || 5));
+      const clampedScenes = Math.max(3, Math.min(150, Number(sceneCount) || 12));
+      const BATCH_SIZE = 25;
+      const moods = ["paper", "dusk", "night"];
+      const allRawScenes: Record<string, unknown>[] = [];
+      const totalBatches = Math.ceil(clampedScenes / BATCH_SIZE);
 
-      const response = await generateTextWithRetry({
-        contents: `Susun naskah video motion graphics tepat ${clampedScenes} scene (target durasi ${durationPreset}) dalam bahasa Indonesia.
+      for (let b = 0; b < totalBatches; b++) {
+        const startNumber = b * BATCH_SIZE + 1;
+        const batchCount = Math.min(BATCH_SIZE, clampedScenes - b * BATCH_SIZE);
+        const endNumber = startNumber + batchCount - 1;
+        const isFirstBatch = b === 0;
+        const isLastBatch = b === totalBatches - 1;
+
+        const prevTail = allRawScenes
+          .slice(-2)
+          .map((s, k) => `Scene ${startNumber - (allRawScenes.slice(-2).length - k)}: [${String(s.headline || "")}] "${String(s.narasi || "")}"`)
+          .join("\n");
+
+        const batchContext =
+          totalBatches > 1
+            ? `Ini adalah bagian ${b + 1}/${totalBatches} (Scene ${startNumber} sampai ${endNumber} dari total ${clampedScenes} scene).\n` +
+              (isFirstBatch
+                ? "Mulai dari Hook awal yang memancing rasa ingin tahu."
+                : `Lanjutkan alur dengan mulus setelah scene sebelumnya:\n${prevTail}`) +
+              (isLastBatch && closingNote
+                ? `\nDi scene paling akhir (${endNumber}), tutup dengan catatan/ajakan penutup: "${closingNote}".`
+                : "\nJangan tulis penutup CTA dulu karena video masih berlanjut.")
+            : closingNote
+              ? `Catatan / ajakan penutup untuk scene terakhir: "${closingNote}"`
+              : "";
+
+        const response = await generateTextWithRetry({
+          contents: `Susun naskah video motion graphics tepat ${batchCount} scene (target durasi video keseluruhan ${durationPreset}, rata-rata 4,25 detik per scene) dalam bahasa Indonesia.
 Topik: "${topic || ideaTitle}"
 Konsep dipilih: "${ideaTitle || topic}"
 Hook awal: "${ideaHook || ""}"
 Alur: "${ideaOutline || ""}"
 Tujuan: "${goal || "Konten Harian"}"
-${closingNote ? `Catatan / ajakan penutup untuk scene terakhir: "${closingNote}"` : ""}
+${batchContext}
 Jumlah foto pengguna tersedia: ${photoCount} (indeks foto 0 sampai ${Math.max(0, photoCount - 1)}).
 
 Aturan tiap scene:
-- "narasi": kalimat yang diucapkan narator (8–22 kata, enak didengar, natural bahasa Indonesia sehari-hari).
+- "narasi": kalimat yang diucapkan narator (9–13 kata, ritme pas ~4,25 detik, enak didengar, natural bahasa Indonesia sehari-hari).
 - "headline": teks besar singkat yang muncul di layar animasi (2–5 kata).
 - "visualCue": kosongkan "" atau isi subjudul penonton maksimal 2–4 kata saja (hanya untuk kinetic_type/quote_callout). DILARANG keras menulis deskripsi animasi, kamera, ikon, latar, atau tata letak layar.
 - "motionPreset": pilih salah satu dari: "kinetic_type", "flowchart", "stat_counter", "split_compare", "photo_showcase", "checklist", "quote_callout". Gunakan "photo_showcase" jika ada foto pengguna (${photoCount > 0 ? "WAJIB pakai minimal di 1-2 scene dengan photoIndex valid" : "jangan pakai photo_showcase jika photoCount = 0"}).
@@ -541,61 +570,64 @@ Aturan tiap scene:
 - "statLabel": keterangan singkat 2–4 kata di bawah angka, atau "".
 - "bullets": WAJIB isi 2–3 poin singkat (2–4 kata per poin) untuk "checklist" atau "flowchart"; WAJIB isi tepat 2 poin [masalah/cara lama, solusi/cara baru] (masing-masing 3–6 kata) untuk "split_compare"; atau array kosong [] untuk preset lainnya.
 - "photoIndex": angka index foto (0..${Math.max(0, photoCount - 1)}) jika motionPreset adalah "photo_showcase", atau -1.
-- "durationSec": estimasi durasi baca alami antara 3 sampai 6 detik.`,
-        config: {
-          systemInstruction:
-            "Kamu adalah penulis naskah motion graphics dan sutradara visual Galore Motion. Buat transisi narasi antar scene yang mengalir mulus, ditutup dengan ajakan/CTA yang natural.",
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              scenes: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    id: { type: Type.STRING },
-                    headline: { type: Type.STRING },
-                    narasi: { type: Type.STRING },
-                    visualCue: { type: Type.STRING },
-                    motionPreset: { type: Type.STRING },
-                    illustration2d: { type: Type.STRING },
-                    sceneMood: { type: Type.STRING },
-                    statValue: { type: Type.STRING },
-                    statLabel: { type: Type.STRING },
-                    bullets: {
-                      type: Type.ARRAY,
-                      items: { type: Type.STRING },
+- "durationSec": estimasi durasi baca alami sekitar 4.25 detik (antara 3.5 sampai 5.5 detik).`,
+          config: {
+            systemInstruction:
+              "Kamu adalah penulis naskah motion graphics dan sutradara visual Galore Motion. Buat transisi narasi antar scene yang mengalir mulus, ditutup dengan ajakan/CTA yang natural.",
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                scenes: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      id: { type: Type.STRING },
+                      headline: { type: Type.STRING },
+                      narasi: { type: Type.STRING },
+                      visualCue: { type: Type.STRING },
+                      motionPreset: { type: Type.STRING },
+                      illustration2d: { type: Type.STRING },
+                      sceneMood: { type: Type.STRING },
+                      statValue: { type: Type.STRING },
+                      statLabel: { type: Type.STRING },
+                      bullets: {
+                        type: Type.ARRAY,
+                        items: { type: Type.STRING },
+                      },
+                      photoIndex: { type: Type.INTEGER },
+                      durationSec: { type: Type.NUMBER },
                     },
-                    photoIndex: { type: Type.INTEGER },
-                    durationSec: { type: Type.NUMBER },
+                    required: [
+                      "id",
+                      "headline",
+                      "narasi",
+                      "visualCue",
+                      "motionPreset",
+                      "illustration2d",
+                      "sceneMood",
+                      "statValue",
+                      "statLabel",
+                      "bullets",
+                      "photoIndex",
+                      "durationSec",
+                    ],
                   },
-                  required: [
-                    "id",
-                    "headline",
-                    "narasi",
-                    "visualCue",
-                    "motionPreset",
-                    "illustration2d",
-                    "sceneMood",
-                    "statValue",
-                    "statLabel",
-                    "bullets",
-                    "photoIndex",
-                    "durationSec",
-                  ],
                 },
               },
+              required: ["scenes"],
             },
-            required: ["scenes"],
           },
-        },
-      });
+        });
 
-      const parsed = safeParseModelJson<{ scenes?: Record<string, unknown>[] }>(response.text);
-      const rawScenes = Array.isArray(parsed.scenes) ? parsed.scenes : [];
-      const moods = ["paper", "dusk", "night"];
-      const scenes = rawScenes.map((s, idx) => {
+        const parsed = safeParseModelJson<{ scenes?: Record<string, unknown>[] }>(response.text);
+        if (Array.isArray(parsed.scenes)) {
+          allRawScenes.push(...parsed.scenes.slice(0, batchCount));
+        }
+      }
+
+      const scenes = allRawScenes.slice(0, clampedScenes).map((s, idx) => {
         const preset = String(s.motionPreset || "kinetic_type");
         const headline = String(s.headline || "").trim();
         const rawCue = String(s.visualCue || "").trim();
@@ -614,11 +646,15 @@ Aturan tiap scene:
           : [];
         const rawMood = String(s.sceneMood || "").toLowerCase();
         const sceneMood = moods.includes(rawMood) ? rawMood : moods[idx % moods.length];
+        const rawDur = Number(s.durationSec);
+        const durationSec = Number.isFinite(rawDur) && rawDur > 0 ? Math.max(2.5, Math.min(10, rawDur)) : 4.25;
         return {
           ...s,
+          id: `sc-${Date.now()}-${idx + 1}`,
           headline,
           visualCue: isTechCue ? "" : rawCue,
           sceneMood,
+          durationSec,
           bullets:
             preset === "split_compare" && bullets.length < 2
               ? [bullets[0] || "Cara lama yang ribet", headline || "Solusi lebih praktis"]

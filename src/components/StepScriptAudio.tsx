@@ -20,7 +20,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { SPEAKING_STYLES, VOICE_OPTIONS } from "../data/presets";
+import { DEFAULT_SEC_PER_SCENE, MAX_SCENES, SPEAKING_STYLES, VOICE_OPTIONS } from "../data/presets";
 import {
   base64ToBlob,
   decodeMediaBlobToAudioBuffer,
@@ -28,7 +28,7 @@ import {
   getAudioDurationSec,
   sliceAudioBufferToWavDataUrl,
 } from "../engine/audioEngine";
-import { ILLUSTRATION_2D_OPTIONS } from "../engine/illustration2d";
+import { ILLUSTRATION_2D_OPTIONS, inferIllustration2d } from "../engine/illustration2d";
 import {
   Illustration2dId,
   MotionPreset,
@@ -110,6 +110,7 @@ export function StepScriptAudio({
   const [audioError, setAudioError] = useState<string | null>(null);
   const [ttsMode, setTtsMode] = useState<"auto" | "edge">("auto");
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+  const [bulkSceneText, setBulkSceneText] = useState("");
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const studioRecorderRef = useRef<MediaRecorder | null>(null);
@@ -151,19 +152,67 @@ export function StepScriptAudio({
   };
 
   const addBlankScene = () => {
+    if (project.scenes.length >= MAX_SCENES) return;
+    const moods: SceneMood[] = ["paper", "dusk", "night"];
     const newScene: SceneItem = {
       id: `sc-${Date.now()}`,
       headline: "Poin Tambahan",
       narasi: "Tulis kalimat narasi untuk scene ini.",
-      visualCue: "Tipografi sorot",
+      visualCue: "",
       motionPreset: "kinetic_type",
+      illustration2d: "auto",
+      sceneMood: moods[project.scenes.length % moods.length],
       statValue: "",
       statLabel: "",
       bullets: [],
       photoIndex: -1,
-      durationSec: 4,
+      durationSec: DEFAULT_SEC_PER_SCENE,
     };
     onUpdateProject({ scenes: [...project.scenes, newScene] });
+  };
+
+  const addBulkScenes = () => {
+    const lines = bulkSceneText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (lines.length === 0) return;
+
+    const remaining = Math.max(0, MAX_SCENES - project.scenes.length);
+    if (remaining === 0) {
+      setAudioError(`Batas maksimal ${MAX_SCENES} scene telah tercapai.`);
+      return;
+    }
+
+    const moods: SceneMood[] = ["paper", "dusk", "night"];
+    const startIdx = project.scenes.length;
+    const added: SceneItem[] = lines.slice(0, remaining).map((line, idx) => {
+      const words = line.replace(/[.,!?;:"'()]+/g, " ").trim().split(/\s+/).filter(Boolean);
+      const headline = words.slice(0, Math.min(4, words.length)).join(" ") || `Scene ${startIdx + idx + 1}`;
+      const baseItem: SceneItem = {
+        id: `sc-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+        headline,
+        narasi: line,
+        visualCue: "",
+        motionPreset: idx % 3 === 1 ? "quote_callout" : "kinetic_type",
+        illustration2d: "auto",
+        sceneMood: moods[(startIdx + idx) % moods.length],
+        statValue: "",
+        statLabel: "",
+        bullets: [],
+        photoIndex: -1,
+        durationSec: DEFAULT_SEC_PER_SCENE,
+      };
+      return {
+        ...baseItem,
+        illustration2d: inferIllustration2d(baseItem),
+      };
+    });
+
+    onUpdateProject({ scenes: [...project.scenes, ...added] });
+    setBulkSceneText("");
+    setAudioError(null);
+    setVoiceNotice(`${added.length} scene baru ditambahkan (±${DEFAULT_SEC_PER_SCENE.toFixed(2).replace(".", ",")} dtk/scene).`);
   };
 
   const removeScene = (sceneId: string) => {
@@ -287,51 +336,71 @@ export function StepScriptAudio({
         return;
       }
 
-      // Combine all target scene narrations into 1 single TTS request to save 5x-7x quota!
-      const combinedText = targetScenes.map((s) => s.narasi.trim()).join(" ... ");
-      const res = await postJson<TtsApiResponse>("/api/gemini/tts", {
-        text: combinedText,
-        voiceName: project.voiceName,
-        speakingStyle: project.speakingStyle,
-        ttsMode,
-      });
+      // Process in safe chunks of up to 12 scenes so long videos (up to 150 scenes) never time out
+      const CHUNK_SIZE = 12;
+      let latestScenes = [...project.scenes];
+      let lastRes: TtsApiResponse | null = null;
+      const totalChunks = Math.ceil(targetScenes.length / CHUNK_SIZE);
 
-      if (!res.audioBase64) {
-        throw new Error("Suara tidak dihasilkan oleh server.");
-      }
+      for (let c = 0; c < totalChunks; c++) {
+        const chunk = targetScenes.slice(c * CHUNK_SIZE, (c + 1) * CHUNK_SIZE);
+        if (totalChunks > 1) {
+          setVoiceNotice(`Membuat suara narator AI (bagian ${c + 1}/${totalChunks}, ${chunk.length} scene)...`);
+        }
 
-      const audioBlob = base64ToBlob(res.audioBase64, res.mimeType || "audio/wav");
-      const audioBuffer = await decodeMediaBlobToAudioBuffer(audioBlob);
-      const totalSecAudio = Math.max(1, audioBuffer.duration);
+        if (chunk.length === 1) {
+          setGeneratingSceneId(chunk[0].id);
+          const { scene: updated, res } = await generateVoiceForScene(chunk[0]);
+          lastRes = res;
+          latestScenes = latestScenes.map((sc) => (sc.id === updated.id ? updated : sc));
+          onUpdateProject({ scenes: latestScenes });
+          continue;
+        }
 
-      const weights = targetScenes.map((sc) => {
-        const words = sc.narasi.trim().split(/\s+/).filter(Boolean).length;
-        return Math.max(3, words);
-      });
-      const totalWeight = weights.reduce((a, b) => a + b, 0);
-
-      let cursor = 0;
-      const slicedMap = new Map<string, { dataUrl: string; durationSec: number }>();
-
-      for (let i = 0; i < targetScenes.length; i++) {
-        const share = (weights[i] / totalWeight) * totalSecAudio;
-        const start = cursor;
-        const rawEnd = cursor + share;
-        const end =
-          i === targetScenes.length - 1
-            ? totalSecAudio
-            : findSilenceCutSec(audioBuffer, rawEnd, start + 0.8, totalSecAudio - 0.6);
-        cursor = end;
-
-        const { dataUrl, durationSec } = await sliceAudioBufferToWavDataUrl(audioBuffer, start, end);
-        slicedMap.set(targetScenes[i].id, {
-          dataUrl,
-          durationSec: Math.max(2.5, Math.round((durationSec + 0.3) * 10) / 10),
+        const combinedText = chunk.map((s) => s.narasi.trim()).join(" ... ");
+        const res = await postJson<TtsApiResponse>("/api/gemini/tts", {
+          text: combinedText,
+          voiceName: project.voiceName,
+          speakingStyle: project.speakingStyle,
+          ttsMode,
         });
-      }
+        lastRes = res;
 
-      onUpdateProject({
-        scenes: project.scenes.map((sc) => {
+        if (!res.audioBase64) {
+          throw new Error("Suara tidak dihasilkan oleh server.");
+        }
+
+        const audioBlob = base64ToBlob(res.audioBase64, res.mimeType || "audio/wav");
+        const audioBuffer = await decodeMediaBlobToAudioBuffer(audioBlob);
+        const totalSecAudio = Math.max(1, audioBuffer.duration);
+
+        const weights = chunk.map((sc) => {
+          const words = sc.narasi.trim().split(/\s+/).filter(Boolean).length;
+          return Math.max(3, words);
+        });
+        const totalWeight = weights.reduce((a, b) => a + b, 0);
+
+        let cursor = 0;
+        const slicedMap = new Map<string, { dataUrl: string; durationSec: number }>();
+
+        for (let i = 0; i < chunk.length; i++) {
+          const share = (weights[i] / totalWeight) * totalSecAudio;
+          const start = cursor;
+          const rawEnd = cursor + share;
+          const end =
+            i === chunk.length - 1
+              ? totalSecAudio
+              : findSilenceCutSec(audioBuffer, rawEnd, start + 0.8, totalSecAudio - 0.6);
+          cursor = end;
+
+          const { dataUrl, durationSec } = await sliceAudioBufferToWavDataUrl(audioBuffer, start, end);
+          slicedMap.set(chunk[i].id, {
+            dataUrl,
+            durationSec: Math.max(2.5, Math.round((durationSec + 0.3) * 10) / 10),
+          });
+        }
+
+        latestScenes = latestScenes.map((sc) => {
           const slice = slicedMap.get(sc.id);
           if (!slice) return sc;
           return {
@@ -340,9 +409,13 @@ export function StepScriptAudio({
             audioSource: "ai",
             durationSec: slice.durationSec,
           };
-        }),
-      });
-      setVoiceNotice(formatEngineNotice(res, targetScenes.length));
+        });
+        onUpdateProject({ scenes: latestScenes });
+      }
+
+      if (lastRes) {
+        setVoiceNotice(formatEngineNotice(lastRes, targetScenes.length));
+      }
     } catch (err) {
       setAudioError(err instanceof Error ? err.message : "Gagal membuat suara semua scene.");
     } finally {
@@ -595,7 +668,7 @@ export function StepScriptAudio({
     setPlayingSceneId(scene.id);
   };
 
-  const totalSec = project.scenes.reduce((acc, s) => acc + (s.durationSec || 4), 0);
+  const totalSec = project.scenes.reduce((acc, s) => acc + (s.durationSec || DEFAULT_SEC_PER_SCENE), 0);
   const readyVoices = project.scenes.filter((s) => Boolean(s.audioDataUrl)).length;
 
   return (
@@ -930,6 +1003,41 @@ export function StepScriptAudio({
         />
       )}
 
+      {/* Multi-line Bulk Scene Adder (1 baris = 1 scene) */}
+      <section className="galore-card-sm p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-[var(--font-display)] text-base font-extrabold text-[#f1f5f9]">
+            Tambah scene
+          </h3>
+          <span className="text-xs font-bold text-[#94a3b8] tabular-nums">
+            satu baris = satu scene · sisa {Math.max(0, MAX_SCENES - project.scenes.length)} scene
+          </span>
+        </div>
+
+        <textarea
+          rows={3}
+          value={bulkSceneText}
+          onChange={(e) => setBulkSceneText(e.target.value)}
+          placeholder={"tulis narasi scene baru, mis.\nDan ternyata, besok itu dimulai hari ini.\nCukup 5 menit pertama untuk mulai bergerak."}
+          className="mt-3 w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm font-medium text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
+        />
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] font-semibold text-[#94a3b8]">
+            Tiap baris otomatis dibuatkan 1 scene (±{DEFAULT_SEC_PER_SCENE.toFixed(2).replace(".", ",")} dtk) lengkap dengan ilustrasi 2D & suasana.
+          </p>
+          <button
+            type="button"
+            onClick={addBulkScenes}
+            disabled={!bulkSceneText.trim() || project.scenes.length >= MAX_SCENES}
+            className="galore-btn inline-flex items-center gap-1.5 rounded-xl border-[#00f0ff]/60 bg-[#00f0ff]/15 px-4 py-2 text-xs font-extrabold text-[#00f0ff] transition hover:bg-[#00f0ff] hover:text-[#060913] disabled:opacity-45"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Tambah ke naskah
+          </button>
+        </div>
+      </section>
+
       {/* Scene Cards */}
       <section className="space-y-4">
         {project.scenes.map((scene, idx) => {
@@ -965,10 +1073,12 @@ export function StepScriptAudio({
                       type="number"
                       min={2}
                       max={15}
-                      step={0.5}
+                      step={0.25}
                       value={scene.durationSec}
                       onChange={(e) =>
-                        updateScene(scene.id, { durationSec: Math.max(1.5, Number(e.target.value) || 4) })
+                        updateScene(scene.id, {
+                          durationSec: Math.max(1.5, Number(e.target.value) || DEFAULT_SEC_PER_SCENE),
+                        })
                       }
                       className="w-16 rounded-lg border border-white/15 bg-[#070912] px-2 py-1 text-center font-mono text-xs font-bold text-[#00f0ff] tabular-nums focus:border-[#00f0ff] focus:outline-none"
                     />
@@ -1236,7 +1346,8 @@ export function StepScriptAudio({
           <button
             type="button"
             onClick={addBlankScene}
-            className="galore-btn inline-flex items-center gap-2 rounded-xl border-white/20 bg-[#141c31] px-4 py-2.5 text-sm font-extrabold text-[#f1f5f9] hover:border-[#00f0ff]"
+            disabled={project.scenes.length >= MAX_SCENES}
+            className="galore-btn inline-flex items-center gap-2 rounded-xl border-white/20 bg-[#141c31] px-4 py-2.5 text-sm font-extrabold text-[#f1f5f9] hover:border-[#00f0ff] disabled:opacity-45"
           >
             <Plus className="h-4 w-4 text-[#00f0ff]" />
             Tambah Scene Baru

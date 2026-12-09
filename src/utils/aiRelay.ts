@@ -94,7 +94,7 @@ Pilihan illustration2d yang valid:
 
 Aturan penting field tiap scene:
 - "headline": teks besar singkat di layar (2–5 kata).
-- "narasi": kalimat ucapan narator yang natural (8–22 kata).
+- "narasi": kalimat ucapan narator yang natural (~9–13 kata agar pas ±4,25 detik per scene).
 - "visualCue": isi "" atau subjudul penonton sangat singkat (2–4 kata saja). DILARANG menulis instruksi kamera/animasi/ilustrasi (misal "animasi berputar", "ikon jempol", "layar terbelah").
 - "sceneMood": bergantian di antara "paper", "dusk", "night".
 - "bullets": WAJIB isi 2–3 poin singkat untuk "checklist"/"flowchart"; WAJIB isi tepat 2 poin ["Cara lama...", "Solusi baru..."] untuk "split_compare"; atau [] untuk preset lain.
@@ -106,7 +106,7 @@ PENTING: Balas HANYA dengan blok JSON valid seperti format berikut:
     {
       "id": "sc-1",
       "headline": "Teks besar di layar (2-5 kata)",
-      "narasi": "Kalimat ucapan narator yang natural (8-22 kata)",
+      "narasi": "Kalimat ucapan narator yang natural (9-13 kata)",
       "visualCue": "",
       "motionPreset": "kinetic_type",
       "illustration2d": "lightbulb_idea",
@@ -115,7 +115,7 @@ PENTING: Balas HANYA dengan blok JSON valid seperti format berikut:
       "statLabel": "",
       "bullets": [],
       "photoIndex": -1,
-      "durationSec": 4.5
+      "durationSec": 4.25
     }
   ]
 }
@@ -266,7 +266,7 @@ export function parseScriptResponse(rawText: string): SceneItem[] {
           ? [bullets[0] || "Cara lama yang ribet", headline || "Solusi lebih praktis"]
           : bullets,
       photoIndex: typeof obj.photoIndex === "number" ? obj.photoIndex : -1,
-      durationSec: Math.max(2, Math.min(15, Number(obj.durationSec) || 4.5)),
+      durationSec: Math.max(2, Math.min(15, Number(obj.durationSec) || 4.25)),
     };
   });
 }

@@ -258,13 +258,32 @@ export const SAMPLE_LIBRARY_PHOTOS = [
   },
 ];
 
+export const DEFAULT_SEC_PER_SCENE = 4.25;
+export const MAX_SCENES = 150;
+
+export function estimateSceneCount(totalSeconds: number): number {
+  return Math.max(3, Math.min(MAX_SCENES, Math.round(totalSeconds / DEFAULT_SEC_PER_SCENE)));
+}
+
+export function formatDurationLabel(totalSeconds: number): string {
+  const sec = Math.max(10, Math.round(totalSeconds));
+  const m = Math.floor(sec / 60);
+  const rem = sec % 60;
+  if (m === 0) return `${rem} dtk`;
+  if (rem === 0) return `${m} mnt`;
+  return `${m} mnt ${rem} dtk`;
+}
+
 export const DURATION_PRESETS: { label: string; scenes: number; seconds: number }[] = [
-  { label: "30 dtk", scenes: 4, seconds: 30 },
-  { label: "50 dtk", scenes: 5, seconds: 50 },
-  { label: "1 mnt", scenes: 6, seconds: 60 },
-  { label: "1 mnt 30 dtk", scenes: 7, seconds: 90 },
-  { label: "2 mnt", scenes: 8, seconds: 120 },
-  { label: "3 mnt", scenes: 10, seconds: 180 },
+  { label: "30 dtk", scenes: estimateSceneCount(30), seconds: 30 },
+  { label: "50 dtk", scenes: estimateSceneCount(50), seconds: 50 },
+  { label: "1 mnt", scenes: estimateSceneCount(60), seconds: 60 },
+  { label: "1 mnt 30 dtk", scenes: estimateSceneCount(90), seconds: 90 },
+  { label: "2 mnt", scenes: estimateSceneCount(120), seconds: 120 },
+  { label: "3 mnt", scenes: estimateSceneCount(180), seconds: 180 },
+  { label: "5 mnt", scenes: estimateSceneCount(300), seconds: 300 },
+  { label: "8 mnt", scenes: estimateSceneCount(480), seconds: 480 },
+  { label: "10 mnt", scenes: estimateSceneCount(600), seconds: 600 },
 ];
 
 export function createSampleProjects(): MotionProject[] {
@@ -278,7 +297,7 @@ export function createSampleProjects(): MotionProject[] {
       durationPreset: "30 dtk",
       closingNote: "Klik link di bio atau WhatsApp kami sebelum kloter sore habis!",
       aspectRatio: "9:16",
-      sceneCount: 4,
+      sceneCount: 7,
       ideas: [
         {
           id: "idea-pukis-1",
@@ -301,7 +320,7 @@ export function createSampleProjects(): MotionProject[] {
           statLabel: "",
           bullets: [],
           photoIndex: 0,
-          durationSec: 4.5,
+          durationSec: 4.25,
         },
         {
           id: "sc-p2",
@@ -313,7 +332,7 @@ export function createSampleProjects(): MotionProject[] {
           statLabel: "",
           bullets: ["Adonan empuk 8 jam", "Cokelat premium lumer", "Topping keju melimpah"],
           photoIndex: -1,
-          durationSec: 4.5,
+          durationSec: 4.25,
         },
         {
           id: "sc-p3",
@@ -325,7 +344,7 @@ export function createSampleProjects(): MotionProject[] {
           statLabel: "Isi 6 potong hangat",
           bullets: [],
           photoIndex: -1,
-          durationSec: 4.0,
+          durationSec: 4.25,
         },
         {
           id: "sc-p4",
@@ -337,7 +356,7 @@ export function createSampleProjects(): MotionProject[] {
           statLabel: "",
           bullets: ["Buka 07.00 - 18.00", "Siap antar area kota"],
           photoIndex: 0,
-          durationSec: 4.0,
+          durationSec: 4.25,
         },
       ],
       styleId: "papercut",
@@ -359,7 +378,7 @@ export function createSampleProjects(): MotionProject[] {
       durationPreset: "30 dtk",
       closingNote: "Jangan lupa follow buat video menarik lainnya!",
       aspectRatio: "9:16",
-      sceneCount: 4,
+      sceneCount: 7,
       ideas: [
         {
           id: "idea-fokus-1",
@@ -382,7 +401,7 @@ export function createSampleProjects(): MotionProject[] {
           statLabel: "",
           bullets: [],
           photoIndex: -1,
-          durationSec: 4.8,
+          durationSec: 4.25,
         },
         {
           id: "sc-f2",
@@ -394,7 +413,7 @@ export function createSampleProjects(): MotionProject[] {
           statLabel: "Cukup mulai tanpa beban",
           bullets: [],
           photoIndex: -1,
-          durationSec: 4.5,
+          durationSec: 4.25,
         },
         {
           id: "sc-f3",
@@ -406,7 +425,7 @@ export function createSampleProjects(): MotionProject[] {
           statLabel: "",
           bullets: ["Buka satu file", "Tulis 1 langkah", "Jalan 5 menit"],
           photoIndex: -1,
-          durationSec: 4.5,
+          durationSec: 4.25,
         },
         {
           id: "sc-f4",
@@ -418,7 +437,7 @@ export function createSampleProjects(): MotionProject[] {
           statLabel: "",
           bullets: [],
           photoIndex: -1,
-          durationSec: 4.2,
+          durationSec: 4.25,
         },
       ],
       styleId: "futuristik",
@@ -444,15 +463,15 @@ export function createBlankProject(): MotionProject {
     durationPreset: "50 dtk",
     closingNote: "Jangan lupa follow buat video menarik lainnya!",
     aspectRatio: "9:16",
-    sceneCount: 5,
+    sceneCount: estimateSceneCount(50),
     ideas: [],
     selectedIdeaId: null,
     scenes: [],
-    styleId: "futuristik",
+    styleId: "sobekan",
     customStyles: [],
     brandName: "@galoremotion",
     brandAccentOverride: "",
-    subtitleStyle: "handwritten",
+    subtitleStyle: "stiker_kertas",
     voiceName: "Kore",
     speakingStyle: "Clear, warm, conversational Indonesian content creator",
     musicMood: "lofi",

@@ -306,7 +306,7 @@ export default function App() {
         ...sc,
         id: sc.id || `sc-${Date.now()}-${idx}`,
         bullets: Array.isArray(sc.bullets) ? sc.bullets : [],
-        durationSec: Number(sc.durationSec) || 4,
+        durationSec: Number(sc.durationSec) || 4.25,
       }));
       updateActiveProject({
         scenes,

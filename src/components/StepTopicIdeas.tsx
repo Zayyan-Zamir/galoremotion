@@ -2,15 +2,26 @@ import { ChangeEvent, useMemo, useState } from "react";
 import {
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   ClipboardCopy,
   ClipboardPaste,
+  Clock,
   ImagePlus,
   Loader2,
   Play,
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { ASPECT_RATIO_DIMENSIONS, DURATION_PRESETS, SAMPLE_LIBRARY_PHOTOS } from "../data/presets";
+import {
+  ASPECT_RATIO_DIMENSIONS,
+  DEFAULT_SEC_PER_SCENE,
+  DURATION_PRESETS,
+  estimateSceneCount,
+  formatDurationLabel,
+  MAX_SCENES,
+  SAMPLE_LIBRARY_PHOTOS,
+} from "../data/presets";
 import { AspectRatio, MotionProject, VideoIdea, VisualStyle } from "../types/motion";
 import { buildIdeasPrompt, parseIdeasResponse } from "../utils/aiRelay";
 import { postJson } from "../utils/apiClient";
@@ -76,6 +87,12 @@ export function StepTopicIdeas({
   const [customDurationMode, setCustomDurationMode] = useState(
     !DURATION_PRESETS.some((d) => d.label === project.durationPreset)
   );
+  const [durationExpanded, setDurationExpanded] = useState(true);
+  const [customSceneMode, setCustomSceneMode] = useState(false);
+  const [customSecondsInput, setCustomSecondsInput] = useState(() => {
+    const matched = DURATION_PRESETS.find((d) => d.label === project.durationPreset);
+    return matched ? matched.seconds : Math.max(15, Math.round(project.sceneCount * DEFAULT_SEC_PER_SCENE));
+  });
   const [isLoadingIdeas, setIsLoadingIdeas] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -382,67 +399,197 @@ export function StepTopicIdeas({
                   </p>
                 </div>
 
-                {/* Durasi video buttons */}
-                <div>
-                  <span className="mb-2 block text-xs font-extrabold text-[#cbd5e1]">Durasi video</span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {DURATION_PRESETS.map((preset) => {
-                      const active = !customDurationMode && project.durationPreset === preset.label;
-                      return (
-                        <button
-                          key={preset.label}
-                          type="button"
-                          onClick={() => {
-                            setCustomDurationMode(false);
-                            onUpdateProject({
-                              durationPreset: preset.label,
-                              sceneCount: preset.scenes,
-                            });
-                          }}
-                          className={`rounded-full border px-3.5 py-1.5 text-xs font-extrabold transition whitespace-nowrap shrink-0 ${
-                            active
-                              ? "border-[#00f0ff] bg-[#00f0ff] text-[#060913] shadow-[0_0_14px_rgba(0,240,255,0.45)]"
-                              : "border-white/15 bg-[#141c31] text-[#cbd5e1] hover:border-[#00f0ff]/60 hover:text-[#f1f5f9]"
-                          }`}
-                        >
-                          {preset.label}
-                        </button>
-                      );
-                    })}
+                {/* Durasi & Jumlah Scene Collapsible Card */}
+                <div className="rounded-2xl border border-white/15 bg-[#070912] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#00f0ff]/35 bg-[#00f0ff]/10 text-[#00f0ff]">
+                        <Clock className="h-4 w-4" />
+                      </span>
+                      <div>
+                        <p className="text-xs font-extrabold text-[#f1f5f9]">
+                          Durasi {project.durationPreset}
+                        </p>
+                        <p className="text-[11px] font-semibold text-[#94a3b8] tabular-nums">
+                          ±{project.sceneCount} scene · ±{DEFAULT_SEC_PER_SCENE.toFixed(2).replace(".", ",")} dtk per scene
+                        </p>
+                      </div>
+                    </div>
 
                     <button
                       type="button"
-                      onClick={() => setCustomDurationMode(true)}
-                      className={`rounded-full border px-3.5 py-1.5 text-xs font-extrabold transition whitespace-nowrap shrink-0 ${
-                        customDurationMode
-                          ? "border-[#facc15] bg-[#facc15] text-[#060913] shadow-[0_0_14px_rgba(250,204,21,0.4)]"
-                          : "border-white/15 bg-[#141c31] text-[#cbd5e1] hover:border-[#facc15]/60"
-                      }`}
+                      onClick={() => setDurationExpanded((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-[#141c31] px-3 py-1.5 text-xs font-extrabold text-[#00f0ff] transition hover:border-[#00f0ff]"
                     >
-                      Custom
+                      {durationExpanded ? "Tutup" : "Ubah"}
+                      {durationExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                     </button>
                   </div>
 
-                  {customDurationMode && (
-                    <div className="mt-3 flex items-center gap-3 rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5">
-                      <span className="text-xs font-bold text-[#94a3b8]">Jumlah scene:</span>
-                      <input
-                        type="range"
-                        min={3}
-                        max={8}
-                        value={project.sceneCount}
-                        onChange={(e) => {
-                          const sc = Number(e.target.value);
-                          onUpdateProject({
-                            sceneCount: sc,
-                            durationPreset: `${sc * 5} dtk`,
-                          });
-                        }}
-                        className="flex-1 accent-[#00f0ff]"
-                      />
-                      <span className="font-[var(--font-display)] text-sm font-extrabold text-[#00f0ff] tabular-nums">
-                        {project.sceneCount} scene
-                      </span>
+                  {durationExpanded && (
+                    <div className="mt-4 space-y-4 border-t border-white/10 pt-4">
+                      <div>
+                        <span className="mb-2 block text-xs font-extrabold text-[#cbd5e1]">Durasi video</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {DURATION_PRESETS.map((preset) => {
+                            const active = !customDurationMode && project.durationPreset === preset.label;
+                            return (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                onClick={() => {
+                                  setCustomDurationMode(false);
+                                  setCustomSecondsInput(preset.seconds);
+                                  onUpdateProject({
+                                    durationPreset: preset.label,
+                                    sceneCount: customSceneMode ? project.sceneCount : preset.scenes,
+                                  });
+                                }}
+                                className={`rounded-full border px-3 py-1.5 text-xs font-extrabold transition whitespace-nowrap shrink-0 ${
+                                  active
+                                    ? "border-[#00f0ff] bg-[#00f0ff] text-[#060913] shadow-[0_0_14px_rgba(0,240,255,0.45)]"
+                                    : "border-white/15 bg-[#141c31] text-[#cbd5e1] hover:border-[#00f0ff]/60 hover:text-[#f1f5f9]"
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            );
+                          })}
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCustomDurationMode(true);
+                              const sec = Math.max(15, customSecondsInput || Math.round(project.sceneCount * DEFAULT_SEC_PER_SCENE));
+                              setCustomSecondsInput(sec);
+                              onUpdateProject({
+                                durationPreset: formatDurationLabel(sec),
+                                sceneCount: customSceneMode ? project.sceneCount : estimateSceneCount(sec),
+                              });
+                            }}
+                            className={`rounded-full border px-3 py-1.5 text-xs font-extrabold transition whitespace-nowrap shrink-0 ${
+                              customDurationMode
+                                ? "border-[#facc15] bg-[#facc15] text-[#060913] shadow-[0_0_14px_rgba(250,204,21,0.4)]"
+                                : "border-white/15 bg-[#141c31] text-[#cbd5e1] hover:border-[#facc15]/60"
+                            }`}
+                          >
+                            Custom
+                          </button>
+                        </div>
+
+                        {customDurationMode && (
+                          <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-white/15 bg-[#0a0f1e] px-3.5 py-2.5">
+                            <span className="text-xs font-bold text-[#94a3b8]">Target durasi (detik):</span>
+                            <input
+                              type="range"
+                              min={15}
+                              max={600}
+                              step={5}
+                              value={customSecondsInput}
+                              onChange={(e) => {
+                                const sec = Math.max(15, Math.min(600, Number(e.target.value) || 50));
+                                setCustomSecondsInput(sec);
+                                onUpdateProject({
+                                  durationPreset: formatDurationLabel(sec),
+                                  sceneCount: customSceneMode ? project.sceneCount : estimateSceneCount(sec),
+                                });
+                              }}
+                              className="min-w-[120px] flex-1 accent-[#facc15]"
+                            />
+                            <input
+                              type="number"
+                              min={15}
+                              max={600}
+                              value={customSecondsInput}
+                              onChange={(e) => {
+                                const sec = Math.max(15, Math.min(600, Number(e.target.value) || 50));
+                                setCustomSecondsInput(sec);
+                                onUpdateProject({
+                                  durationPreset: formatDurationLabel(sec),
+                                  sceneCount: customSceneMode ? project.sceneCount : estimateSceneCount(sec),
+                                });
+                              }}
+                              className="w-20 rounded-lg border border-white/15 bg-[#070912] px-2.5 py-1 text-center font-mono text-xs font-extrabold text-[#facc15] tabular-nums focus:border-[#facc15] focus:outline-none"
+                            />
+                            <span className="text-xs font-bold text-[#facc15]">
+                              ({formatDurationLabel(customSecondsInput)})
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Jumlah scene summary + Atur sendiri */}
+                      <div className="rounded-xl border border-white/10 bg-[#0a0f1e] px-3.5 py-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-extrabold text-[#f1f5f9]">Jumlah scene</p>
+                            <p className="text-[11px] font-semibold text-[#94a3b8] tabular-nums">
+                              ±{project.sceneCount} scene · {DEFAULT_SEC_PER_SCENE.toFixed(2).replace(".", ",")} dtk per scene{" "}
+                              <span className="text-[#00f0ff]">
+                                ({customSceneMode ? "diatur sendiri" : "otomatis"})
+                              </span>
+                            </p>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextCustom = !customSceneMode;
+                              setCustomSceneMode(nextCustom);
+                              if (!nextCustom) {
+                                const matched = DURATION_PRESETS.find((d) => d.label === project.durationPreset);
+                                const targetSec = matched ? matched.seconds : customSecondsInput;
+                                onUpdateProject({ sceneCount: estimateSceneCount(targetSec) });
+                              }
+                            }}
+                            className={`rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                              customSceneMode
+                                ? "border-[#00f0ff] bg-[#00f0ff]/15 text-[#00f0ff]"
+                                : "border-white/15 bg-[#141c31] text-[#cbd5e1] hover:border-[#00f0ff] hover:text-[#00f0ff]"
+                            }`}
+                          >
+                            {customSceneMode ? "Otomatis" : "Atur sendiri"}
+                          </button>
+                        </div>
+
+                        {customSceneMode && (
+                          <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-white/10 pt-3">
+                            <input
+                              type="range"
+                              min={3}
+                              max={MAX_SCENES}
+                              value={project.sceneCount}
+                              onChange={(e) => {
+                                const sc = Math.max(3, Math.min(MAX_SCENES, Number(e.target.value) || 12));
+                                const estSec = Math.round(sc * DEFAULT_SEC_PER_SCENE);
+                                onUpdateProject({
+                                  sceneCount: sc,
+                                  durationPreset: formatDurationLabel(estSec),
+                                });
+                              }}
+                              className="min-w-[140px] flex-1 accent-[#00f0ff]"
+                            />
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="number"
+                                min={3}
+                                max={MAX_SCENES}
+                                value={project.sceneCount}
+                                onChange={(e) => {
+                                  const sc = Math.max(3, Math.min(MAX_SCENES, Number(e.target.value) || 12));
+                                  const estSec = Math.round(sc * DEFAULT_SEC_PER_SCENE);
+                                  onUpdateProject({
+                                    sceneCount: sc,
+                                    durationPreset: formatDurationLabel(estSec),
+                                  });
+                                }}
+                                className="w-16 rounded-lg border border-white/15 bg-[#070912] px-2 py-1 text-center font-mono text-xs font-extrabold text-[#00f0ff] tabular-nums focus:border-[#00f0ff] focus:outline-none"
+                              />
+                              <span className="text-xs font-bold text-[#94a3b8]">scene (maks {MAX_SCENES})</span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
