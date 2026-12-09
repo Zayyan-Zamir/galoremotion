@@ -919,6 +919,7 @@ export function renderPromoVideoFrame(
       if (offCtx) {
         const sceneDemo = DEMO_PREVIEW_SCENES[activeIdx % DEMO_PREVIEW_SCENES.length];
         const localT = ((t - 16.0) % 4) / 4;
+        offCtx.save();
         renderMotionFrame(offCtx, off.width, off.height, {
           scene: sceneDemo,
           sceneIndex: activeIdx,
@@ -933,6 +934,7 @@ export function renderPromoVideoFrame(
           loadedImages: emptyImagesMap,
           photoUrls: [],
         });
+        offCtx.restore();
 
         ctx.save();
         roundRectPath(ctx, pvX, pvY, pvW, pvH, 28);
@@ -990,6 +992,7 @@ export function renderPromoVideoFrame(
         const sceneIdx = Math.floor((t - 22.0) / 1.8) % DEMO_PREVIEW_SCENES.length;
         const sceneDemo = DEMO_PREVIEW_SCENES[sceneIdx];
         const localP = ((t - 22.0) % 1.8) / 1.8;
+        offCtx.save();
         renderMotionFrame(offCtx, off.width, off.height, {
           scene: sceneDemo,
           sceneIndex: sceneIdx,
@@ -1004,6 +1007,7 @@ export function renderPromoVideoFrame(
           loadedImages: emptyImagesMap,
           photoUrls: [],
         });
+        offCtx.restore();
 
         ctx.save();
         roundRectPath(ctx, pvX, pvY, pvW, pvH, 32);

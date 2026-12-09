@@ -12,6 +12,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
+import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import {
   AmbientMusicSynth,
   base64ToBlob,
@@ -31,6 +32,78 @@ import { postJson } from "../utils/apiClient";
 
 interface PromoVideoPageProps {
   onBackBeranda: () => void;
+}
+
+function schedulePromoAudioTracks(
+  audioCtx: BaseAudioContext,
+  dest: AudioNode,
+  baseAudioTime: number,
+  decodedBeats: { beat: PromoNarratorBeat; buffer: AudioBuffer }[],
+  musicEnabled: boolean
+): OscillatorNode[] {
+  const createdOscs: OscillatorNode[] = [];
+
+  // Narrator voice clips
+  decodedBeats.forEach(({ beat, buffer }) => {
+    const src = audioCtx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(dest);
+    src.start(baseAudioTime + beat.startSec);
+  });
+
+  // UI cursor & transition SFX
+  getPromoSfxCues().forEach((cue) => {
+    scheduleSfxInAudioContext(
+      audioCtx,
+      dest,
+      baseAudioTime + cue.atSec,
+      cue.name,
+      cue.volume ?? 0.45,
+      cue.pitch ?? 1
+    );
+  });
+
+  // Gentle upbeat synth chord bed
+  if (musicEnabled) {
+    const chords = [
+      [293.66, 369.99, 440.0],
+      [329.63, 415.3, 493.88],
+      [246.94, 293.66, 369.99],
+      [220.0, 277.18, 329.63],
+    ];
+    const master = audioCtx.createGain();
+    master.gain.value = 0.04;
+    master.connect(dest);
+    let cursor = 0;
+    let step = 0;
+    while (cursor < PROMO_DURATION_SEC) {
+      const notes = chords[step % chords.length];
+      const t0 = baseAudioTime + cursor;
+      const dur = Math.min(0.75, PROMO_DURATION_SEC - cursor + 0.05);
+      notes.forEach((freq) => {
+        const osc = audioCtx.createOscillator();
+        const filter = audioCtx.createBiquadFilter();
+        const gain = audioCtx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, t0);
+        filter.type = "lowpass";
+        filter.frequency.setValueAtTime(1350, t0);
+        gain.gain.setValueAtTime(0.001, t0);
+        gain.gain.exponentialRampToValueAtTime(0.32, t0 + 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + Math.max(0.15, dur * 0.95));
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(master);
+        osc.start(t0);
+        osc.stop(t0 + dur);
+        createdOscs.push(osc);
+      });
+      cursor += 0.75;
+      step++;
+    }
+  }
+
+  return createdOscs;
 }
 
 export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
@@ -64,6 +137,7 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
     ext: string;
     sizeMb: string;
   } | null>(null);
+  const exportedUrlRef = useRef<string | null>(null);
 
   const stopPreviewAudio = () => {
     if (musicSynthRef.current) {
@@ -90,6 +164,10 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       stopPreviewAudio();
+      if (exportedUrlRef.current) {
+        URL.revokeObjectURL(exportedUrlRef.current);
+        exportedUrlRef.current = null;
+      }
     };
   }, []);
 
@@ -245,38 +323,26 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
   const handleExport1080p = async () => {
     pausePlayback();
     setExportError(null);
+    if (exportedUrlRef.current) {
+      URL.revokeObjectURL(exportedUrlRef.current);
+      exportedUrlRef.current = null;
+    }
     setExportedVideo(null);
     setIsExporting(true);
     setExportPct(2);
     setExportStatus("Menyiapkan kanvas 1080×1920 & audio...");
 
+    const exportCanvas = document.createElement("canvas");
+    exportCanvas.width = 1080;
+    exportCanvas.height = 1920;
+    const ctx = exportCanvas.getContext("2d");
+
     try {
-      const exportCanvas = document.createElement("canvas");
-      exportCanvas.width = 1080;
-      exportCanvas.height = 1920;
-      const ctx = exportCanvas.getContext("2d");
       if (!ctx) {
         throw new Error("Browser tidak mendukung Canvas 2D untuk ekspor video.");
       }
 
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const audioCtx = new AudioCtx();
-      if (audioCtx.state === "suspended") {
-        await audioCtx.resume().catch(() => {});
-      }
-      const dest = audioCtx.createMediaStreamDestination();
-
-      // Silent carrier so MediaRecorder always locks audio track
-      const silentOsc = audioCtx.createOscillator();
-      const silentGain = audioCtx.createGain();
-      silentGain.gain.value = 0.00001;
-      silentOsc.connect(silentGain);
-      silentGain.connect(dest);
-      silentOsc.start();
-
-      // Decode any generated narrator beats
+      // Decode any generated narrator beats upfront
       const decodedBeats: { beat: PromoNarratorBeat; buffer: AudioBuffer }[] = [];
       for (const beat of beats) {
         const url = beatAudioUrls[beat.id];
@@ -290,144 +356,296 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
         }
       }
 
-      const videoStream = exportCanvas.captureStream(30);
-      const combined = new MediaStream([
-        ...videoStream.getVideoTracks(),
-        ...dest.stream.getAudioTracks(),
-      ]);
+      const FPS = 30;
+      const TOTAL_FRAMES = PROMO_DURATION_SEC * FPS;
+      const SAMPLE_RATE = 48000;
 
-      const mimeCandidates = [
-        "video/mp4;codecs=avc1,mp4a.40.2",
-        "video/webm;codecs=vp9,opus",
-        "video/webm;codecs=vp8,opus",
-        "video/webm",
-      ];
-      const chosenMime = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || "";
-      const ext = chosenMime.includes("mp4") ? "mp4" : "webm";
+      // Primary path: deterministic frame-by-frame WebCodecs + mp4-muxer + OfflineAudioContext
+      // Immune to tab switching, CPU jitter, or real-time captureStream frame drops.
+      let supportedVideoCodec: string | null = null;
+      let audioSupported = false;
 
-      const recorder = new MediaRecorder(
-        combined,
-        chosenMime ? { mimeType: chosenMime, videoBitsPerSecond: 6_500_000 } : undefined
-      );
-      const chunks: BlobPart[] = [];
-      recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) chunks.push(e.data);
-      };
-
-      const musicOscs: OscillatorNode[] = [];
-
-      const cleanup = () => {
-        try {
-          silentOsc.stop();
-        } catch {
-          // ignore
-        }
-        musicOscs.forEach((o) => {
+      if (
+        typeof VideoEncoder !== "undefined" &&
+        typeof AudioEncoder !== "undefined" &&
+        typeof VideoFrame !== "undefined" &&
+        typeof AudioData !== "undefined" &&
+        typeof OfflineAudioContext !== "undefined"
+      ) {
+        const videoCandidates = [
+          "avc1.4d002a",
+          "avc1.64002a",
+          "avc1.42002a",
+          "avc1.4d0029",
+          "avc1.420028",
+        ];
+        for (const codec of videoCandidates) {
           try {
-            o.stop();
+            const support = await VideoEncoder.isConfigSupported({
+              codec,
+              width: 1080,
+              height: 1920,
+              bitrate: 6_000_000,
+              framerate: FPS,
+            });
+            if (support.supported) {
+              supportedVideoCodec = codec;
+              break;
+            }
+          } catch {
+            // continue checking next profile
+          }
+        }
+        try {
+          const audioSupport = await AudioEncoder.isConfigSupported({
+            codec: "mp4a.40.2",
+            sampleRate: SAMPLE_RATE,
+            numberOfChannels: 2,
+            bitrate: 128_000,
+          });
+          audioSupported = Boolean(audioSupport.supported);
+        } catch {
+          audioSupported = false;
+        }
+      }
+
+      let result: { blob: Blob; ext: string };
+
+      if (supportedVideoCodec && audioSupported) {
+        setExportPct(5);
+        setExportStatus("Mencampur narator, SFX & musik secara presisi...");
+
+        const offlineCtx = new OfflineAudioContext(2, PROMO_DURATION_SEC * SAMPLE_RATE, SAMPLE_RATE);
+        schedulePromoAudioTracks(offlineCtx, offlineCtx.destination, 0.02, decodedBeats, musicEnabled);
+        const renderedAudio = await offlineCtx.startRendering();
+
+        const target = new ArrayBufferTarget();
+        const muxer = new Muxer({
+          target,
+          video: {
+            codec: "avc",
+            width: 1080,
+            height: 1920,
+            frameRate: FPS,
+          },
+          audio: {
+            codec: "aac",
+            numberOfChannels: 2,
+            sampleRate: SAMPLE_RATE,
+          },
+          fastStart: "in-memory",
+          firstTimestampBehavior: "strict",
+        });
+
+        let encoderErr: Error | null = null;
+
+        const videoEncoder = new VideoEncoder({
+          output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+          error: (err) => {
+            encoderErr = err instanceof Error ? err : new Error("VideoEncoder gagal merender frame.");
+          },
+        });
+        videoEncoder.configure({
+          codec: supportedVideoCodec,
+          width: 1080,
+          height: 1920,
+          bitrate: 6_000_000,
+          framerate: FPS,
+        });
+
+        const audioEncoder = new AudioEncoder({
+          output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+          error: (err) => {
+            encoderErr = err instanceof Error ? err : new Error("AudioEncoder gagal memproses audio.");
+          },
+        });
+        audioEncoder.configure({
+          codec: "mp4a.40.2",
+          sampleRate: SAMPLE_RATE,
+          numberOfChannels: 2,
+          bitrate: 128_000,
+        });
+
+        // Encode exact 30.00s stereo audio buffer in 0.5s planar chunks
+        setExportPct(10);
+        const ch0 = renderedAudio.getChannelData(0);
+        const ch1 = renderedAudio.numberOfChannels > 1 ? renderedAudio.getChannelData(1) : ch0;
+        const audioChunkFrames = SAMPLE_RATE / 2;
+        for (let offset = 0; offset < renderedAudio.length; offset += audioChunkFrames) {
+          if (encoderErr) throw encoderErr;
+          const count = Math.min(audioChunkFrames, renderedAudio.length - offset);
+          const planar = new Float32Array(count * 2);
+          planar.set(ch0.subarray(offset, offset + count), 0);
+          planar.set(ch1.subarray(offset, offset + count), count);
+          const audioData = new AudioData({
+            format: "f32-planar",
+            sampleRate: SAMPLE_RATE,
+            numberOfFrames: count,
+            numberOfChannels: 2,
+            timestamp: Math.round((offset / SAMPLE_RATE) * 1_000_000),
+            data: planar,
+          });
+          audioEncoder.encode(audioData);
+          audioData.close();
+        }
+        await audioEncoder.flush();
+
+        // Render & encode all 900 frames deterministically (never drops or freezes)
+        const frameDurUs = Math.round(1_000_000 / FPS);
+        for (let frameIdx = 0; frameIdx < TOTAL_FRAMES; frameIdx++) {
+          if (encoderErr) throw encoderErr;
+
+          const tSec = frameIdx / FPS;
+          renderPromoVideoFrame(ctx, 1080, 1920, tSec, config);
+
+          const vf = new VideoFrame(exportCanvas, {
+            timestamp: Math.round((frameIdx * 1_000_000) / FPS),
+            duration: frameDurUs,
+          });
+          videoEncoder.encode(vf, { keyFrame: frameIdx % (FPS * 2) === 0 });
+          vf.close();
+
+          while (videoEncoder.encodeQueueSize > 8) {
+            await new Promise((r) => setTimeout(r, 4));
+          }
+
+          if (frameIdx % 3 === 0 || frameIdx === TOTAL_FRAMES - 1) {
+            const pct = 12 + Math.round(((frameIdx + 1) / TOTAL_FRAMES) * 85);
+            setExportPct(Math.min(97, pct));
+            setExportStatus(`Merender video demo (${frameIdx + 1}/${TOTAL_FRAMES} frame)...`);
+            await new Promise((r) => setTimeout(r, 0));
+          }
+        }
+
+        setExportPct(99);
+        setExportStatus("Menyusun file MP4 1080p...");
+        await videoEncoder.flush();
+        if (encoderErr) throw encoderErr;
+        videoEncoder.close();
+        audioEncoder.close();
+        muxer.finalize();
+
+        const blob = new Blob([target.buffer], { type: "video/mp4" });
+        result = { blob, ext: "mp4" };
+      } else {
+        // Hardened MediaRecorder fallback for browsers without WebCodecs
+        exportCanvas.style.position = "fixed";
+        exportCanvas.style.left = "-9999px";
+        exportCanvas.style.top = "0";
+        exportCanvas.style.opacity = "0.001";
+        exportCanvas.style.pointerEvents = "none";
+        document.body.appendChild(exportCanvas);
+
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const audioCtx = new AudioCtx();
+        if (audioCtx.state === "suspended") {
+          await audioCtx.resume().catch(() => {});
+        }
+        const dest = audioCtx.createMediaStreamDestination();
+
+        const silentOsc = audioCtx.createOscillator();
+        const silentGain = audioCtx.createGain();
+        silentGain.gain.value = 0.00001;
+        silentOsc.connect(silentGain);
+        silentGain.connect(dest);
+        silentOsc.start();
+
+        const videoStream = exportCanvas.captureStream(30);
+        const videoTrack = videoStream.getVideoTracks()[0] as
+          | (MediaStreamTrack & { requestFrame?: () => void })
+          | undefined;
+        const combined = new MediaStream([
+          ...videoStream.getVideoTracks(),
+          ...dest.stream.getAudioTracks(),
+        ]);
+
+        const mimeCandidates = [
+          "video/mp4;codecs=avc1,mp4a.40.2",
+          "video/webm;codecs=vp9,opus",
+          "video/webm;codecs=vp8,opus",
+          "video/webm",
+        ];
+        const chosenMime = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || "";
+        const ext = chosenMime.includes("mp4") ? "mp4" : "webm";
+
+        const recorder = new MediaRecorder(
+          combined,
+          chosenMime ? { mimeType: chosenMime, videoBitsPerSecond: 6_500_000 } : undefined
+        );
+        const chunks: BlobPart[] = [];
+        recorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) chunks.push(e.data);
+        };
+
+        let musicOscs: OscillatorNode[] = [];
+        let timerId: number | null = null;
+
+        const cleanup = () => {
+          if (timerId !== null) window.clearInterval(timerId);
+          try {
+            silentOsc.stop();
           } catch {
             // ignore
           }
-        });
-        audioCtx.close().catch(() => {});
-      };
-
-      const result = await new Promise<{ blob: Blob; ext: string }>((resolve, reject) => {
-        recorder.onerror = () => {
-          cleanup();
-          reject(new Error("Perekaman video gagal di browser ini."));
-        };
-        recorder.onstop = () => {
-          cleanup();
-          const blob = new Blob(chunks, { type: chosenMime || "video/webm" });
-          resolve({ blob, ext });
+          musicOscs.forEach((o) => {
+            try {
+              o.stop();
+            } catch {
+              // ignore
+            }
+          });
+          audioCtx.close().catch(() => {});
+          exportCanvas.remove();
         };
 
-        recorder.start(250);
-        const baseAudioTime = audioCtx.currentTime + 0.05;
+        result = await new Promise<{ blob: Blob; ext: string }>((resolve, reject) => {
+          recorder.onerror = () => {
+            cleanup();
+            reject(new Error("Perekaman video gagal di browser ini."));
+          };
+          recorder.onstop = () => {
+            cleanup();
+            const blob = new Blob(chunks, { type: chosenMime || "video/webm" });
+            resolve({ blob, ext });
+          };
 
-        // Schedule Narrator VO clips
-        decodedBeats.forEach(({ beat, buffer }) => {
-          const src = audioCtx.createBufferSource();
-          src.buffer = buffer;
-          src.connect(dest);
-          src.start(baseAudioTime + beat.startSec);
-        });
-
-        // Schedule UI & Transition SFX
-        getPromoSfxCues().forEach((cue) => {
-          scheduleSfxInAudioContext(
+          recorder.start(250);
+          const baseAudioTime = audioCtx.currentTime + 0.05;
+          musicOscs = schedulePromoAudioTracks(
             audioCtx,
             dest,
-            baseAudioTime + cue.atSec,
-            cue.name,
-            cue.volume ?? 0.45,
-            cue.pitch ?? 1
+            baseAudioTime,
+            decodedBeats,
+            musicEnabled
           );
+
+          const startMs = performance.now();
+          let stopping = false;
+          timerId = window.setInterval(() => {
+            if (stopping) return;
+            const elapsed = (performance.now() - startMs) / 1000;
+            if (elapsed >= PROMO_DURATION_SEC) {
+              stopping = true;
+              if (timerId !== null) window.clearInterval(timerId);
+              setExportPct(99);
+              setExportStatus("Menyelesaikan file video 1080p...");
+              setTimeout(() => recorder.stop(), 180);
+              return;
+            }
+            renderPromoVideoFrame(ctx, 1080, 1920, elapsed, config);
+            videoTrack?.requestFrame?.();
+            setExportPct(Math.min(97, Math.round((elapsed / PROMO_DURATION_SEC) * 95) + 4));
+            setExportStatus(
+              `Merekam video demo (${Math.floor(elapsed)}/${PROMO_DURATION_SEC} dtk)...`
+            );
+          }, 33);
         });
-
-        // Schedule gentle upbeat synth chord bed
-        if (musicEnabled) {
-          const chords = [
-            [293.66, 369.99, 440.0],
-            [329.63, 415.3, 493.88],
-            [246.94, 293.66, 369.99],
-            [220.0, 277.18, 329.63],
-          ];
-          const master = audioCtx.createGain();
-          master.gain.value = 0.04;
-          master.connect(dest);
-          let cursor = 0;
-          let step = 0;
-          while (cursor < PROMO_DURATION_SEC) {
-            const notes = chords[step % chords.length];
-            const t0 = baseAudioTime + cursor;
-            const dur = Math.min(0.75, PROMO_DURATION_SEC - cursor + 0.05);
-            notes.forEach((freq) => {
-              const osc = audioCtx.createOscillator();
-              const filter = audioCtx.createBiquadFilter();
-              const gain = audioCtx.createGain();
-              osc.type = "triangle";
-              osc.frequency.setValueAtTime(freq, t0);
-              filter.type = "lowpass";
-              filter.frequency.setValueAtTime(1350, t0);
-              gain.gain.setValueAtTime(0.001, t0);
-              gain.gain.exponentialRampToValueAtTime(0.32, t0 + 0.08);
-              gain.gain.exponentialRampToValueAtTime(0.001, t0 + Math.max(0.15, dur * 0.95));
-              osc.connect(filter);
-              filter.connect(gain);
-              gain.connect(master);
-              osc.start(t0);
-              osc.stop(t0 + dur);
-              musicOscs.push(osc);
-            });
-            cursor += 0.75;
-            step++;
-          }
-        }
-
-        const startMs = performance.now();
-        const renderTick = () => {
-          const elapsed = (performance.now() - startMs) / 1000;
-          if (elapsed >= PROMO_DURATION_SEC) {
-            setExportPct(99);
-            setExportStatus("Menyelesaikan file video 1080p...");
-            setTimeout(() => recorder.stop(), 180);
-            return;
-          }
-
-          renderPromoVideoFrame(ctx, 1080, 1920, elapsed, config);
-          setExportPct(Math.min(97, Math.round((elapsed / PROMO_DURATION_SEC) * 95) + 4));
-          setExportStatus(
-            `Merekam video demo (${Math.floor(elapsed)}/${PROMO_DURATION_SEC} dtk)...`
-          );
-          requestAnimationFrame(renderTick);
-        };
-
-        requestAnimationFrame(renderTick);
-      });
+      }
 
       const url = URL.createObjectURL(result.blob);
+      exportedUrlRef.current = url;
       const sizeMb = (result.blob.size / (1024 * 1024)).toFixed(1);
       setExportedVideo({ url, ext: result.ext, sizeMb });
       setExportPct(100);
@@ -435,6 +653,7 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
     } catch (err) {
       setExportError(err instanceof Error ? err.message : "Gagal mengekspor video promosi.");
     } finally {
+      exportCanvas.remove();
       setIsExporting(false);
     }
   };
@@ -695,7 +914,7 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
                   />
                 </div>
                 <p className="text-right text-[11px] font-bold text-[#94a3b8] tabular-nums">
-                  {exportPct}% · Tetap buka tab ini selama proses render 30 detik
+                  {exportPct}% · Render presisi 1080p Full HD (30 fps)
                 </p>
               </div>
             )}
