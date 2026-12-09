@@ -842,6 +842,25 @@ async function createGatewayInvoice(params: {
     throw new Error("Kredensial Payment Gateway belum lengkap di .env server.");
   }
 
+  const parseGatewayJson = async <T>(resp: globalThis.Response, gatewayName: string): Promise<T> => {
+    const raw = (await resp.text()).trim();
+    if (!raw || raw.startsWith("<")) {
+      if (resp.status === 429) {
+        throw new Error(
+          `${gatewayName} membatasi akses dari IP server ini (HTTP 429). Coba lagi sebentar, aktifkan Sandbox ("true") untuk uji coba, atau hubungi support ${gatewayName} untuk whitelist IP hosting live.`
+        );
+      }
+      throw new Error(
+        `Server ${gatewayName} tidak mengembalikan JSON valid (HTTP ${resp.status}). Periksa mode Sandbox/Production & kunci API.`
+      );
+    }
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      throw new Error(`Respons ${gatewayName} tidak terbaca (HTTP ${resp.status}).`);
+    }
+  };
+
   if (cfg.provider === "tripay") {
     const method = params.channelCode || "QRIS";
     const amount = Math.round(params.amount);
@@ -856,6 +875,8 @@ async function createGatewayInvoice(params: {
       headers: {
         Authorization: `Bearer ${cfg.tripayApiKey}`,
         "Content-Type": "application/json",
+        Accept: "application/json",
+        "User-Agent": "GaloreMotion/1.0",
       },
       body: JSON.stringify({
         method,
@@ -880,7 +901,7 @@ async function createGatewayInvoice(params: {
       signal: AbortSignal.timeout(12000),
     });
 
-    const json = (await resp.json()) as {
+    const json = await parseGatewayJson<{
       success?: boolean;
       message?: string;
       data?: {
@@ -891,7 +912,7 @@ async function createGatewayInvoice(params: {
         qr_string?: string | null;
         expired_time?: number;
       };
-    };
+    }>(resp, "Tripay");
 
     if (!resp.ok || !json.success || !json.data) {
       throw new Error(json.message || `Tripay menolak transaksi (${resp.status}).`);
@@ -919,7 +940,11 @@ async function createGatewayInvoice(params: {
 
   const resp = await fetch(`${cfg.duitkuBaseUrl}/webapi/api/merchant/v2/inquiry`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "User-Agent": "GaloreMotion/1.0",
+    },
     body: JSON.stringify({
       merchantCode: cfg.duitkuMerchantCode,
       paymentAmount,
@@ -939,7 +964,7 @@ async function createGatewayInvoice(params: {
     signal: AbortSignal.timeout(12000),
   });
 
-  const json = (await resp.json()) as {
+  const json = await parseGatewayJson<{
     statusCode?: string;
     statusMessage?: string;
     Message?: string;
@@ -947,7 +972,7 @@ async function createGatewayInvoice(params: {
     paymentUrl?: string;
     vaNumber?: string;
     qrString?: string;
-  };
+  }>(resp, "Duitku");
 
   if (!resp.ok || (json.statusCode && json.statusCode !== "00") || !json.paymentUrl) {
     throw new Error(json.statusMessage || json.Message || `Duitku menolak transaksi (${resp.status}).`);
