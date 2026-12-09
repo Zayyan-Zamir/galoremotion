@@ -771,6 +771,7 @@ async function getGatewayChannels(): Promise<GatewayChannelInfo[]> {
         }[];
       };
       if (resp.ok && json.responseCode === "00" && Array.isArray(json.paymentFee) && json.paymentFee.length > 0) {
+        const priority = ["SP", "NQ", "LQ", "BC", "BR", "M2", "I1", "DA", "OV", "SA", "LA", "BT", "B1", "FT", "IR"];
         const channels = json.paymentFee
           .filter((ch) => ch.paymentMethod && ch.paymentName)
           .map((ch) => {
@@ -790,6 +791,13 @@ async function getGatewayChannels(): Promise<GatewayChannelInfo[]> {
               group,
               feeText: ch.totalFee && Number(ch.totalFee) > 0 ? `+Rp${Number(ch.totalFee).toLocaleString("id-ID")}` : undefined,
             };
+          })
+          .sort((a, b) => {
+            const idxA = priority.indexOf(a.code);
+            const idxB = priority.indexOf(b.code);
+            const rankA = idxA === -1 ? 999 : idxA;
+            const rankB = idxB === -1 ? 999 : idxB;
+            return rankA - rankB;
           });
         if (channels.length > 0) {
           gatewayChannelsCache = {
@@ -1972,18 +1980,123 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
     res.json({ ok: true, creditsRemaining: updatedCredits });
   });
 
-  // 9c. Lightweight Payment Status Poll (non-sensitive order status only)
-  app.get("/api/membership/poll/:orderCode", (req: Request, res: Response) => {
+  const gatewayPollCooldown = new Map<string, number>();
+
+  async function syncOrderStatusWithGateway(order: StoredMembershipOrder): Promise<StoredMembershipOrder> {
+    if (order.status === "active") return order;
+    if (order.gatewayProvider !== "duitku" && order.gatewayProvider !== "tripay") return order;
+
+    const cfg = getGatewayRuntimeConfig();
+    if (!cfg.configured || cfg.provider !== order.gatewayProvider) return order;
+
+    const now = Date.now();
+    const lastCheck = gatewayPollCooldown.get(order.orderCode) || 0;
+    if (now - lastCheck < 3000) return order;
+    gatewayPollCooldown.set(order.orderCode, now);
+
+    try {
+      if (order.gatewayProvider === "duitku") {
+        const signature = crypto
+          .createHash("md5")
+          .update(`${cfg.duitkuMerchantCode}${order.orderCode}${cfg.duitkuApiKey}`)
+          .digest("hex");
+        const resp = await fetch(`${cfg.duitkuBaseUrl}/webapi/api/merchant/transactionStatus`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            merchantCode: cfg.duitkuMerchantCode,
+            merchantOrderId: order.orderCode,
+            signature,
+          }),
+          signal: AbortSignal.timeout(7000),
+        });
+        const json = (await resp.json()) as {
+          statusCode?: string;
+          amount?: string | number;
+          reference?: string;
+        };
+        if (resp.ok && json.statusCode === "00") {
+          const paidAmount = Number(json.amount || order.exactAmount);
+          if (Number.isFinite(paidAmount) && paidAmount >= order.basePrice) {
+            const orders = readOrders();
+            const idx = orders.findIndex((o) => o.orderCode === order.orderCode);
+            if (idx !== -1 && orders[idx].status !== "active") {
+              orders[idx] = {
+                ...orders[idx],
+                status: "active",
+                activatedAt: orders[idx].activatedAt || now,
+                confirmedAt: orders[idx].confirmedAt || now,
+                memberPass:
+                  orders[idx].memberPass ||
+                  `GLM-PRO-${crypto.randomBytes(3).toString("hex").toUpperCase()}`,
+                paymentMethod: `Duitku ${orders[idx].gatewayMethod || "Otomatis"}`,
+                amountPaid: paidAmount,
+                gatewayReference: json.reference || orders[idx].gatewayReference,
+                rejectionReason: undefined,
+              };
+              writeOrders(orders);
+              return orders[idx];
+            }
+          }
+        }
+      } else if (order.gatewayProvider === "tripay" && order.gatewayReference) {
+        const resp = await fetch(
+          `${cfg.tripayBaseUrl}/transaction/detail?reference=${encodeURIComponent(order.gatewayReference)}`,
+          {
+            headers: { Authorization: `Bearer ${cfg.tripayApiKey}` },
+            signal: AbortSignal.timeout(7000),
+          }
+        );
+        const json = (await resp.json()) as {
+          success?: boolean;
+          data?: { status?: string; amount?: number; payment_method_code?: string };
+        };
+        if (resp.ok && json.success && String(json.data?.status || "").toUpperCase() === "PAID") {
+          const paidAmount = Number(json.data?.amount || order.exactAmount);
+          if (Number.isFinite(paidAmount) && paidAmount >= order.basePrice) {
+            const orders = readOrders();
+            const idx = orders.findIndex((o) => o.orderCode === order.orderCode);
+            if (idx !== -1 && orders[idx].status !== "active") {
+              orders[idx] = {
+                ...orders[idx],
+                status: "active",
+                activatedAt: orders[idx].activatedAt || now,
+                confirmedAt: orders[idx].confirmedAt || now,
+                memberPass:
+                  orders[idx].memberPass ||
+                  `GLM-PRO-${crypto.randomBytes(3).toString("hex").toUpperCase()}`,
+                paymentMethod: `Tripay ${json.data?.payment_method_code || orders[idx].gatewayMethod || "Otomatis"}`,
+                amountPaid: paidAmount,
+                rejectionReason: undefined,
+              };
+              writeOrders(orders);
+              return orders[idx];
+            }
+          }
+        }
+      }
+    } catch {
+      // keep non-fatal if gateway status API temporarily unavailable
+    }
+
+    return order;
+  }
+
+  // 9c. Lightweight Payment Status Poll (non-sensitive order status + direct gateway fallback check)
+  app.get("/api/membership/poll/:orderCode", async (req: Request, res: Response) => {
     const code = String(req.params.orderCode || "").trim().toUpperCase();
     if (!code) {
       res.status(400).json({ error: "Kode order tidak valid." });
       return;
     }
     const orders = readOrders();
-    const found = orders.find((o) => o.orderCode.toUpperCase() === code);
+    let found = orders.find((o) => o.orderCode.toUpperCase() === code);
     if (!found) {
       res.status(404).json({ error: "Order tidak ditemukan." });
       return;
+    }
+    if (found.status !== "active") {
+      found = await syncOrderStatusWithGateway(found);
     }
     res.json({
       orderCode: found.orderCode,
