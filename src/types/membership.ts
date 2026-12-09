@@ -16,6 +16,22 @@ export interface MembershipPlan {
   credits?: number;
 }
 
+export type GatewayProvider = "manual" | "tripay" | "duitku";
+
+export interface GatewayChannel {
+  code: string;
+  name: string;
+  group: string;
+  feeText?: string;
+}
+
+export interface GatewayConfig {
+  provider: GatewayProvider;
+  configured: boolean;
+  sandbox: boolean;
+  channels: GatewayChannel[];
+}
+
 export interface PaymentConfig {
   plans: MembershipPlan[];
   payment: {
@@ -25,6 +41,7 @@ export interface PaymentConfig {
     ewallet: string;
     adminWhatsapp: string;
   };
+  gateway?: GatewayConfig;
 }
 
 export interface MembershipOrderSummary {
@@ -48,6 +65,14 @@ export interface MembershipOrderSummary {
   notes?: string;
   rejectionReason?: string;
   creditsGranted?: number;
+  gatewayProvider?: GatewayProvider;
+  gatewayMethod?: string;
+  gatewayReference?: string;
+  paymentUrl?: string;
+  payCode?: string;
+  qrUrl?: string;
+  qrString?: string;
+  gatewayExpiredAt?: number;
 }
 
 export interface AdminMembershipOrder extends MembershipOrderSummary {

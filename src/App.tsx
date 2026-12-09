@@ -3,7 +3,7 @@ import { ArrowLeft, Crown, FolderOpen, LogOut, Play, Sparkles, X } from "lucide-
 import { AdminOrdersPage } from "./components/AdminOrdersPage";
 import { ConfirmationPage, ConfirmationPrefill } from "./components/ConfirmationPage";
 import { LandingPage, MembershipTier } from "./components/LandingPage";
-import { MemberCheckoutModal } from "./components/MemberCheckoutModal";
+import { MemberCheckoutModal, PENDING_GATEWAY_ORDER_KEY } from "./components/MemberCheckoutModal";
 import { ProjectsDrawer } from "./components/ProjectsDrawer";
 import { StepPreviewExport } from "./components/StepPreviewExport";
 import { StepScriptAudio } from "./components/StepScriptAudio";
@@ -13,7 +13,7 @@ import { BUILTIN_STYLES, createBlankProject } from "./data/presets";
 import { TrialExpiredView } from "./components/TrialExpiredView";
 import { MemberSession, MembershipPlanId } from "./types/membership";
 import { MotionProject, SceneItem, VideoIdea } from "./types/motion";
-import { postJson } from "./utils/apiClient";
+import { getJson, postJson } from "./utils/apiClient";
 
 const STORAGE_KEY = "galore_motion_projects_v1";
 const LEGACY_STORAGE_KEY = "satset_motion_projects_v1";
@@ -131,12 +131,67 @@ export default function App() {
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
   const [scriptError, setScriptError] = useState<string | null>(null);
 
-  // Sync browser URL on back/forward navigation
+  // Sync browser URL on back/forward navigation & deep-link checkout/login/gateway-return params
   useEffect(() => {
+    const applyDeepLink = () => {
+      const params = new URLSearchParams(window.location.search);
+      const checkoutParam = (params.get("checkout") || params.get("daftar") || "").toLowerCase();
+      const loginParam = params.get("login");
+      const orderParam = (params.get("order") || params.get("merchantOrderId") || "").trim();
+
+      if (orderParam) {
+        let pendingEmail = "";
+        try {
+          const rawPending = localStorage.getItem(PENDING_GATEWAY_ORDER_KEY);
+          if (rawPending) {
+            const parsed = JSON.parse(rawPending) as { orderCode?: string; email?: string };
+            if (parsed?.email) pendingEmail = parsed.email;
+          }
+        } catch {
+          // ignore storage errors
+        }
+
+        getJson<{ active: boolean }>(`/api/membership/poll/${encodeURIComponent(orderParam)}`)
+          .then((pollRes) => {
+            if (pollRes.active && pendingEmail) {
+              return postJson<{ active: boolean; member: MemberSession }>("/api/membership/activate", {
+                email: pendingEmail,
+              }).then((actRes) => {
+                if (actRes.active && actRes.member) {
+                  setMemberSession(actRes.member);
+                  setView("studio");
+                  try {
+                    localStorage.removeItem(PENDING_GATEWAY_ORDER_KEY);
+                  } catch {
+                    // ignore
+                  }
+                }
+              });
+            }
+            setCheckoutTab("login");
+            setCheckoutOpen(true);
+            return undefined;
+          })
+          .catch(() => {
+            setCheckoutTab("login");
+            setCheckoutOpen(true);
+          });
+      } else if (checkoutParam && ["yearly", "monthly", "credit_10", "credit_20"].includes(checkoutParam)) {
+        setCheckoutTab("register");
+        setCheckoutPlanId(checkoutParam as MembershipPlanId);
+        setCheckoutOpen(true);
+      } else if (loginParam === "1" || loginParam === "true") {
+        setCheckoutTab("login");
+        setCheckoutOpen(true);
+      }
+    };
+    applyDeepLink();
+
     const onPopState = () => {
       setView(resolveInitialView());
       setUrlQuery(window.location.search);
       setTrialJustExportedThisVisit(false);
+      applyDeepLink();
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);

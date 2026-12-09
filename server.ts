@@ -510,6 +510,14 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
 
 type StoredPlanId = "monthly" | "yearly" | "credit_10" | "credit_20";
 type StoredOrderStatus = "awaiting_payment" | "pending_verification" | "active" | "rejected";
+type GatewayProvider = "manual" | "tripay" | "duitku";
+
+interface GatewayChannelInfo {
+  code: string;
+  name: string;
+  group: string;
+  feeText?: string;
+}
 
 interface StoredMembershipOrder {
   orderCode: string;
@@ -535,6 +543,14 @@ interface StoredMembershipOrder {
   memberPass?: string;
   creditsGranted?: number;
   creditsRemaining?: number;
+  gatewayProvider?: GatewayProvider;
+  gatewayMethod?: string;
+  gatewayReference?: string;
+  paymentUrl?: string;
+  payCode?: string;
+  qrUrl?: string;
+  qrString?: string;
+  gatewayExpiredAt?: number;
 }
 
 function getMembershipPlans() {
@@ -592,6 +608,354 @@ function getPaymentDestination() {
   };
 }
 
+function getGatewayRuntimeConfig() {
+  const rawProvider = (process.env.PAYMENT_GATEWAY || "manual").trim().toLowerCase();
+  const provider: GatewayProvider =
+    rawProvider === "tripay" ? "tripay" : rawProvider === "duitku" ? "duitku" : "manual";
+  const sandbox = (process.env.PAYMENT_GATEWAY_SANDBOX || "true").trim().toLowerCase() !== "false";
+
+  const tripayMerchantCode = process.env.TRIPAY_MERCHANT_CODE?.trim() || "";
+  const tripayApiKey = process.env.TRIPAY_API_KEY?.trim() || "";
+  const tripayPrivateKey = process.env.TRIPAY_PRIVATE_KEY?.trim() || "";
+  const duitkuMerchantCode = process.env.DUITKU_MERCHANT_CODE?.trim() || "";
+  const duitkuApiKey = process.env.DUITKU_API_KEY?.trim() || "";
+
+  const tripayReady = Boolean(tripayMerchantCode && tripayApiKey && tripayPrivateKey);
+  const duitkuReady = Boolean(duitkuMerchantCode && duitkuApiKey);
+  const configured =
+    (provider === "tripay" && tripayReady) || (provider === "duitku" && duitkuReady);
+
+  return {
+    provider,
+    configured,
+    sandbox,
+    tripayBaseUrl: sandbox ? "https://tripay.co.id/api-sandbox" : "https://tripay.co.id/api",
+    duitkuBaseUrl: sandbox ? "https://sandbox.duitku.com" : "https://passport.duitku.com",
+    tripayMerchantCode,
+    tripayApiKey,
+    tripayPrivateKey,
+    duitkuMerchantCode,
+    duitkuApiKey,
+  };
+}
+
+function sanitizeGatewayHttpsUrl(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:") return parsed.toString();
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+function resolvePublicAppBaseUrl(req: Request): string {
+  const configured = process.env.APP_URL?.trim();
+  if (configured && /^https?:\/\//i.test(configured) && !configured.includes("MY_APP_URL")) {
+    return configured.replace(/\/+$/, "");
+  }
+  const proto = (req.header("x-forwarded-proto") || req.protocol || "https").split(",")[0].trim();
+  const host = (req.header("x-forwarded-host") || req.get("host") || "localhost:3000").split(",")[0].trim();
+  return `${proto}://${host}`;
+}
+
+function getJakartaDateTimeString(): string {
+  const now = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  return now.toISOString().replace("T", " ").slice(0, 19);
+}
+
+const DEFAULT_TRIPAY_CHANNELS: GatewayChannelInfo[] = [
+  { code: "QRIS", name: "QRIS (GoPay, OVO, DANA, ShopeePay, M-Banking)", group: "QRIS" },
+  { code: "QRIS2", name: "QRIS All Payment", group: "QRIS" },
+  { code: "BCAVA", name: "BCA Virtual Account", group: "Virtual Account" },
+  { code: "BRIVA", name: "BRI Virtual Account", group: "Virtual Account" },
+  { code: "BNIVA", name: "BNI Virtual Account", group: "Virtual Account" },
+  { code: "MANDIRIVA", name: "Mandiri Virtual Account", group: "Virtual Account" },
+  { code: "DANA", name: "DANA E-Wallet", group: "E-Wallet" },
+  { code: "SHOPEEPAY", name: "ShopeePay", group: "E-Wallet" },
+  { code: "ALFAMART", name: "Alfamart", group: "Convenience Store" },
+];
+
+const DEFAULT_DUITKU_CHANNELS: GatewayChannelInfo[] = [
+  { code: "SP", name: "QRIS (ShopeePay / Semua E-Wallet & M-Banking)", group: "QRIS" },
+  { code: "NQ", name: "QRIS Nobu All Payment", group: "QRIS" },
+  { code: "BC", name: "BCA Virtual Account", group: "Virtual Account" },
+  { code: "M2", name: "Mandiri Virtual Account", group: "Virtual Account" },
+  { code: "BR", name: "BRI Virtual Account", group: "Virtual Account" },
+  { code: "I1", name: "BNI Virtual Account", group: "Virtual Account" },
+  { code: "DA", name: "DANA E-Wallet", group: "E-Wallet" },
+  { code: "OV", name: "OVO", group: "E-Wallet" },
+  { code: "FT", name: "Alfamart / Retail", group: "Retail" },
+];
+
+let gatewayChannelsCache: {
+  key: string;
+  expiresAt: number;
+  channels: GatewayChannelInfo[];
+} | null = null;
+
+async function getGatewayChannels(): Promise<GatewayChannelInfo[]> {
+  const cfg = getGatewayRuntimeConfig();
+  if (!cfg.configured) return [];
+
+  const cacheKey = `${cfg.provider}:${cfg.sandbox ? "sb" : "prod"}:${
+    cfg.provider === "tripay" ? cfg.tripayMerchantCode : cfg.duitkuMerchantCode
+  }`;
+  if (gatewayChannelsCache && gatewayChannelsCache.key === cacheKey && Date.now() < gatewayChannelsCache.expiresAt) {
+    return gatewayChannelsCache.channels;
+  }
+
+  try {
+    if (cfg.provider === "tripay") {
+      const resp = await fetch(`${cfg.tripayBaseUrl}/merchant/payment-channel`, {
+        headers: { Authorization: `Bearer ${cfg.tripayApiKey}` },
+        signal: AbortSignal.timeout(7000),
+      });
+      const json = (await resp.json()) as {
+        success?: boolean;
+        data?: {
+          code?: string;
+          name?: string;
+          group?: string;
+          active?: boolean;
+          total_fee?: { flat?: number; percent?: string | number };
+        }[];
+      };
+      if (resp.ok && json.success && Array.isArray(json.data) && json.data.length > 0) {
+        const channels = json.data
+          .filter((ch) => ch.active !== false && ch.code && ch.name)
+          .map((ch) => ({
+            code: String(ch.code),
+            name: String(ch.name),
+            group: String(ch.group || "Lainnya"),
+          }));
+        if (channels.length > 0) {
+          gatewayChannelsCache = {
+            key: cacheKey,
+            expiresAt: Date.now() + 10 * 60 * 1000,
+            channels,
+          };
+          return channels;
+        }
+      }
+      return DEFAULT_TRIPAY_CHANNELS;
+    }
+
+    if (cfg.provider === "duitku") {
+      const amount = String(getMembershipPlans()[0]?.price || 149000);
+      const datetime = getJakartaDateTimeString();
+      const signature = crypto
+        .createHash("sha256")
+        .update(`${cfg.duitkuMerchantCode}${amount}${datetime}${cfg.duitkuApiKey}`)
+        .digest("hex");
+      const resp = await fetch(`${cfg.duitkuBaseUrl}/webapi/api/merchant/paymentmethod/getpaymentmethod`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          merchantcode: cfg.duitkuMerchantCode,
+          amount,
+          datetime,
+          signature,
+        }),
+        signal: AbortSignal.timeout(7000),
+      });
+      const json = (await resp.json()) as {
+        responseCode?: string;
+        paymentFee?: {
+          paymentMethod?: string;
+          paymentName?: string;
+          totalFee?: string;
+        }[];
+      };
+      if (resp.ok && json.responseCode === "00" && Array.isArray(json.paymentFee) && json.paymentFee.length > 0) {
+        const channels = json.paymentFee
+          .filter((ch) => ch.paymentMethod && ch.paymentName)
+          .map((ch) => {
+            const code = String(ch.paymentMethod);
+            const name = String(ch.paymentName);
+            const upper = `${code} ${name}`.toUpperCase();
+            const group = upper.includes("QRIS")
+              ? "QRIS"
+              : upper.includes("VA") || upper.includes("VIRTUAL") || upper.includes("ATM")
+                ? "Virtual Account"
+                : upper.includes("ALFA") || upper.includes("RETAIL") || upper.includes("POS")
+                  ? "Retail"
+                  : "E-Wallet";
+            return {
+              code,
+              name,
+              group,
+              feeText: ch.totalFee && Number(ch.totalFee) > 0 ? `+Rp${Number(ch.totalFee).toLocaleString("id-ID")}` : undefined,
+            };
+          });
+        if (channels.length > 0) {
+          gatewayChannelsCache = {
+            key: cacheKey,
+            expiresAt: Date.now() + 10 * 60 * 1000,
+            channels,
+          };
+          return channels;
+        }
+      }
+      return DEFAULT_DUITKU_CHANNELS;
+    }
+  } catch (err) {
+    console.warn("Gateway channel fetch fallback:", err instanceof Error ? err.message : err);
+  }
+
+  return cfg.provider === "tripay" ? DEFAULT_TRIPAY_CHANNELS : DEFAULT_DUITKU_CHANNELS;
+}
+
+async function createGatewayInvoice(params: {
+  orderCode: string;
+  fullName: string;
+  email: string;
+  whatsapp: string;
+  planId: string;
+  planName: string;
+  amount: number;
+  channelCode: string;
+  appBaseUrl: string;
+}): Promise<{
+  gatewayProvider: GatewayProvider;
+  gatewayMethod: string;
+  gatewayReference?: string;
+  paymentUrl?: string;
+  payCode?: string;
+  qrUrl?: string;
+  qrString?: string;
+  gatewayExpiredAt?: number;
+}> {
+  const cfg = getGatewayRuntimeConfig();
+  if (!cfg.configured) {
+    throw new Error("Kredensial Payment Gateway belum lengkap di .env server.");
+  }
+
+  if (cfg.provider === "tripay") {
+    const method = params.channelCode || "QRIS";
+    const amount = Math.round(params.amount);
+    const signature = crypto
+      .createHmac("sha256", cfg.tripayPrivateKey)
+      .update(`${cfg.tripayMerchantCode}${params.orderCode}${amount}`)
+      .digest("hex");
+    const expiredTime = Math.floor(Date.now() / 1000) + 24 * 60 * 60;
+
+    const resp = await fetch(`${cfg.tripayBaseUrl}/transaction/create`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${cfg.tripayApiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        method,
+        merchant_ref: params.orderCode,
+        amount,
+        customer_name: params.fullName,
+        customer_email: params.email,
+        customer_phone: params.whatsapp,
+        order_items: [
+          {
+            sku: `GLM-${params.planId.toUpperCase()}`,
+            name: `Galore Motion ${params.planName}`,
+            price: amount,
+            quantity: 1,
+          },
+        ],
+        callback_url: `${params.appBaseUrl}/api/webhooks/tripay`,
+        return_url: `${params.appBaseUrl}/?order=${encodeURIComponent(params.orderCode)}`,
+        expired_time: expiredTime,
+        signature,
+      }),
+      signal: AbortSignal.timeout(12000),
+    });
+
+    const json = (await resp.json()) as {
+      success?: boolean;
+      message?: string;
+      data?: {
+        reference?: string;
+        checkout_url?: string;
+        pay_code?: string | number | null;
+        qr_url?: string | null;
+        qr_string?: string | null;
+        expired_time?: number;
+      };
+    };
+
+    if (!resp.ok || !json.success || !json.data) {
+      throw new Error(json.message || `Tripay menolak transaksi (${resp.status}).`);
+    }
+
+    return {
+      gatewayProvider: "tripay",
+      gatewayMethod: method,
+      gatewayReference: json.data.reference ? String(json.data.reference) : undefined,
+      paymentUrl: sanitizeGatewayHttpsUrl(json.data.checkout_url),
+      payCode: json.data.pay_code ? String(json.data.pay_code) : undefined,
+      qrUrl: sanitizeGatewayHttpsUrl(json.data.qr_url),
+      qrString: typeof json.data.qr_string === "string" ? json.data.qr_string : undefined,
+      gatewayExpiredAt: json.data.expired_time ? json.data.expired_time * 1000 : expiredTime * 1000,
+    };
+  }
+
+  // Duitku API v2 Direct Inquiry
+  const method = params.channelCode || "SP";
+  const paymentAmount = Math.round(params.amount);
+  const signature = crypto
+    .createHash("md5")
+    .update(`${cfg.duitkuMerchantCode}${params.orderCode}${paymentAmount}${cfg.duitkuApiKey}`)
+    .digest("hex");
+
+  const resp = await fetch(`${cfg.duitkuBaseUrl}/webapi/api/merchant/v2/inquiry`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      merchantCode: cfg.duitkuMerchantCode,
+      paymentAmount,
+      paymentMethod: method,
+      merchantOrderId: params.orderCode,
+      productDetails: `Galore Motion - ${params.planName}`,
+      additionalParam: "",
+      merchantUserInfo: params.email,
+      customerVaName: params.fullName.slice(0, 20) || "Member Galore",
+      email: params.email,
+      phoneNumber: params.whatsapp,
+      callbackUrl: `${params.appBaseUrl}/api/webhooks/duitku`,
+      returnUrl: `${params.appBaseUrl}/?order=${encodeURIComponent(params.orderCode)}`,
+      signature,
+      expiryPeriod: 1440,
+    }),
+    signal: AbortSignal.timeout(12000),
+  });
+
+  const json = (await resp.json()) as {
+    statusCode?: string;
+    statusMessage?: string;
+    Message?: string;
+    reference?: string;
+    paymentUrl?: string;
+    vaNumber?: string;
+    qrString?: string;
+  };
+
+  if (!resp.ok || (json.statusCode && json.statusCode !== "00") || !json.paymentUrl) {
+    throw new Error(json.statusMessage || json.Message || `Duitku menolak transaksi (${resp.status}).`);
+  }
+
+  return {
+    gatewayProvider: "duitku",
+    gatewayMethod: method,
+    gatewayReference: json.reference ? String(json.reference) : undefined,
+    paymentUrl: sanitizeGatewayHttpsUrl(json.paymentUrl),
+    payCode: json.vaNumber ? String(json.vaNumber) : undefined,
+    qrString: typeof json.qrString === "string" && json.qrString ? json.qrString : undefined,
+    gatewayExpiredAt: Date.now() + 24 * 60 * 60 * 1000,
+  };
+}
+
 function readOrders(): StoredMembershipOrder[] {
   try {
     if (!fs.existsSync(MEMBERSHIPS_FILE)) return [];
@@ -633,6 +997,15 @@ function toPublicOrderSummary(order: StoredMembershipOrder) {
     transferDate: order.transferDate,
     notes: order.notes,
     rejectionReason: order.rejectionReason,
+    creditsGranted: order.creditsGranted,
+    gatewayProvider: order.gatewayProvider,
+    gatewayMethod: order.gatewayMethod,
+    gatewayReference: order.gatewayReference,
+    paymentUrl: order.paymentUrl,
+    payCode: order.payCode,
+    qrUrl: order.qrUrl,
+    qrString: order.qrString,
+    gatewayExpiredAt: order.gatewayExpiredAt,
   };
 }
 
@@ -669,7 +1042,15 @@ function generateUniqueOrderCode(existing: StoredMembershipOrder[]): string {
 
 async function createServer() {
   const app = express();
-  app.use(express.json({ limit: "10mb" }));
+  app.use(
+    express.json({
+      limit: "10mb",
+      verify: (req, _res, buf) => {
+        (req as Request & { rawBody?: Buffer }).rawBody = buf;
+      },
+    })
+  );
+  app.use(express.urlencoded({ extended: true }));
 
   // 1. Generate 4 video concepts from topic
   app.post("/api/gemini/ideas", async (req: Request, res: Response) => {
@@ -1246,20 +1627,29 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
   });
 
   // 5. Membership & Payment Configuration
-  app.get("/api/membership/config", (_req: Request, res: Response) => {
+  app.get("/api/membership/config", async (_req: Request, res: Response) => {
+    const gatewayCfg = getGatewayRuntimeConfig();
+    const channels = gatewayCfg.configured ? await getGatewayChannels() : [];
     res.json({
       plans: getMembershipPlans(),
       payment: getPaymentDestination(),
+      gateway: {
+        provider: gatewayCfg.configured ? gatewayCfg.provider : "manual",
+        configured: gatewayCfg.configured,
+        sandbox: gatewayCfg.sandbox,
+        channels,
+      },
     });
   });
 
-  // 6. Register Paid Member Order (does NOT activate member until paid + verified)
-  app.post("/api/membership/register", (req: Request, res: Response) => {
+  // 6. Register Paid Member Order (creates Payment Gateway invoice when configured, else manual bank transfer)
+  app.post("/api/membership/register", async (req: Request, res: Response) => {
     const body = req.body ?? {};
     const fullName = String(body.fullName || "").trim();
     const email = String(body.email || "").trim().toLowerCase();
     const whatsapp = String(body.whatsapp || "").replace(/[^\d+]/g, "").trim();
     const rawPlanId = String(body.planId || "monthly").trim();
+    const paymentChannel = String(body.paymentChannel || "").trim().toUpperCase();
     const planId: StoredPlanId =
       rawPlanId === "yearly" || rawPlanId === "credit_10" || rawPlanId === "credit_20"
         ? rawPlanId
@@ -1283,8 +1673,51 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
     const selectedPlan = plans.find((p) => p.id === planId) || plans[0];
     const orders = readOrders();
     const orderCode = generateUniqueOrderCode(orders);
-    const uniqueCode = crypto.randomInt(105, 995);
     const creditsGranted = "credits" in selectedPlan ? selectedPlan.credits : undefined;
+    const gatewayCfg = getGatewayRuntimeConfig();
+
+    if (gatewayCfg.configured) {
+      try {
+        const invoice = await createGatewayInvoice({
+          orderCode,
+          fullName,
+          email,
+          whatsapp,
+          planId: selectedPlan.id,
+          planName: selectedPlan.name,
+          amount: selectedPlan.price,
+          channelCode: paymentChannel,
+          appBaseUrl: resolvePublicAppBaseUrl(req),
+        });
+
+        const newOrder: StoredMembershipOrder = {
+          orderCode,
+          fullName,
+          email,
+          whatsapp,
+          planId: selectedPlan.id,
+          planLabel: selectedPlan.name,
+          basePrice: selectedPlan.price,
+          uniqueCode: 0,
+          exactAmount: selectedPlan.price,
+          status: "awaiting_payment",
+          createdAt: Date.now(),
+          ...(creditsGranted ? { creditsGranted, creditsRemaining: creditsGranted } : {}),
+          ...invoice,
+        };
+
+        orders.unshift(newOrder);
+        writeOrders(orders);
+        res.json({ order: toPublicOrderSummary(newOrder) });
+        return;
+      } catch (gwErr) {
+        const msg = gwErr instanceof Error ? gwErr.message : "Gagal membuat tagihan Payment Gateway.";
+        res.status(502).json({ error: msg });
+        return;
+      }
+    }
+
+    const uniqueCode = crypto.randomInt(105, 995);
     const newOrder: StoredMembershipOrder = {
       orderCode,
       fullName,
@@ -1297,6 +1730,7 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
       exactAmount: selectedPlan.price + uniqueCode,
       status: "awaiting_payment",
       createdAt: Date.now(),
+      gatewayProvider: "manual",
       ...(creditsGranted ? { creditsGranted, creditsRemaining: creditsGranted } : {}),
     };
 
@@ -1537,6 +1971,185 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
     writeOrders(orders);
     res.json({ ok: true, creditsRemaining: updatedCredits });
   });
+
+  // 9c. Lightweight Payment Status Poll (non-sensitive order status only)
+  app.get("/api/membership/poll/:orderCode", (req: Request, res: Response) => {
+    const code = String(req.params.orderCode || "").trim().toUpperCase();
+    if (!code) {
+      res.status(400).json({ error: "Kode order tidak valid." });
+      return;
+    }
+    const orders = readOrders();
+    const found = orders.find((o) => o.orderCode.toUpperCase() === code);
+    if (!found) {
+      res.status(404).json({ error: "Order tidak ditemukan." });
+      return;
+    }
+    res.json({
+      orderCode: found.orderCode,
+      status: found.status,
+      active: found.status === "active",
+      planLabel: found.planLabel,
+    });
+  });
+
+  // 9d. Tripay Webhook Callback (HMAC-SHA256 rawBody signature verification)
+  const handleTripayWebhook = (req: Request, res: Response) => {
+    const cfg = getGatewayRuntimeConfig();
+    if (!cfg.tripayPrivateKey) {
+      res.status(503).json({ success: false, message: "Tripay belum dikonfigurasi." });
+      return;
+    }
+
+    const incomingSignature = String(req.header("x-callback-signature") || "").trim().toLowerCase();
+    const callbackEvent = String(req.header("x-callback-event") || "").trim().toLowerCase();
+    const rawBodyBuf = (req as Request & { rawBody?: Buffer }).rawBody;
+    const rawPayload = rawBodyBuf ? rawBodyBuf.toString("utf8") : JSON.stringify(req.body ?? {});
+
+    const computedSignature = crypto
+      .createHmac("sha256", cfg.tripayPrivateKey)
+      .update(rawPayload)
+      .digest("hex")
+      .toLowerCase();
+
+    if (!incomingSignature || !timingSafeEqualsText(computedSignature, incomingSignature)) {
+      res.status(403).json({ success: false, message: "Invalid signature" });
+      return;
+    }
+
+    if (callbackEvent && callbackEvent !== "payment_status") {
+      res.json({ success: true });
+      return;
+    }
+
+    const data = (req.body ?? {}) as {
+      reference?: string;
+      merchant_ref?: string;
+      status?: string;
+      total_amount?: number;
+      amount_received?: number;
+      payment_method?: string;
+    };
+
+    const merchantRef = String(data.merchant_ref || "").trim().toUpperCase();
+    const paymentStatus = String(data.status || "").trim().toUpperCase();
+    const orders = readOrders();
+    const idx = orders.findIndex(
+      (o) =>
+        o.orderCode.toUpperCase() === merchantRef ||
+        (data.reference && o.gatewayReference === String(data.reference))
+    );
+
+    if (idx === -1) {
+      res.status(404).json({ success: false, message: "Order tidak ditemukan" });
+      return;
+    }
+
+    const order = orders[idx];
+    if (paymentStatus === "PAID") {
+      const paidTotal = Number(data.total_amount ?? data.amount_received ?? 0);
+      if (paidTotal > 0 && paidTotal < order.basePrice) {
+        res.status(400).json({ success: false, message: "Nominal pembayaran kurang." });
+        return;
+      }
+
+      if (order.status !== "active") {
+        const now = Date.now();
+        orders[idx] = {
+          ...order,
+          status: "active",
+          activatedAt: order.activatedAt || now,
+          confirmedAt: order.confirmedAt || now,
+          memberPass:
+            order.memberPass || `GLM-PRO-${crypto.randomBytes(3).toString("hex").toUpperCase()}`,
+          paymentMethod: `Tripay ${String(data.payment_method || order.gatewayMethod || "Otomatis")}`,
+          amountPaid: paidTotal || order.exactAmount,
+          rejectionReason: undefined,
+        };
+        writeOrders(orders);
+      }
+    }
+
+    res.json({ success: true });
+  };
+  app.post("/api/webhooks/tripay", handleTripayWebhook);
+  app.post("/api/membership/webhook/tripay", handleTripayWebhook);
+
+  // 9e. Duitku Webhook Callback (MD5 signature verification over x-www-form-urlencoded)
+  const handleDuitkuWebhook = (req: Request, res: Response) => {
+    const cfg = getGatewayRuntimeConfig();
+    if (!cfg.duitkuMerchantCode || !cfg.duitkuApiKey) {
+      res.status(503).send("Duitku not configured");
+      return;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const merchantCode = String(body.merchantCode || "").trim();
+    const amount = String(body.amount || "").trim();
+    const merchantOrderId = String(body.merchantOrderId || "").trim();
+    const incomingSignature = String(body.signature || "").trim().toLowerCase();
+    const resultCode = String(body.resultCode || "").trim();
+    const paymentCode = String(body.paymentCode || "").trim();
+
+    if (!merchantCode || !amount || !merchantOrderId || !incomingSignature) {
+      res.status(400).send("Missing parameters");
+      return;
+    }
+
+    if (!timingSafeEqualsText(merchantCode, cfg.duitkuMerchantCode)) {
+      res.status(403).send("Invalid merchant");
+      return;
+    }
+
+    const expectedSignature = crypto
+      .createHash("md5")
+      .update(`${merchantCode}${amount}${merchantOrderId}${cfg.duitkuApiKey}`)
+      .digest("hex")
+      .toLowerCase();
+
+    if (!timingSafeEqualsText(expectedSignature, incomingSignature)) {
+      res.status(403).send("Bad Signature");
+      return;
+    }
+
+    const orders = readOrders();
+    const idx = orders.findIndex(
+      (o) => o.orderCode.toUpperCase() === merchantOrderId.toUpperCase()
+    );
+    if (idx === -1) {
+      res.status(404).send("Order not found");
+      return;
+    }
+
+    const order = orders[idx];
+    if (resultCode === "00") {
+      const paidNum = Number(amount);
+      if (!Number.isFinite(paidNum) || paidNum < order.basePrice) {
+        res.status(400).send("Invalid amount");
+        return;
+      }
+
+      if (order.status !== "active") {
+        const now = Date.now();
+        orders[idx] = {
+          ...order,
+          status: "active",
+          activatedAt: order.activatedAt || now,
+          confirmedAt: order.confirmedAt || now,
+          memberPass:
+            order.memberPass || `GLM-PRO-${crypto.randomBytes(3).toString("hex").toUpperCase()}`,
+          paymentMethod: `Duitku ${paymentCode || order.gatewayMethod || "Otomatis"}`,
+          amountPaid: paidNum,
+          rejectionReason: undefined,
+        };
+        writeOrders(orders);
+      }
+    }
+
+    res.status(200).send("OK");
+  };
+  app.post("/api/webhooks/duitku", handleDuitkuWebhook);
+  app.post("/api/membership/webhook/duitku", handleDuitkuWebhook);
 
   // 10. Admin Verification Console Endpoints (/admingaloremotion)
   app.get("/api/admin/orders", (req: Request, res: Response) => {

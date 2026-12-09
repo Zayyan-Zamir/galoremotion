@@ -1,5 +1,17 @@
-import { useEffect, useState } from "react";
-import { ArrowRight, Check, Copy, Crown, KeyRound, Loader2, ShieldCheck, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import {
+  ArrowRight,
+  Check,
+  Copy,
+  CreditCard,
+  Crown,
+  ExternalLink,
+  KeyRound,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+  X,
+} from "lucide-react";
 import {
   MemberSession,
   MembershipOrderSummary,
@@ -7,6 +19,8 @@ import {
   PaymentConfig,
 } from "../types/membership";
 import { getJson, postJson } from "../utils/apiClient";
+
+export const PENDING_GATEWAY_ORDER_KEY = "galore_pending_gateway_order_v1";
 
 interface MemberCheckoutModalProps {
   open: boolean;
@@ -31,6 +45,15 @@ function formatRupiah(value: number) {
   }).format(value);
 }
 
+function isSafeHttpsUrl(raw: string | undefined): raw is string {
+  if (!raw) return false;
+  try {
+    return new URL(raw).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 export function MemberCheckoutModal({
   open,
   initialTab = "register",
@@ -42,10 +65,13 @@ export function MemberCheckoutModal({
   const [tab, setTab] = useState<"register" | "login">(initialTab);
   const [config, setConfig] = useState<PaymentConfig | null>(null);
   const [planId, setPlanId] = useState<MembershipPlanId>(initialPlanId);
+  const [selectedChannel, setSelectedChannel] = useState<string>("");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isCheckingStatus, setIsCheckingStatus] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [createdOrder, setCreatedOrder] = useState<MembershipOrderSummary | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -60,14 +86,90 @@ export function MemberCheckoutModal({
     setPlanId(initialPlanId);
     setCreatedOrder(null);
     setError(null);
+    setStatusNotice(null);
     getJson<PaymentConfig>("/api/membership/config")
-      .then((res) => setConfig(res))
+      .then((res) => {
+        setConfig(res);
+        const channels = res.gateway?.channels || [];
+        if (res.gateway?.configured && channels.length > 0) {
+          const preferred =
+            channels.find((c) => c.group.toUpperCase().includes("QRIS") || c.code.includes("QRIS")) ||
+            channels[0];
+          setSelectedChannel(preferred.code);
+        }
+      })
       .catch(() => {
         // fallback defaults if config fails temporarily
       });
   }, [open, initialTab, initialPlanId]);
 
+  const checkGatewayOrderActivation = useCallback(
+    async (orderToCheck: MembershipOrderSummary, manualClick = false) => {
+      if (manualClick) {
+        setIsCheckingStatus(true);
+        setStatusNotice(null);
+      }
+      try {
+        const pollRes = await getJson<{
+          orderCode: string;
+          status: string;
+          active: boolean;
+        }>(`/api/membership/poll/${encodeURIComponent(orderToCheck.orderCode)}`);
+
+        if (pollRes.active) {
+          const activeData = await postJson<{ active: boolean; member: MemberSession }>(
+            "/api/membership/activate",
+            { email: orderToCheck.email }
+          );
+          if (activeData.active && activeData.member) {
+            try {
+              localStorage.removeItem(PENDING_GATEWAY_ORDER_KEY);
+            } catch {
+              // ignore storage errors
+            }
+            onMemberActivated(activeData.member);
+            onClose();
+            return;
+          }
+        }
+        if (manualClick) {
+          setStatusNotice("Pembayaran belum tercatat lunas. Jika baru saja bayar, tunggu 3–5 detik lalu cek lagi.");
+        }
+      } catch {
+        if (manualClick) {
+          setStatusNotice("Gagal memeriksa status sementara. Coba lagi sebentar.");
+        }
+      } finally {
+        if (manualClick) {
+          setIsCheckingStatus(false);
+        }
+      }
+    },
+    [onMemberActivated, onClose]
+  );
+
+  // Auto-poll payment status every 4s when waiting on a Payment Gateway invoice
+  useEffect(() => {
+    if (
+      !open ||
+      !createdOrder ||
+      !createdOrder.gatewayProvider ||
+      createdOrder.gatewayProvider === "manual"
+    ) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      void checkGatewayOrderActivation(createdOrder, false);
+    }, 4000);
+
+    return () => window.clearInterval(timer);
+  }, [open, createdOrder, checkGatewayOrderActivation]);
+
   if (!open) return null;
+
+  const isGatewayActive = Boolean(config?.gateway?.configured && config.gateway.provider !== "manual");
+  const gatewayChannels = config?.gateway?.channels || [];
 
   const basePlans = config?.plans || [
     {
@@ -105,7 +207,8 @@ export function MemberCheckoutModal({
     },
   ];
 
-  const plans = planId === "credit_10" || planId === "credit_20" ? [...basePlans, ...creditPlans] : basePlans;
+  const plans =
+    planId === "credit_10" || planId === "credit_20" ? [...basePlans, ...creditPlans] : basePlans;
 
   const handleCopy = async (label: string, text: string) => {
     try {
@@ -120,6 +223,7 @@ export function MemberCheckoutModal({
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setStatusNotice(null);
     setIsSubmitting(true);
     try {
       const data = await postJson<{ order: MembershipOrderSummary }>("/api/membership/register", {
@@ -127,8 +231,22 @@ export function MemberCheckoutModal({
         email,
         whatsapp,
         planId,
+        ...(isGatewayActive && selectedChannel ? { paymentChannel: selectedChannel } : {}),
       });
       setCreatedOrder(data.order);
+      if (data.order.gatewayProvider && data.order.gatewayProvider !== "manual") {
+        try {
+          localStorage.setItem(
+            PENDING_GATEWAY_ORDER_KEY,
+            JSON.stringify({
+              orderCode: data.order.orderCode,
+              email: data.order.email,
+            })
+          );
+        } catch {
+          // ignore storage errors
+        }
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal membuat pendaftaran.");
     } finally {
@@ -157,6 +275,11 @@ export function MemberCheckoutModal({
       setIsActivating(false);
     }
   };
+
+  const isGatewayInvoice =
+    createdOrder?.gatewayProvider === "tripay" || createdOrder?.gatewayProvider === "duitku";
+  const safePaymentUrl = isSafeHttpsUrl(createdOrder?.paymentUrl) ? createdOrder?.paymentUrl : undefined;
+  const safeQrUrl = isSafeHttpsUrl(createdOrder?.qrUrl) ? createdOrder?.qrUrl : undefined;
 
   return (
     <div
@@ -252,7 +375,7 @@ export function MemberCheckoutModal({
                       <span className="font-[var(--font-display)] text-sm font-extrabold text-[#f1f5f9]">
                         {p.name}
                       </span>
-                      {selected && <Check className="h-4 w-4 text-[#00f0ff] shrink-0" />}
+                      {selected && <Check className="h-4 w-4 shrink-0 text-[#00f0ff]" />}
                     </div>
                     <p className="mt-1 font-[var(--font-display)] text-lg font-extrabold text-[#00f0ff] tabular-nums">
                       {formatRupiah(p.price)}
@@ -307,6 +430,32 @@ export function MemberCheckoutModal({
                   className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
                 />
               </div>
+
+              {isGatewayActive && gatewayChannels.length > 0 && (
+                <div>
+                  <label className="mb-1.5 flex items-center justify-between gap-2 text-xs font-extrabold text-[#cbd5e1]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <CreditCard className="h-3.5 w-3.5 text-[#00f0ff]" />
+                      Metode Pembayaran Otomatis
+                    </span>
+                    <span className="text-[11px] font-bold text-[#22ff88]">
+                      Aktif Otomatis{config?.gateway?.sandbox ? " (Sandbox)" : ""}
+                    </span>
+                  </label>
+                  <select
+                    value={selectedChannel}
+                    onChange={(e) => setSelectedChannel(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                  >
+                    {gatewayChannels.map((ch) => (
+                      <option key={ch.code} value={ch.code}>
+                        {ch.name}
+                        {ch.feeText ? ` (${ch.feeText})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
 
             <button
@@ -315,7 +464,11 @@ export function MemberCheckoutModal({
               className="galore-btn flex w-full items-center justify-center gap-2 rounded-xl border-[#00f0ff]/75 bg-[#00f0ff] px-5 py-3 text-sm font-extrabold text-[#060913] shadow-[0_0_20px_rgba(0,240,255,0.4)] disabled:opacity-50"
             >
               {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Crown className="h-4 w-4" />}
-              {isSubmitting ? "Membuat Kode Order..." : "Lanjut ke Instruksi Pembayaran"}
+              {isSubmitting
+                ? "Menyiapkan Tagihan..."
+                : isGatewayActive
+                  ? "Bayar Sekarang · Aktivasi Otomatis"
+                  : "Lanjut ke Instruksi Pembayaran"}
             </button>
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3 text-xs text-[#94a3b8]">
@@ -334,8 +487,113 @@ export function MemberCheckoutModal({
           </form>
         )}
 
-        {/* TAB 1B: PAYMENT INSTRUCTIONS */}
-        {tab === "register" && createdOrder && (
+        {/* TAB 1B: PAYMENT INSTRUCTIONS (GATEWAY OR MANUAL) */}
+        {tab === "register" && createdOrder && isGatewayInvoice && (
+          <div className="mt-5 space-y-4">
+            <div className="rounded-2xl border border-[#00f0ff]/45 bg-[#071824] p-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-extrabold text-[#00f0ff]">
+                  Tagihan Otomatis Siap · Menunggu Pembayaran
+                </span>
+                <span className="font-mono font-bold text-[#f1f5f9] tabular-nums">
+                  {createdOrder.orderCode}
+                </span>
+              </div>
+              <p className="mt-1 text-[#cbd5e1]">
+                Begitu pembayaran berhasil, status Member langsung aktif otomatis tanpa perlu tunggu admin.
+              </p>
+            </div>
+
+            <div className="space-y-3 rounded-2xl border border-white/15 bg-[#080c17] p-4 text-xs">
+              <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
+                <div>
+                  <span className="text-[#94a3b8]">Total Pembayaran</span>
+                  <p className="mt-0.5 font-[var(--font-display)] text-xl font-extrabold text-[#facc15] tabular-nums">
+                    {formatRupiah(createdOrder.exactAmount)}
+                  </p>
+                </div>
+                <span className="rounded-lg border border-white/15 bg-[#141c31] px-2.5 py-1 font-mono font-bold text-[#00f0ff]">
+                  {createdOrder.gatewayMethod}
+                </span>
+              </div>
+
+              {safeQrUrl && (
+                <div className="flex flex-col items-center rounded-xl bg-white p-3">
+                  <img
+                    src={safeQrUrl}
+                    alt="QRIS Pembayaran Galore Motion"
+                    className="h-44 w-44 object-contain"
+                  />
+                  <span className="mt-1.5 text-[11px] font-bold text-[#0f172a]">
+                    Scan QRIS via GoPay, OVO, DANA, ShopeePay, atau M-Banking
+                  </span>
+                </div>
+              )}
+
+              {createdOrder.payCode && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-white/15 bg-[#0d1426] p-3">
+                  <div>
+                    <span className="text-[#94a3b8]">Nomor VA / Kode Bayar</span>
+                    <p className="mt-0.5 font-mono text-base font-extrabold text-[#00f0ff] tabular-nums">
+                      {createdOrder.payCode}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy("payCode", createdOrder.payCode || "")}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-[#141c31] px-3 py-1.5 font-extrabold text-[#f1f5f9] hover:border-[#00f0ff]"
+                  >
+                    <Copy className="h-3.5 w-3.5 text-[#00f0ff]" />
+                    {copiedField === "payCode" ? "Tersalin" : "Salin Kode"}
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#94a3b8]">Email Aktivasi</span>
+                <span className="font-semibold text-[#cbd5e1]">{createdOrder.email}</span>
+              </div>
+            </div>
+
+            {statusNotice && (
+              <div className="rounded-xl border border-[#facc15]/40 bg-[#261f08] px-3.5 py-2.5 text-xs font-semibold text-[#fde047]">
+                {statusNotice}
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2.5 sm:flex-row">
+              {safePaymentUrl && (
+                <a
+                  href={safePaymentUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="galore-btn flex flex-1 items-center justify-center gap-2 rounded-xl border-[#00f0ff]/75 bg-[#00f0ff] px-5 py-3 text-sm font-extrabold text-[#060913] shadow-[0_0_20px_rgba(0,240,255,0.35)]"
+                >
+                  Buka Halaman Pembayaran
+                  <ExternalLink className="h-4 w-4" />
+                </a>
+              )}
+              <button
+                type="button"
+                disabled={isCheckingStatus}
+                onClick={() => void checkGatewayOrderActivation(createdOrder, true)}
+                className="galore-btn flex items-center justify-center gap-2 rounded-xl border-[#22ff88]/70 bg-[#22ff88] px-4 py-3 text-xs font-extrabold text-[#060913] disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isCheckingStatus ? "animate-spin" : ""}`} />
+                Cek Status Bayar
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreatedOrder(null)}
+                className="galore-btn rounded-xl border-white/20 bg-[#141c31] px-4 py-3 text-xs font-extrabold text-[#cbd5e1]"
+              >
+                Ubah Paket
+              </button>
+            </div>
+          </div>
+        )}
+
+        {tab === "register" && createdOrder && !isGatewayInvoice && (
           <div className="mt-5 space-y-4">
             <div className="rounded-2xl border border-[#22ff88]/45 bg-[#091c16] p-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
