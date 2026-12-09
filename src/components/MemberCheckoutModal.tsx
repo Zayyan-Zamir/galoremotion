@@ -83,7 +83,12 @@ export function MemberCheckoutModal({
   useEffect(() => {
     if (!open) return;
     setTab(initialTab);
-    setPlanId(initialPlanId);
+    const safeInitialPlan: MembershipPlanId =
+      typeof initialPlanId === "string" &&
+      ["monthly", "yearly", "credit_10", "credit_20"].includes(initialPlanId)
+        ? initialPlanId
+        : "yearly";
+    setPlanId(safeInitialPlan);
     setCreatedOrder(null);
     setError(null);
     setStatusNotice(null);

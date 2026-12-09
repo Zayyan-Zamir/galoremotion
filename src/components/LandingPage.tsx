@@ -919,7 +919,7 @@ export function LandingPage({
             <div className="mt-6 space-y-2.5">
               <button
                 type="button"
-                onClick={onRequestPaidMember}
+                onClick={() => onRequestPaidMember()}
                 className="galore-btn flex w-full items-center justify-center gap-2 rounded-xl border-[#00f0ff]/75 bg-[#00f0ff] px-4 py-3 text-xs font-extrabold text-[#060913] shadow-[0_0_20px_rgba(0,240,255,0.4)] sm:text-sm"
               >
                 {tier === "member" ? "Buka Studio Member" : "Daftar Member"}
@@ -928,7 +928,7 @@ export function LandingPage({
 
               <button
                 type="button"
-                onClick={onGoConfirmation}
+                onClick={() => onGoConfirmation()}
                 className="block w-full text-center text-xs font-bold text-[#94a3b8] transition hover:text-[#22ff88]"
               >
                 Sudah bayar? Konfirmasi & aktivasi di <span className="underline">/konfirmasi</span>

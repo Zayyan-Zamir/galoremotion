@@ -302,7 +302,9 @@ export default function App() {
   };
 
   const openConfirmationView = (prefill?: ConfirmationPrefill) => {
-    if (prefill) setConfirmationPrefill(prefill);
+    if (prefill && typeof prefill === "object" && !("nativeEvent" in prefill)) {
+      setConfirmationPrefill(prefill);
+    }
     navigatePath("/konfirmasi", "konfirmasi");
   };
 
@@ -315,7 +317,11 @@ export default function App() {
       openStudioView(1, false);
       return;
     }
-    setCheckoutPlanId(planId);
+    const safePlanId: MembershipPlanId =
+      typeof planId === "string" && ["monthly", "yearly", "credit_10", "credit_20"].includes(planId)
+        ? planId
+        : "yearly";
+    setCheckoutPlanId(safePlanId);
     setCheckoutTab("register");
     setCheckoutOpen(true);
   };
@@ -614,7 +620,7 @@ export default function App() {
             tier={tier}
             trialExportsUsed={trialExportsUsed}
             onStartTrial={handleStartTrial}
-            onRequestPaidMember={handleRequestPaidMember}
+            onRequestPaidMember={() => handleRequestPaidMember("yearly")}
             onGoConfirmation={() => openConfirmationView()}
             onSelectDemoStyle={handleSelectDemoStyle}
           />
