@@ -5,6 +5,7 @@ import { ConfirmationPage, ConfirmationPrefill } from "./components/Confirmation
 import { LandingPage, MembershipTier } from "./components/LandingPage";
 import { MemberCheckoutModal, PENDING_GATEWAY_ORDER_KEY } from "./components/MemberCheckoutModal";
 import { ProjectsDrawer } from "./components/ProjectsDrawer";
+import { PromoVideoPage } from "./components/PromoVideoPage";
 import { StepPreviewExport } from "./components/StepPreviewExport";
 import { StepScriptAudio } from "./components/StepScriptAudio";
 import { StepStyleBrand } from "./components/StepStyleBrand";
@@ -22,7 +23,7 @@ const TRIAL_EXPORTS_STORAGE_KEY = "galore_motion_trial_exports_v1";
 const TRIAL_STARTED_STORAGE_KEY = "galore_motion_trial_started_v1";
 const TRIAL_DURATION_MS = 3 * 24 * 60 * 60 * 1000;
 
-type AppView = "beranda" | "studio" | "konfirmasi" | "admin";
+type AppView = "beranda" | "studio" | "konfirmasi" | "admin" | "promo";
 type StudioStep = 1 | 2 | 3 | 4;
 
 const STEPS: { id: StudioStep; label: string }[] = [
@@ -50,6 +51,7 @@ function resolveInitialView(): AppView {
   const path = window.location.pathname.toLowerCase().replace(/\/+$/, "") || "/";
   if (path === "/konfirmasi") return "konfirmasi";
   if (path === "/admingaloremotion") return "admin";
+  if (path === "/promo") return "promo";
   if (path === "/app") return "studio";
   return "beranda";
 }
@@ -270,7 +272,7 @@ export default function App() {
   };
 
   const navigatePath = (
-    targetUrl: "/" | "/app" | "/app?trial" | "/konfirmasi" | "/admingaloremotion",
+    targetUrl: "/" | "/app" | "/app?trial" | "/konfirmasi" | "/admingaloremotion" | "/promo",
     nextView: AppView
   ) => {
     if (typeof window !== "undefined") {
@@ -306,6 +308,10 @@ export default function App() {
       setConfirmationPrefill(prefill);
     }
     navigatePath("/konfirmasi", "konfirmasi");
+  };
+
+  const openPromoView = () => {
+    navigatePath("/promo", "promo");
   };
 
   const handleStartTrial = () => {
@@ -615,6 +621,8 @@ export default function App() {
 
         {view === "admin" && <AdminOrdersPage onBackBeranda={openBerandaView} />}
 
+        {view === "promo" && <PromoVideoPage onBackBeranda={openBerandaView} />}
+
         {view === "beranda" && (
           <LandingPage
             tier={tier}
@@ -841,6 +849,17 @@ export default function App() {
               className="hover:text-[#00f0ff]"
             >
               Konfirmasi Pembayaran
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="/promo"
+              onClick={(e) => {
+                e.preventDefault();
+                openPromoView();
+              }}
+              className="hover:text-[#00f0ff]"
+            >
+              Video Promo
             </a>
           </div>
         </div>
