@@ -20,7 +20,13 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { DEFAULT_SEC_PER_SCENE, MAX_SCENES, SPEAKING_STYLES, VOICE_OPTIONS } from "../data/presets";
+import {
+  CHATTERBOX_PRESETS,
+  DEFAULT_SEC_PER_SCENE,
+  MAX_SCENES,
+  SPEAKING_STYLES,
+  VOICE_OPTIONS,
+} from "../data/presets";
 import {
   base64ToBlob,
   decodeMediaBlobToAudioBuffer,
@@ -30,12 +36,14 @@ import {
 } from "../engine/audioEngine";
 import { ILLUSTRATION_2D_OPTIONS, inferIllustration2d } from "../engine/illustration2d";
 import {
+  ChatterboxPresetId,
   Illustration2dId,
   MotionPreset,
   MotionProject,
   SceneItem,
   SceneMood,
   SfxCue,
+  TtsEngineMode,
   VideoIdea,
   VoiceName,
 } from "../types/motion";
@@ -108,11 +116,16 @@ export function StepScriptAudio({
   const [studioRecordSec, setStudioRecordSec] = useState(0);
   const [studioMicLevel, setStudioMicLevel] = useState(0);
   const [audioError, setAudioError] = useState<string | null>(null);
-  const [ttsMode, setTtsMode] = useState<"auto" | "edge">("auto");
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const [bulkSceneText, setBulkSceneText] = useState("");
+  const [isRecordingCloneSample, setIsRecordingCloneSample] = useState(false);
+  const [isProcessingCloneSample, setIsProcessingCloneSample] = useState(false);
+
+  const ttsMode: TtsEngineMode = project.ttsEngine || "auto";
+  const chatterboxPreset: ChatterboxPresetId = project.chatterboxPreset || "default";
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const cloneSampleRecorderRef = useRef<MediaRecorder | null>(null);
   const studioRecorderRef = useRef<MediaRecorder | null>(null);
   const studioTimerRef = useRef<number | null>(null);
   const studioLevelRafRef = useRef<number | null>(null);
@@ -223,20 +236,87 @@ export function StepScriptAudio({
   interface TtsApiResponse {
     audioBase64?: string;
     mimeType?: string;
-    engine?: "gemini" | "free" | "edge";
+    engine?: "gemini" | "chatterbox" | "free" | "edge";
     cached?: boolean;
     fallbackUsed?: boolean;
   }
 
   const formatEngineNotice = (res: TtsApiResponse, count: number): string => {
     const engineLabel =
-      res.engine === "free" || res.engine === "edge"
-        ? res.fallbackUsed
-          ? "Suara Indonesia Gratis (cadangan otomatis saat Gemini limit)"
-          : "Suara Indonesia Gratis (tanpa kuota Gemini)"
-        : "Gemini AI TTS";
-    const cacheTag = res.cached ? " · Dari Cache Server (0 kuota)" : " · 1 Request Hemat Kuota";
+      res.engine === "chatterbox"
+        ? project.voiceSampleDataUrl
+          ? "Chatterbox Indonesia (Voice Cloning Aktif)"
+          : "Chatterbox Indonesia (Tanpa Limit)"
+        : res.engine === "free" || res.engine === "edge"
+          ? res.fallbackUsed
+            ? "Suara Indonesia Gratis (cadangan otomatis saat server sibuk)"
+            : "Suara Indonesia Gratis (tanpa kuota Gemini)"
+          : "Gemini AI TTS";
+    const cacheTag = res.cached ? " · Dari Cache Server (0 kuota)" : " · Hemat Kuota";
     return `Suara untuk ${count} scene siap via ${engineLabel}${cacheTag}.`;
+  };
+
+  const handleCloneSampleUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setAudioError(null);
+    setIsProcessingCloneSample(true);
+    try {
+      const audioBuffer = await decodeMediaBlobToAudioBuffer(file);
+      const clipEnd = Math.min(audioBuffer.duration, 12);
+      const { dataUrl, durationSec } = await sliceAudioBufferToWavDataUrl(audioBuffer, 0, clipEnd);
+      onUpdateProject({
+        voiceSampleDataUrl: dataUrl,
+        voiceSampleName: `${file.name} (${durationSec.toFixed(1)} dtk)`,
+      });
+      setVoiceNotice(`Sampel suara "${file.name}" siap untuk kloning narator Chatterbox Indonesia.`);
+    } catch {
+      setAudioError("Gagal membaca file sampel suara. Gunakan file WAV, MP3, M4A, atau OGG.");
+    } finally {
+      setIsProcessingCloneSample(false);
+    }
+  };
+
+  const toggleCloneSampleRecording = async () => {
+    if (isRecordingCloneSample && cloneSampleRecorderRef.current) {
+      cloneSampleRecorderRef.current.stop();
+      setIsRecordingCloneSample(false);
+      return;
+    }
+    try {
+      setAudioError(null);
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      const chunks: BlobPart[] = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunks.push(ev.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        setIsProcessingCloneSample(true);
+        try {
+          const blob = new Blob(chunks, { type: "audio/webm" });
+          const audioBuffer = await decodeMediaBlobToAudioBuffer(blob);
+          const clipEnd = Math.min(audioBuffer.duration, 12);
+          const { dataUrl, durationSec } = await sliceAudioBufferToWavDataUrl(audioBuffer, 0, clipEnd);
+          onUpdateProject({
+            voiceSampleDataUrl: dataUrl,
+            voiceSampleName: `Rekaman Mikrofon (${durationSec.toFixed(1)} dtk)`,
+          });
+          setVoiceNotice("Sampel suara rekaman mikrofon siap untuk kloning narator Chatterbox Indonesia.");
+        } catch {
+          setAudioError("Rekaman terlalu pendek atau gagal diproses.");
+        } finally {
+          setIsProcessingCloneSample(false);
+        }
+      };
+      cloneSampleRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecordingCloneSample(true);
+    } catch {
+      setAudioError("Izin mikrofon ditolak atau tidak tersedia.");
+    }
   };
 
   const generateVoiceForScene = async (scene: SceneItem): Promise<{ scene: SceneItem; res: TtsApiResponse }> => {
@@ -245,6 +325,8 @@ export function StepScriptAudio({
       voiceName: project.voiceName,
       speakingStyle: project.speakingStyle,
       ttsMode,
+      chatterboxPreset,
+      referenceAudioDataUrl: ttsMode === "chatterbox" ? project.voiceSampleDataUrl : undefined,
     });
     if (!data.audioBase64) {
       throw new Error("Suara tidak dihasilkan oleh server AI.");
@@ -336,8 +418,8 @@ export function StepScriptAudio({
         return;
       }
 
-      // Process in safe chunks of up to 12 scenes so long videos (up to 150 scenes) never time out
-      const CHUNK_SIZE = 12;
+      // Process in safe chunks (3 scenes/batch for Chatterbox, 12 scenes/batch for Gemini/Edge)
+      const CHUNK_SIZE = ttsMode === "chatterbox" ? 3 : 12;
       let latestScenes = [...project.scenes];
       let lastRes: TtsApiResponse | null = null;
       const totalChunks = Math.ceil(targetScenes.length / CHUNK_SIZE);
@@ -345,7 +427,9 @@ export function StepScriptAudio({
       for (let c = 0; c < totalChunks; c++) {
         const chunk = targetScenes.slice(c * CHUNK_SIZE, (c + 1) * CHUNK_SIZE);
         if (totalChunks > 1) {
-          setVoiceNotice(`Membuat suara narator AI (bagian ${c + 1}/${totalChunks}, ${chunk.length} scene)...`);
+          setVoiceNotice(
+            `Membuat suara narator ${ttsMode === "chatterbox" ? "Chatterbox Indonesia" : "AI"} (bagian ${c + 1}/${totalChunks}, ${chunk.length} scene)...`
+          );
         }
 
         if (chunk.length === 1) {
@@ -363,6 +447,8 @@ export function StepScriptAudio({
           voiceName: project.voiceName,
           speakingStyle: project.speakingStyle,
           ttsMode,
+          chatterboxPreset,
+          referenceAudioDataUrl: ttsMode === "chatterbox" ? project.voiceSampleDataUrl : undefined,
         });
         lastRes = res;
 
@@ -729,23 +815,45 @@ export function StepScriptAudio({
 
         <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
           <div className="grid flex-1 gap-4 sm:grid-cols-3">
-            <div>
-              <label htmlFor="voice-select" className="mb-1.5 block text-xs font-extrabold text-[#cbd5e1]">
-                Suara Narator AI
-              </label>
-              <select
-                id="voice-select"
-                value={project.voiceName}
-                onChange={(e) => onUpdateProject({ voiceName: e.target.value as VoiceName })}
-                className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
-              >
-                {VOICE_OPTIONS.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {ttsMode === "chatterbox" ? (
+              <div>
+                <label htmlFor="chatterbox-preset" className="mb-1.5 block text-xs font-extrabold text-[#cbd5e1]">
+                  Gaya Narator Chatterbox
+                </label>
+                <select
+                  id="chatterbox-preset"
+                  value={chatterboxPreset}
+                  onChange={(e) =>
+                    onUpdateProject({ chatterboxPreset: e.target.value as ChatterboxPresetId })
+                  }
+                  className="w-full rounded-xl border border-[#22ff88]/40 bg-[#070912] px-3.5 py-2.5 text-sm font-semibold text-[#f1f5f9] focus:border-[#22ff88] focus:outline-none"
+                >
+                  {CHATTERBOX_PRESETS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div>
+                <label htmlFor="voice-select" className="mb-1.5 block text-xs font-extrabold text-[#cbd5e1]">
+                  Suara Narator AI
+                </label>
+                <select
+                  id="voice-select"
+                  value={project.voiceName}
+                  onChange={(e) => onUpdateProject({ voiceName: e.target.value as VoiceName })}
+                  className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                >
+                  {VOICE_OPTIONS.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div>
               <label htmlFor="speaking-style" className="mb-1.5 block text-xs font-extrabold text-[#cbd5e1]">
@@ -772,11 +880,17 @@ export function StepScriptAudio({
               <select
                 id="tts-mode"
                 value={ttsMode}
-                onChange={(e) => setTtsMode(e.target.value === "edge" ? "edge" : "auto")}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const next: TtsEngineMode =
+                    val === "chatterbox" ? "chatterbox" : val === "edge" ? "edge" : "auto";
+                  onUpdateProject({ ttsEngine: next });
+                }}
                 className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
               >
                 <option value="auto">Auto (Gemini + Cadangan Gratis)</option>
-                <option value="edge">Suara Gratis (Tanpa Limit)</option>
+                <option value="chatterbox">Chatterbox Indonesia (Gratis + Voice Clone)</option>
+                <option value="edge">Suara Cepat Gratis (Tanpa Limit)</option>
               </select>
             </div>
           </div>
@@ -802,10 +916,80 @@ export function StepScriptAudio({
                 ? "Membuat Suara AI..."
                 : readyVoices > 0 && readyVoices < project.scenes.length
                 ? `Isi ${project.scenes.length - readyVoices} Scene Kosong`
-                : `Generate suara ${project.voiceName}`}
+                : ttsMode === "chatterbox"
+                  ? "Generate Chatterbox ID"
+                  : `Generate suara ${project.voiceName}`}
             </button>
           </div>
         </div>
+
+        {/* Chatterbox Indonesia Voice Cloning Sample Picker */}
+        {ttsMode === "chatterbox" && (
+          <div className="mt-4 rounded-2xl border border-[#22ff88]/35 bg-[#091916] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-extrabold text-[#bbf7d0]">
+                  Chatterbox Indonesia · Kloning Suara Narator Bebas (Opsional)
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#94a3b8]">
+                  Kosongkan untuk memakai suara default Indonesia, atau unggah/rekam 5–12 detik contoh suara narator mana pun untuk ditiru di semua scene.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#22ff88]/50 bg-[#0d2822] px-3 py-1.5 text-xs font-extrabold text-[#bbf7d0] transition hover:bg-[#22ff88] hover:text-[#060913]">
+                  {isProcessingCloneSample ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5" />
+                  )}
+                  Unggah Contoh Suara
+                  <input
+                    type="file"
+                    accept="audio/*,.wav,.mp3,.m4a,.ogg"
+                    onChange={handleCloneSampleUpload}
+                    disabled={isProcessingCloneSample}
+                    className="hidden"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  onClick={toggleCloneSampleRecording}
+                  disabled={isProcessingCloneSample}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                    isRecordingCloneSample
+                      ? "border-[#ff2e93] bg-[#ff2e93] text-white"
+                      : "border-white/20 bg-[#141c31] text-[#f1f5f9] hover:border-[#ff2e93]/70"
+                  }`}
+                >
+                  {isRecordingCloneSample ? (
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                  ) : (
+                    <Mic className="h-3.5 w-3.5 text-[#ff2e93]" />
+                  )}
+                  {isRecordingCloneSample ? "Stop Contoh" : "Rekam Contoh 5-10 dtk"}
+                </button>
+              </div>
+            </div>
+
+            {project.voiceSampleDataUrl && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#22ff88]/30 bg-[#06110e] px-3 py-2 text-xs">
+                <span className="font-bold text-[#22ff88]">
+                  Sampel aktif: {project.voiceSampleName || "Contoh Suara Kustom"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onUpdateProject({ voiceSampleDataUrl: undefined, voiceSampleName: undefined })}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-[#ff8ac2] hover:bg-[#ff2e93]/15"
+                >
+                  <X className="h-3 w-3" />
+                  Pakai Suara Default
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Collapsible API Key Server Mode Info (no client-side key input for security) */}
         <div className="mt-5 rounded-2xl border border-[#00f0ff]/25 bg-[#090f1d]">
@@ -820,10 +1004,10 @@ export function StepScriptAudio({
               </span>
               <div>
                 <p className="text-xs font-extrabold text-[#f1f5f9]">
-                  Mode Hemat Kuota + Cadangan Neural Gratis aktif
+                  Mode Hemat Kuota + Chatterbox Indonesia aktif
                 </p>
                 <p className="text-[11px] text-[#94a3b8]">
-                  Semua scene digabung menjadi 1 request, di-cache di server, dan otomatis beralih ke Neural Indonesia gratis jika kuota Gemini habis.
+                  Scene digabung per batch, di-cache di server, dan bisa memakai model open-source Chatterbox Indonesia untuk kloning narator tanpa limit.
                 </p>
               </div>
             </div>

@@ -132,16 +132,22 @@ async function generateTtsWithRetry(
 interface CachedTtsEntry {
   audioBase64: string;
   mimeType: string;
-  engine: "gemini" | "free";
+  engine: "gemini" | "chatterbox" | "free";
 }
 
 const TTS_CACHE = new Map<string, CachedTtsEntry>();
 const MAX_TTS_CACHE_ITEMS = 100;
 
-function getTtsCacheKey(mode: string, voiceName: string, speakingStyle: string, text: string): string {
+function getTtsCacheKey(
+  mode: string,
+  voiceName: string,
+  speakingStyle: string,
+  text: string,
+  extra = ""
+): string {
   return crypto
     .createHash("sha256")
-    .update(`${mode}|${voiceName}|${speakingStyle}|${text.trim()}`)
+    .update(`${mode}|${voiceName}|${speakingStyle}|${extra}|${text.trim()}`)
     .digest("hex");
 }
 
@@ -205,7 +211,7 @@ async function fetchFreeTtsChunk(chunk: string, speed: string): Promise<Buffer> 
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
           Referer: "https://translate.google.com/",
         },
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(5000),
       });
       if (!resp.ok) {
         throw new Error(`Free TTS HTTP ${resp.status}`);
@@ -239,16 +245,240 @@ async function synthesizeFreeIndonesianTts(
     throw new Error("Teks narasi kosong.");
   }
 
+  // Fetch up to 4 chunks concurrently to avoid Cloudflare 524 timeouts on longer scripts
   const buffers: Buffer[] = [];
-  for (const chunk of chunks) {
-    const buf = await fetchFreeTtsChunk(chunk, speed);
-    buffers.push(buf);
+  const CONCURRENCY = 4;
+  for (let i = 0; i < chunks.length; i += CONCURRENCY) {
+    const slice = chunks.slice(i, i + CONCURRENCY);
+    const batchResults = await Promise.all(slice.map((chunk) => fetchFreeTtsChunk(chunk, speed)));
+    buffers.push(...batchResults);
   }
 
   const merged = Buffer.concat(buffers);
   return {
     audioBase64: merged.toString("base64"),
     mimeType: "audio/mpeg",
+  };
+}
+
+function findWavDataOffset(buf: Buffer): { dataOffset: number; dataSize: number } | null {
+  if (buf.length < 44 || buf.toString("ascii", 0, 4) !== "RIFF" || buf.toString("ascii", 8, 12) !== "WAVE") {
+    return null;
+  }
+  let offset = 12;
+  while (offset + 8 <= buf.length) {
+    const id = buf.toString("ascii", offset, offset + 4);
+    const size = buf.readUInt32LE(offset + 4);
+    if (id === "data") {
+      return { dataOffset: offset + 8, dataSize: Math.min(size, buf.length - (offset + 8)) };
+    }
+    offset += 8 + size + (size % 2);
+  }
+  return null;
+}
+
+function mergeWavBuffers(buffers: Buffer[]): Buffer {
+  if (buffers.length === 0) return Buffer.alloc(0);
+  if (buffers.length === 1) return buffers[0];
+
+  const firstMeta = findWavDataOffset(buffers[0]);
+  if (!firstMeta) return buffers[0];
+
+  const header = Buffer.from(buffers[0].subarray(0, firstMeta.dataOffset));
+  const pcmParts: Buffer[] = [];
+
+  for (const buf of buffers) {
+    const meta = findWavDataOffset(buf);
+    if (meta && meta.dataSize > 0) {
+      pcmParts.push(buf.subarray(meta.dataOffset, meta.dataOffset + meta.dataSize));
+    }
+  }
+
+  const totalPcmSize = pcmParts.reduce((acc, p) => acc + p.length, 0);
+  // Update RIFF chunk size (offset 4) and "data" subchunk size (last 4 bytes of header)
+  header.writeUInt32LE(header.length - 8 + totalPcmSize, 4);
+  header.writeUInt32LE(totalPcmSize, header.length - 4);
+  return Buffer.concat([header, ...pcmParts]);
+}
+
+function getChatterboxTuning(preset: string, speakingStyle: string) {
+  switch (preset) {
+    case "ekspresif":
+      return { exaggeration: 0.78, temperature: 0.86, cfgWeight: 0.45 };
+    case "santai":
+      return { exaggeration: 0.4, temperature: 0.72, cfgWeight: 0.56 };
+    case "tegas":
+      return { exaggeration: 0.65, temperature: 0.65, cfgWeight: 0.66 };
+    default: {
+      const lower = speakingStyle.toLowerCase();
+      if (lower.includes("upbeat") || lower.includes("enthusiastic")) {
+        return { exaggeration: 0.75, temperature: 0.85, cfgWeight: 0.46 };
+      }
+      if (lower.includes("calm") || lower.includes("reflective")) {
+        return { exaggeration: 0.4, temperature: 0.72, cfgWeight: 0.55 };
+      }
+      return { exaggeration: 0.5, temperature: 0.8, cfgWeight: 0.5 };
+    }
+  }
+}
+
+function decodeDataUrlBytes(dataUrl: string): { buffer: Buffer; mimeType: string; ext: string } | null {
+  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/i);
+  if (!match) return null;
+  const mimeType = match[1].toLowerCase();
+  const buffer = Buffer.from(match[2], "base64");
+  if (buffer.length < 128) return null;
+  const ext = mimeType.includes("wav")
+    ? "wav"
+    : mimeType.includes("mpeg") || mimeType.includes("mp3")
+      ? "mp3"
+      : mimeType.includes("ogg")
+        ? "ogg"
+        : "wav";
+  return { buffer, mimeType, ext };
+}
+
+async function synthesizeChatterboxIndonesianTts(params: {
+  text: string;
+  speakingStyle: string;
+  chatterboxPreset?: string;
+  referenceAudioDataUrl?: string;
+}): Promise<{ audioBase64: string; mimeType: string }> {
+  const baseUrl = (
+    process.env.CHATTERBOX_TTS_URL?.trim() || "https://abdasis-chatterbox-indonesian-grandhigh.hf.space"
+  ).replace(/\/+$/, "");
+  const apiKey = process.env.CHATTERBOX_API_KEY?.trim() || "";
+  const isGradio =
+    baseUrl.includes(".hf.space") ||
+    baseUrl.includes(":7860") ||
+    process.env.CHATTERBOX_API_TYPE?.toLowerCase() === "gradio";
+
+  const chunks = splitTtsChunks(params.text.slice(0, 1800), 260);
+  if (chunks.length === 0) {
+    throw new Error("Teks narasi kosong.");
+  }
+
+  const tuning = getChatterboxTuning(params.chatterboxPreset || "default", params.speakingStyle);
+  const authHeaders: Record<string, string> = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+  const decodedSample = params.referenceAudioDataUrl ? decodeDataUrlBytes(params.referenceAudioDataUrl) : null;
+
+  if (!isGradio) {
+    // Self-hosted FastAPI Chatterbox Indonesia worker (workers/chatterbox-indonesia/app.py)
+    const wavBuffers: Buffer[] = [];
+    for (const chunk of chunks) {
+      const resp = await fetch(`${baseUrl}/synthesize`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...authHeaders,
+        },
+        body: JSON.stringify({
+          text: chunk,
+          preset: params.chatterboxPreset || "default",
+          exaggeration: tuning.exaggeration,
+          temperature: tuning.temperature,
+          cfgWeight: tuning.cfgWeight,
+          referenceAudioBase64: decodedSample ? decodedSample.buffer.toString("base64") : undefined,
+          referenceMimeType: decodedSample?.mimeType,
+        }),
+        signal: AbortSignal.timeout(35000),
+      });
+      if (!resp.ok) {
+        throw new Error(`Chatterbox worker HTTP ${resp.status}`);
+      }
+      const ctype = (resp.headers.get("content-type") || "").toLowerCase();
+      if (ctype.includes("application/json")) {
+        const j = (await resp.json()) as { audioBase64?: string };
+        if (!j.audioBase64) throw new Error("Chatterbox worker mengembalikan JSON kosong.");
+        wavBuffers.push(Buffer.from(j.audioBase64, "base64"));
+      } else {
+        wavBuffers.push(Buffer.from(await resp.arrayBuffer()));
+      }
+    }
+    const merged = mergeWavBuffers(wavBuffers);
+    return { audioBase64: merged.toString("base64"), mimeType: "audio/wav" };
+  }
+
+  // Gradio 5 API (e.g. abdasis-chatterbox-indonesian-grandhigh.hf.space or private Gradio space)
+  let promptFileData: { path: string; meta: { _type: "gradio.FileData" } } | null = null;
+  if (decodedSample) {
+    const form = new FormData();
+    const blob = new Blob([new Uint8Array(decodedSample.buffer)], { type: decodedSample.mimeType });
+    form.append("files", blob, `ref_voice.${decodedSample.ext}`);
+    const upRes = await fetch(`${baseUrl}/gradio_api/upload`, {
+      method: "POST",
+      headers: authHeaders,
+      body: form,
+      signal: AbortSignal.timeout(15000),
+    });
+    if (upRes.ok) {
+      const uploadedPaths = (await upRes.json()) as unknown;
+      if (Array.isArray(uploadedPaths) && typeof uploadedPaths[0] === "string") {
+        promptFileData = {
+          path: uploadedPaths[0],
+          meta: { _type: "gradio.FileData" },
+        };
+      }
+    }
+  }
+
+  const wavBuffers: Buffer[] = [];
+  for (const chunk of chunks) {
+    const callRes = await fetch(`${baseUrl}/gradio_api/call/predict`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders,
+      },
+      body: JSON.stringify({
+        data: [chunk, promptFileData, tuning.exaggeration, tuning.temperature, 0, tuning.cfgWeight],
+      }),
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!callRes.ok) {
+      throw new Error(`Chatterbox Gradio HTTP ${callRes.status}`);
+    }
+    const callJson = (await callRes.json()) as { event_id?: string };
+    if (!callJson.event_id) {
+      throw new Error("Chatterbox Gradio tidak mengembalikan event_id.");
+    }
+
+    const sseRes = await fetch(`${baseUrl}/gradio_api/call/predict/${callJson.event_id}`, {
+      headers: authHeaders,
+      signal: AbortSignal.timeout(38000),
+    });
+    if (!sseRes.ok) {
+      throw new Error(`Chatterbox Gradio stream HTTP ${sseRes.status}`);
+    }
+    const sseText = await sseRes.text();
+    const completeMatch = sseText.match(/event:\s*complete[\s\S]*?data:\s*(\[[\s\S]*?\])(?:\r?\n|$)/);
+    if (!completeMatch) {
+      throw new Error("Chatterbox Gradio belum selesai merender suara.");
+    }
+    const outputs = JSON.parse(completeMatch[1]) as { url?: string; path?: string }[];
+    const fileInfo = outputs?.[0];
+    const audioUrl = fileInfo?.url || (fileInfo?.path ? `${baseUrl}/gradio_api/file=${fileInfo.path}` : "");
+    if (!audioUrl) {
+      throw new Error("Chatterbox Gradio tidak mengembalikan file audio.");
+    }
+
+    const wavRes = await fetch(audioUrl, {
+      headers: authHeaders,
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!wavRes.ok) {
+      throw new Error(`Gagal mengunduh file audio Chatterbox (${wavRes.status}).`);
+    }
+    wavBuffers.push(Buffer.from(await wavRes.arrayBuffer()));
+  }
+
+  const merged = mergeWavBuffers(wavBuffers);
+  if (merged.length < 100) {
+    throw new Error("Audio Chatterbox Indonesia kosong.");
+  }
+  return {
+    audioBase64: merged.toString("base64"),
+    mimeType: "audio/wav",
   };
 }
 
@@ -784,7 +1014,7 @@ Aturan KETAT keamanan & visual:
     }
   });
 
-  // 3. Generate Indonesian Narrator Speech (Cache + Gemini TTS + Instant Free Indonesian TTS Fallback)
+  // 3. Generate Indonesian Narrator Speech (Cache + Gemini TTS + Chatterbox Indonesia + Free Fallback)
   app.post("/api/gemini/tts", async (req: Request, res: Response) => {
     try {
       const {
@@ -792,6 +1022,8 @@ Aturan KETAT keamanan & visual:
         voiceName = "Kore",
         speakingStyle = "Clear, warm, natural Indonesian narrator",
         ttsMode = "auto",
+        chatterboxPreset = "default",
+        referenceAudioDataUrl = "",
       } = req.body ?? {};
       if (!text || typeof text !== "string" || !text.trim()) {
         res.status(400).json({ error: "Teks narasi tidak boleh kosong." });
@@ -801,10 +1033,26 @@ Aturan KETAT keamanan & visual:
       const trimmedText = text.trim();
       const validVoices = ["Kore", "Puck", "Charon", "Fenrir", "Zephyr"];
       const chosenVoice = validVoices.includes(voiceName) ? voiceName : "Kore";
-      const normalizedMode = ttsMode === "edge" || ttsMode === "free" ? "free" : "auto";
+      const normalizedMode =
+        ttsMode === "chatterbox"
+          ? "chatterbox"
+          : ttsMode === "edge" || ttsMode === "free"
+            ? "free"
+            : "auto";
+      const cleanPreset = typeof chatterboxPreset === "string" ? chatterboxPreset : "default";
+      const refSig =
+        typeof referenceAudioDataUrl === "string" && referenceAudioDataUrl.startsWith("data:")
+          ? `${referenceAudioDataUrl.length}:${referenceAudioDataUrl.slice(-32)}`
+          : "";
 
       // Check exact cache first (0 quota consumed)
-      const exactKey = getTtsCacheKey(normalizedMode, chosenVoice, speakingStyle, trimmedText);
+      const exactKey = getTtsCacheKey(
+        normalizedMode,
+        chosenVoice,
+        speakingStyle,
+        trimmedText,
+        normalizedMode === "chatterbox" ? `${cleanPreset}:${refSig}` : ""
+      );
       const cachedExact = TTS_CACHE.get(exactKey);
       if (cachedExact) {
         res.json({
@@ -815,6 +1063,42 @@ Aturan KETAT keamanan & visual:
           fallbackUsed: false,
         });
         return;
+      }
+
+      // Chatterbox Indonesia mode (unlimited open-source Indonesian + zero-shot voice cloning)
+      if (normalizedMode === "chatterbox") {
+        try {
+          const cbRes = await synthesizeChatterboxIndonesianTts({
+            text: trimmedText,
+            speakingStyle,
+            chatterboxPreset: cleanPreset,
+            referenceAudioDataUrl: typeof referenceAudioDataUrl === "string" ? referenceAudioDataUrl : undefined,
+          });
+          const entry: CachedTtsEntry = { ...cbRes, engine: "chatterbox" };
+          setTtsCache(exactKey, entry);
+          res.json({
+            ...cbRes,
+            engine: "chatterbox",
+            cached: false,
+            fallbackUsed: false,
+          });
+          return;
+        } catch (cbErr) {
+          console.warn(
+            "Chatterbox Indonesia fallback triggered:",
+            cbErr instanceof Error ? cbErr.message : cbErr
+          );
+          const freeRes = await synthesizeFreeIndonesianTts(trimmedText, speakingStyle);
+          const entry: CachedTtsEntry = { ...freeRes, engine: "free" };
+          setTtsCache(exactKey, entry);
+          res.json({
+            ...freeRes,
+            engine: "free",
+            cached: false,
+            fallbackUsed: true,
+          });
+          return;
+        }
       }
 
       // Direct Free TTS mode (unlimited Indonesian narrator, 0 Gemini quota)

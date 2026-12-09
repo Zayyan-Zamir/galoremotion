@@ -1,4 +1,12 @@
-import { AspectRatio, ExportResolution, MotionProject, MusicMood, VisualStyle, VoiceName } from "../types/motion";
+import {
+  AspectRatio,
+  ChatterboxPresetId,
+  ExportResolution,
+  MotionProject,
+  MusicMood,
+  VisualStyle,
+  VoiceName,
+} from "../types/motion";
 
 export const BUILTIN_STYLES: VisualStyle[] = [
   {
@@ -203,6 +211,48 @@ export const SPEAKING_STYLES: { id: string; label: string }[] = [
   { id: "Upbeat, enthusiastic Indonesian promo narrator", label: "Energik Promosi" },
   { id: "Calm, reflective, intimate Indonesian storyteller", label: "Tenang & Reflektif" },
   { id: "Crisp, informative Indonesian educator", label: "Profesional Edukatif" },
+];
+
+export const CHATTERBOX_PRESETS: {
+  id: ChatterboxPresetId;
+  label: string;
+  desc: string;
+  exaggeration: number;
+  temperature: number;
+  cfgWeight: number;
+}[] = [
+  {
+    id: "default",
+    label: "Natural Indonesia (Standar)",
+    desc: "Seimbang untuk edukasi, cerita, dan informasi harian",
+    exaggeration: 0.5,
+    temperature: 0.8,
+    cfgWeight: 0.5,
+  },
+  {
+    id: "ekspresif",
+    label: "Ekspresif & Antusias (Hook/Promo)",
+    desc: "Intonasi lebih hidup untuk TikTok, Reels, dan promosi UMKM",
+    exaggeration: 0.78,
+    temperature: 0.86,
+    cfgWeight: 0.45,
+  },
+  {
+    id: "santai",
+    label: "Santai & Hangat (Storytelling)",
+    desc: "Tempo nyaman dan akrab untuk refleksi atau cerita",
+    exaggeration: 0.4,
+    temperature: 0.72,
+    cfgWeight: 0.56,
+  },
+  {
+    id: "tegas",
+    label: "Tegas & Berwibawa (Fakta/Tips)",
+    desc: "Artikulasi mantap untuk fakta menarik dan callout penting",
+    exaggeration: 0.65,
+    temperature: 0.65,
+    cfgWeight: 0.66,
+  },
 ];
 
 export const MUSIC_OPTIONS: { id: MusicMood; label: string; desc: string }[] = [
@@ -474,6 +524,8 @@ export function createBlankProject(): MotionProject {
     subtitleStyle: "stiker_kertas",
     voiceName: "Kore",
     speakingStyle: "Clear, warm, conversational Indonesian content creator",
+    ttsEngine: "auto",
+    chatterboxPreset: "default",
     musicMood: "lofi",
     sfxEnabled: true,
     sfxVolume: 0.65,

@@ -153,6 +153,8 @@ export type SubtitleStyle =
 
 export type MusicMood = "none" | "lofi" | "upbeat" | "ambient";
 export type VoiceName = "Kore" | "Puck" | "Charon" | "Fenrir" | "Zephyr";
+export type TtsEngineMode = "auto" | "chatterbox" | "edge";
+export type ChatterboxPresetId = "default" | "ekspresif" | "santai" | "tegas";
 export type ExportResolution = "720p" | "1080p";
 
 export interface MotionProject {
@@ -174,6 +176,10 @@ export interface MotionProject {
   subtitleStyle: SubtitleStyle;
   voiceName: VoiceName;
   speakingStyle: string;
+  ttsEngine?: TtsEngineMode;
+  chatterboxPreset?: ChatterboxPresetId;
+  voiceSampleDataUrl?: string;
+  voiceSampleName?: string;
   musicMood: MusicMood;
   sfxEnabled?: boolean;
   sfxVolume?: number;
