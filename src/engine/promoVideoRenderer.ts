@@ -1,6 +1,13 @@
 import { BUILTIN_STYLES } from "../data/presets";
 import { SceneItem, SfxCue } from "../types/motion";
 import { renderMotionFrame } from "./canvasRenderer";
+import {
+  PROMO_SCRIPT_PRESETS,
+  PROMO_TEXT_STYLES,
+  PROMO_VISUAL_THEMES,
+  PromoTextStyleId,
+  PromoVisualThemeId,
+} from "./promoPresets";
 
 export interface PromoVideoConfig {
   hookTitle: string;
@@ -9,6 +16,10 @@ export interface PromoVideoConfig {
   brandDomain: string;
   ctaLink: string;
   ctaBadge: string;
+  closingSub?: string;
+  visualThemeId?: PromoVisualThemeId;
+  textStyleId?: PromoTextStyleId;
+  previewStyleId?: string;
 }
 
 export interface PromoNarratorBeat {
@@ -22,12 +33,16 @@ export interface PromoNarratorBeat {
 export const PROMO_DURATION_SEC = 30;
 
 export const DEFAULT_PROMO_CONFIG: PromoVideoConfig = {
-  hookTitle: "Edit animasi masih berjam-jam?",
-  hookSubtitle: "Di Galore Motion, 1 kalimat jadi video 1080p.",
-  typedTopic: "3 kesalahan konten sepi penonton",
+  hookTitle: PROMO_SCRIPT_PRESETS[0].hookTitle,
+  hookSubtitle: PROMO_SCRIPT_PRESETS[0].hookSubtitle,
+  typedTopic: PROMO_SCRIPT_PRESETS[0].typedTopic,
   brandDomain: "galoremotion.xyz",
   ctaLink: "lynk.id/haeckz",
-  ctaBadge: "Coba Gratis · Langsung di Browser",
+  ctaBadge: PROMO_SCRIPT_PRESETS[0].ctaBadge,
+  closingSub: PROMO_SCRIPT_PRESETS[0].closingSub,
+  visualThemeId: "cyber_cyan",
+  textStyleId: "jakarta_bold",
+  previewStyleId: "sobekan",
 };
 
 export const PROMO_NARRATOR_BEATS: PromoNarratorBeat[] = [
@@ -269,22 +284,30 @@ export function renderPromoVideoFrame(
 ) {
   const t = Math.max(0, Math.min(PROMO_DURATION_SEC, tSec));
 
+  const theme =
+    PROMO_VISUAL_THEMES.find((th) => th.id === config.visualThemeId) || PROMO_VISUAL_THEMES[0];
+  const textStyle =
+    PROMO_TEXT_STYLES.find((ts) => ts.id === config.textStyleId) || PROMO_TEXT_STYLES[0];
+  const displayFont = textStyle.displayFont;
+  const bodyFont = textStyle.bodyFont;
+  const monoFont = textStyle.monoFont;
+
   // Scale reference is 1080 x 1920
   ctx.save();
   ctx.scale(w / 1080, h / 1920);
   const W = 1080;
   const H = 1920;
 
-  // 1. Studio dark gradient background + ambient glows
+  // 1. Theme gradient background + ambient glows
   const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-  bgGrad.addColorStop(0, "#05070e");
-  bgGrad.addColorStop(0.5, "#090f20");
-  bgGrad.addColorStop(1, "#05070e");
+  bgGrad.addColorStop(0, theme.bgTop);
+  bgGrad.addColorStop(0.5, theme.bgMid);
+  bgGrad.addColorStop(1, theme.bgBot);
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, W, H);
 
   // Subtle grid
-  ctx.strokeStyle = "rgba(0, 240, 255, 0.045)";
+  ctx.strokeStyle = theme.gridColor;
   ctx.lineWidth = 1.5;
   for (let gx = 0; gx < W; gx += 72) {
     ctx.beginPath();
@@ -299,16 +322,16 @@ export function renderPromoVideoFrame(
     ctx.stroke();
   }
 
-  // Soft ambient cyan & pink radial glows
+  // Soft ambient theme radial glows
   const g1 = ctx.createRadialGradient(220, 320, 40, 220, 320, 520);
-  g1.addColorStop(0, "rgba(0, 240, 255, 0.16)");
-  g1.addColorStop(1, "rgba(0, 240, 255, 0)");
+  g1.addColorStop(0, theme.glowA);
+  g1.addColorStop(1, "rgba(0, 0, 0, 0)");
   ctx.fillStyle = g1;
   ctx.fillRect(0, 0, W, H);
 
   const g2 = ctx.createRadialGradient(860, 1520, 40, 860, 1520, 560);
-  g2.addColorStop(0, "rgba(255, 46, 147, 0.14)");
-  g2.addColorStop(1, "rgba(255, 46, 147, 0)");
+  g2.addColorStop(0, theme.glowB);
+  g2.addColorStop(1, "rgba(0, 0, 0, 0)");
   ctx.fillStyle = g2;
   ctx.fillRect(0, 0, W, H);
 
@@ -327,17 +350,24 @@ export function renderPromoVideoFrame(
     ctx.scale(s, s);
 
     // Kicker label
-    ctx.fillStyle = "#00f0ff";
-    ctx.font = "800 28px 'Plus Jakarta Sans', system-ui, sans-serif";
+    ctx.fillStyle = theme.primary;
+    ctx.font = `800 28px ${bodyFont}`;
     ctx.textAlign = "center";
     ctx.fillText("DEMO STUDIO GALORE MOTION", 0, -250);
 
-    // Hook headline lines
-    ctx.fillStyle = "#f1f5f9";
-    ctx.font = "900 74px 'Plus Jakarta Sans', system-ui, sans-serif";
-    const lines = wrapTextLines(ctx, config.hookTitle, 860);
+    // Hook headline lines (honors chosen typography style)
+    const hookRaw = textStyle.uppercaseHook ? config.hookTitle.toUpperCase() : config.hookTitle;
+    const hookSize = textStyle.id === "mono_tech" ? 60 : textStyle.id === "hand_craft" ? 78 : 72;
+    ctx.font = `${textStyle.displayWeight} ${hookSize}px ${displayFont}`;
+    const lines = wrapTextLines(ctx, hookRaw, 880);
     lines.forEach((line, i) => {
-      ctx.fillText(line, 0, -140 + i * 92);
+      const ly = -140 + i * (hookSize + 18);
+      if (textStyle.hardShadow) {
+        ctx.fillStyle = theme.primary;
+        ctx.fillText(line, 5, ly + 5);
+      }
+      ctx.fillStyle = theme.textMain;
+      ctx.fillText(line, 0, ly);
     });
 
     // Sub-reveal card at t >= 1.55s
@@ -345,15 +375,20 @@ export function renderPromoVideoFrame(
       ctx.save();
       ctx.translate(0, 150 + lerp(40, 0, flipP));
       ctx.globalAlpha = fadeOut * clamp01(flipP);
+      if (textStyle.hardShadow) {
+        roundRectPath(ctx, -422, -82, 860, 180, 28);
+        ctx.fillStyle = theme.primary;
+        ctx.fill();
+      }
       roundRectPath(ctx, -430, -90, 860, 180, 28);
-      ctx.fillStyle = "#0f172a";
+      ctx.fillStyle = theme.cardBg;
       ctx.fill();
       ctx.lineWidth = 3;
-      ctx.strokeStyle = "#00f0ff";
+      ctx.strokeStyle = theme.cardStroke;
       ctx.stroke();
 
-      ctx.fillStyle = "#22ff88";
-      ctx.font = "800 40px 'Plus Jakarta Sans', system-ui, sans-serif";
+      ctx.fillStyle = theme.isLight ? theme.primary : theme.secondary;
+      ctx.font = `800 39px ${bodyFont}`;
       const subLines = wrapTextLines(ctx, config.hookSubtitle, 780);
       subLines.forEach((ln, idx) => {
         ctx.fillText(ln, 0, (subLines.length === 1 ? 14 : -12) + idx * 52);
@@ -367,13 +402,13 @@ export function renderPromoVideoFrame(
       ctx.save();
       ctx.globalAlpha = fadeOut * barP;
       roundRectPath(ctx, -230, 320, 460, 68, 18);
-      ctx.fillStyle = "rgba(0, 240, 255, 0.14)";
+      ctx.fillStyle = theme.isLight ? theme.cardBg : "rgba(0, 240, 255, 0.12)";
       ctx.fill();
-      ctx.strokeStyle = "rgba(0, 240, 255, 0.55)";
+      ctx.strokeStyle = theme.primary;
       ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.fillStyle = "#f1f5f9";
-      ctx.font = "700 30px ui-monospace, monospace";
+      ctx.fillStyle = theme.textMain;
+      ctx.font = `700 30px ${monoFont}`;
       ctx.fillText(config.brandDomain, 0, 365);
       ctx.restore();
     }
@@ -390,27 +425,27 @@ export function renderPromoVideoFrame(
 
     // Top Floating Step Caption Banner (outside app frame so viewer immediately gets context)
     let captionStep = "LANGKAH 1 · KETIK TOPIK & IDE AI";
-    let captionColor = "#00f0ff";
+    let captionColor = theme.primary;
     if (t >= 10.0 && t < 16.0) {
       captionStep = "LANGKAH 2 · NASKAH & SUARA OTOMATIS";
-      captionColor = "#22ff88";
+      captionColor = theme.secondary;
     } else if (t >= 16.0 && t < 22.0) {
       captionStep = "LANGKAH 3 · PILIH GAYA VISUAL + 2D SFX";
-      captionColor = "#facc15";
+      captionColor = theme.isLight ? theme.primary : "#facc15";
     } else if (t >= 22.0) {
       captionStep = "LANGKAH 4 · PREVIEW & EXPORT 1080p FULL HD";
-      captionColor = "#ff2e93";
+      captionColor = theme.isLight ? theme.secondary : "#ff2e93";
     }
 
     ctx.save();
     ctx.globalAlpha = winFadeIn * winFadeOut;
     ctx.fillStyle = captionColor;
-    ctx.font = "800 30px 'Plus Jakarta Sans', system-ui, sans-serif";
+    ctx.font = `800 30px ${displayFont}`;
     ctx.textAlign = "center";
     ctx.fillText(captionStep, W / 2, 132);
 
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "600 24px ui-monospace, monospace";
+    ctx.fillStyle = theme.textMuted;
+    ctx.font = `600 24px ${monoFont}`;
     ctx.fillText(`${config.brandDomain}/app`, W / 2, 174);
     ctx.restore();
 
@@ -988,7 +1023,10 @@ export function renderPromoVideoFrame(
       const off = getOffscreenPreviewCanvas();
       const offCtx = off.getContext("2d");
       if (offCtx) {
-        const finalStyle = BUILTIN_STYLES[0];
+        const finalStyle =
+          BUILTIN_STYLES.find(
+            (s) => s.id === (config.previewStyleId || theme.defaultPreviewStyleId)
+          ) || BUILTIN_STYLES[0];
         const sceneIdx = Math.floor((t - 22.0) / 1.8) % DEMO_PREVIEW_SCENES.length;
         const sceneDemo = DEMO_PREVIEW_SCENES[sceneIdx];
         const localP = ((t - 22.0) % 1.8) / 1.8;
@@ -1017,7 +1055,7 @@ export function renderPromoVideoFrame(
 
         roundRectPath(ctx, pvX, pvY, pvW, pvH, 32);
         ctx.lineWidth = 4;
-        ctx.strokeStyle = "#00f0ff";
+        ctx.strokeStyle = theme.primary;
         ctx.stroke();
       }
 
@@ -1030,15 +1068,15 @@ export function renderPromoVideoFrame(
       roundRectPath(ctx, bodyX + 60, expY, bodyW - 120, 148, 22);
       ctx.fillStyle = "#10172b";
       ctx.fill();
-      ctx.strokeStyle = expDone ? "#22ff88" : "rgba(0, 240, 255, 0.45)";
+      ctx.strokeStyle = expDone ? "#22ff88" : theme.primary;
       ctx.lineWidth = 2.5;
       ctx.stroke();
 
       roundRectPath(ctx, bodyX + 90, expY + 26, bodyW - 180, 72, 16);
-      ctx.fillStyle = expDone ? "#22ff88" : "#00f0ff";
+      ctx.fillStyle = expDone ? "#22ff88" : theme.primary;
       ctx.fill();
       ctx.fillStyle = "#060913";
-      ctx.font = "900 26px 'Plus Jakarta Sans', system-ui, sans-serif";
+      ctx.font = `900 26px ${bodyFont}`;
       ctx.textAlign = "center";
       ctx.fillText(
         expDone
@@ -1063,7 +1101,7 @@ export function renderPromoVideoFrame(
           14,
           7
         );
-        ctx.fillStyle = expDone ? "#22ff88" : "#00f0ff";
+        ctx.fillStyle = expDone ? "#22ff88" : theme.primary;
         ctx.fill();
       }
 
@@ -1098,36 +1136,52 @@ export function renderPromoVideoFrame(
     ctx.scale(s, s);
 
     ctx.textAlign = "center";
-    ctx.fillStyle = "#22ff88";
-    ctx.font = "800 30px 'Plus Jakarta Sans', system-ui, sans-serif";
+    ctx.fillStyle = theme.isLight ? theme.primary : theme.secondary;
+    ctx.font = `800 30px ${bodyFont}`;
     ctx.fillText(config.ctaBadge.toUpperCase(), 0, -240);
 
-    ctx.fillStyle = "#f1f5f9";
-    ctx.font = "900 78px 'Plus Jakarta Sans', system-ui, sans-serif";
-    ctx.fillText("Galore Motion", 0, -140);
+    const closingBrand = textStyle.uppercaseHook ? "GALORE MOTION" : "Galore Motion";
+    const brandSize = textStyle.id === "mono_tech" ? 68 : 78;
+    ctx.font = `${textStyle.displayWeight} ${brandSize}px ${displayFont}`;
+    if (textStyle.hardShadow) {
+      ctx.fillStyle = theme.primary;
+      ctx.fillText(closingBrand, 5, -135);
+    }
+    ctx.fillStyle = theme.textMain;
+    ctx.fillText(closingBrand, 0, -140);
 
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "600 34px 'Plus Jakarta Sans', system-ui, sans-serif";
-    ctx.fillText("Bikin konten animasi harian tanpa ribet edit.", 0, -68);
+    ctx.fillStyle = theme.textMuted;
+    ctx.font = `600 33px ${bodyFont}`;
+    const closingSubText = config.closingSub?.trim() || "Bikin konten animasi harian tanpa ribet edit.";
+    wrapTextLines(ctx, closingSubText, 820)
+      .slice(0, 2)
+      .forEach((ln, idx) => {
+        ctx.fillText(ln, 0, -68 + idx * 42);
+      });
 
     // Big Glowing CTA Pill Box
+    if (textStyle.hardShadow) {
+      roundRectPath(ctx, -362, 28, 740, 148, 28);
+      ctx.fillStyle = theme.secondary;
+      ctx.fill();
+    }
     roundRectPath(ctx, -370, 20, 740, 148, 28);
-    ctx.fillStyle = "#00f0ff";
+    ctx.fillStyle = theme.primary;
     ctx.fill();
-    ctx.fillStyle = "#060913";
-    ctx.font = "900 46px ui-monospace, monospace";
+    ctx.fillStyle = theme.ctaText;
+    ctx.font = `900 46px ${monoFont}`;
     ctx.fillText(config.brandDomain, 0, 108);
 
     // Secondary Link Card (Lynk.id)
     if (config.ctaLink.trim()) {
       roundRectPath(ctx, -300, 210, 600, 92, 20);
-      ctx.fillStyle = "#10172b";
+      ctx.fillStyle = theme.cardBg;
       ctx.fill();
-      ctx.strokeStyle = "rgba(34, 255, 136, 0.55)";
+      ctx.strokeStyle = theme.cardStroke;
       ctx.lineWidth = 2.5;
       ctx.stroke();
-      ctx.fillStyle = "#22ff88";
-      ctx.font = "800 32px 'Plus Jakarta Sans', system-ui, sans-serif";
+      ctx.fillStyle = theme.isLight ? theme.primary : theme.secondary;
+      ctx.font = `800 32px ${bodyFont}`;
       ctx.fillText(`Atau cek bio: ${config.ctaLink}`, 0, 267);
     }
 
@@ -1135,9 +1189,9 @@ export function renderPromoVideoFrame(
   }
 
   // Subtle bottom progress bar across entire 30s video
-  ctx.fillStyle = "rgba(255,255,255,0.08)";
+  ctx.fillStyle = theme.isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)";
   ctx.fillRect(0, H - 10, W, 10);
-  ctx.fillStyle = "#00f0ff";
+  ctx.fillStyle = theme.primary;
   ctx.fillRect(0, H - 10, (W * t) / PROMO_DURATION_SEC, 10);
 
   ctx.restore();

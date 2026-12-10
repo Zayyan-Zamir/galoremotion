@@ -1,23 +1,36 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
+  Check,
   CheckCircle2,
+  ClipboardPaste,
+  Copy,
   Download,
+  FileText,
   Film,
   Loader2,
+  Palette,
   Pause,
   Play,
   RotateCcw,
   Sparkles,
+  Type,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
+import { BUILTIN_STYLES } from "../data/presets";
 import {
   AmbientMusicSynth,
   base64ToBlob,
   decodeMediaBlobToAudioBuffer,
 } from "../engine/audioEngine";
+import {
+  PROMO_SCRIPT_PRESETS,
+  PROMO_TEXT_STYLES,
+  PROMO_VISUAL_THEMES,
+  PromoScriptPreset,
+} from "../engine/promoPresets";
 import {
   DEFAULT_PROMO_CONFIG,
   PROMO_DURATION_SEC,
@@ -117,6 +130,13 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
   const playedSfxKeysRef = useRef<Set<string>>(new Set());
 
   const [config, setConfig] = useState<PromoVideoConfig>(DEFAULT_PROMO_CONFIG);
+  const configRef = useRef<PromoVideoConfig>(DEFAULT_PROMO_CONFIG);
+  const [selectedPresetId, setSelectedPresetId] = useState<string>(PROMO_SCRIPT_PRESETS[0].id);
+  const [applyPresetStyle, setApplyPresetStyle] = useState(true);
+  const [showQuickPaste, setShowQuickPaste] = useState(false);
+  const [quickPasteText, setQuickPasteText] = useState("");
+  const [copiedScript, setCopiedScript] = useState(false);
+
   const [beats, setBeats] = useState<PromoNarratorBeat[]>(PROMO_NARRATOR_BEATS);
   const [beatAudioUrls, setBeatAudioUrls] = useState<Record<string, string>>({});
   const [ttsEngine, setTtsEngine] = useState<"free" | "chatterbox" | "auto">("free");
@@ -138,6 +158,10 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
     sizeMb: string;
   } | null>(null);
   const exportedUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    configRef.current = config;
+  }, [config]);
 
   const stopPreviewAudio = () => {
     if (musicSynthRef.current) {
@@ -255,7 +279,7 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
       const canvas = canvasRef.current;
       const ctx = canvas?.getContext("2d");
       if (canvas && ctx) {
-        renderPromoVideoFrame(ctx, canvas.width, canvas.height, elapsed, config);
+        renderPromoVideoFrame(ctx, canvas.width, canvas.height, elapsed, configRef.current);
       }
 
       rafRef.current = requestAnimationFrame(stepLoop);
@@ -286,6 +310,59 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
     pausePlayback();
     setCurrentTime(0);
     setTimeout(() => startPlayback(0), 30);
+  };
+
+  const handleSelectPreset = (preset: PromoScriptPreset) => {
+    pausePlayback();
+    setSelectedPresetId(preset.id);
+    const suggestedTheme = PROMO_VISUAL_THEMES.find((t) => t.id === preset.suggestedThemeId);
+    setConfig((prev) => ({
+      ...prev,
+      hookTitle: preset.hookTitle,
+      hookSubtitle: preset.hookSubtitle,
+      typedTopic: preset.typedTopic,
+      ctaBadge: preset.ctaBadge,
+      closingSub: preset.closingSub,
+      ...(applyPresetStyle
+        ? {
+            visualThemeId: preset.suggestedThemeId,
+            textStyleId: preset.suggestedTextStyleId,
+            previewStyleId: suggestedTheme?.defaultPreviewStyleId || prev.previewStyleId,
+          }
+        : {}),
+    }));
+    setBeats(preset.beats.map((b) => ({ ...b })));
+    setBeatAudioUrls({});
+    setVoiceError(null);
+  };
+
+  const handleApplyQuickPaste = () => {
+    const rawLines = quickPasteText
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^(?:beat\s*\d+\s*[:.-]\s*|\d+[).]\s*)/i, "").trim())
+      .filter(Boolean);
+    if (rawLines.length === 0) return;
+
+    setBeats((prev) =>
+      prev.map((b, idx) => ({
+        ...b,
+        text: rawLines[idx] ?? b.text,
+      }))
+    );
+    setBeatAudioUrls({});
+    setShowQuickPaste(false);
+    setQuickPasteText("");
+  };
+
+  const handleCopyCurrentScript = async () => {
+    const dump = beats.map((b, i) => `${i + 1}. ${b.text}`).join("\n");
+    try {
+      await navigator.clipboard.writeText(dump);
+      setCopiedScript(true);
+      setTimeout(() => setCopiedScript(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
   };
 
   const handleGenerateNarrator = async () => {
@@ -729,7 +806,7 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
               </button>
             </div>
 
-            <div className="space-y-1">
+            <div className="space-y-2">
               <input
                 type="range"
                 min={0}
@@ -746,21 +823,278 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
                 <span>{currentTime.toFixed(1)} dtk</span>
                 <span>{PROMO_DURATION_SEC}.0 dtk</span>
               </div>
+              <div className="grid grid-cols-3 gap-1.5 pt-1">
+                {[
+                  { label: "Hook", sec: 2.0 },
+                  { label: "Step 1", sec: 7.2 },
+                  { label: "Step 2", sec: 13.6 },
+                  { label: "Step 3", sec: 19.2 },
+                  { label: "Step 4", sec: 24.5 },
+                  { label: "CTA", sec: 28.0 },
+                ].map((jump) => (
+                  <button
+                    key={jump.label}
+                    type="button"
+                    onClick={() => {
+                      pausePlayback();
+                      setCurrentTime(jump.sec);
+                    }}
+                    className="rounded-lg border border-white/10 bg-[#0d1324] px-2 py-1 text-[10px] font-bold text-[#cbd5e1] transition hover:border-[#00f0ff] hover:text-[#00f0ff]"
+                  >
+                    {jump.label} · {jump.sec}s
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Right: Narrator Generator, Copy Tweaks, and 1-Click 1080p Export */}
+        {/* Right: Script Presets, Visual Style, Typography Style, Voice & 1080p Export */}
         <div className="space-y-5">
-          {/* Step A: Narrator Voiceover */}
+          {/* Section 1: Naskah Siap Tempel */}
+          <div className="galore-card space-y-4 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <FileText className="h-5 w-5 text-[#00f0ff]" />
+                <div>
+                  <h2 className="font-[var(--font-display)] text-lg font-extrabold text-[#f1f5f9]">
+                    1. Naskah Siap Tempel & Sudut Promosi
+                  </h2>
+                  <p className="text-xs text-[#94a3b8]">
+                    Pilih paket naskah siap pakai atau tempel 5 baris naskah kamu sendiri untuk bikin variasi promo baru.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {PROMO_SCRIPT_PRESETS.map((preset) => {
+                const isSelected = selectedPresetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handleSelectPreset(preset)}
+                    className={`rounded-xl border p-3 text-left transition ${
+                      isSelected
+                        ? "border-[#00f0ff] bg-[#0b2030] shadow-[0_0_16px_rgba(0,240,255,0.18)]"
+                        : "border-white/15 bg-[#080d1a] hover:border-white/35"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-[#f1f5f9]">{preset.name}</span>
+                      <span
+                        className={`text-[10px] font-bold ${
+                          isSelected ? "text-[#00f0ff]" : "text-[#22ff88]"
+                        }`}
+                      >
+                        {isSelected ? "Aktif ✓" : preset.badge}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] leading-snug text-[#94a3b8]">
+                      {preset.description}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-[#cbd5e1]">
+                <input
+                  type="checkbox"
+                  checked={applyPresetStyle}
+                  onChange={(e) => setApplyPresetStyle(e.target.checked)}
+                  className="h-4 w-4 rounded accent-[#00f0ff]"
+                />
+                Sekaligus ganti tema warna & gaya teks bawaan paket
+              </label>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyCurrentScript}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#121a30] px-3 py-1.5 text-xs font-bold text-[#cbd5e1] transition hover:border-[#00f0ff] hover:text-[#00f0ff]"
+                >
+                  {copiedScript ? <Check className="h-3.5 w-3.5 text-[#22ff88]" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedScript ? "Naskah Disalin" : "Salin Naskah"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!showQuickPaste && !quickPasteText) {
+                      setQuickPasteText(beats.map((b) => b.text).join("\n"));
+                    }
+                    setShowQuickPaste((v) => !v);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#00f0ff]/45 bg-[#0b2030] px-3 py-1.5 text-xs font-extrabold text-[#00f0ff] transition hover:bg-[#102d42]"
+                >
+                  <ClipboardPaste className="h-3.5 w-3.5" />
+                  {showQuickPaste ? "Tutup Kotak Tempel" : "Tempel Naskah Sekaligus"}
+                </button>
+              </div>
+            </div>
+
+            {showQuickPaste && (
+              <div className="space-y-2.5 rounded-xl border border-[#00f0ff]/35 bg-[#060a14] p-3.5">
+                <p className="text-[11px] font-bold text-[#cbd5e1]">
+                  Tempel 5 baris naskah (baris 1 = Hook, baris 2 = Step 1, baris 3 = Step 2, baris 4 = Step 3, baris 5 = CTA akhir):
+                </p>
+                <textarea
+                  rows={5}
+                  value={quickPasteText}
+                  onChange={(e) => setQuickPasteText(e.target.value)}
+                  placeholder={"Baris 1: Kalimat hook pembuka...\nBaris 2: Penjelasan Step 1...\nBaris 3: Penjelasan Step 2...\nBaris 4: Penjelasan Step 3...\nBaris 5: Penutup & ajakan klik link..."}
+                  className="w-full rounded-xl border border-white/15 bg-[#0b1120] p-3 text-xs leading-relaxed text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                />
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickPaste(false)}
+                    className="rounded-xl border border-white/15 px-3 py-1.5 text-xs font-bold text-[#94a3b8] hover:text-[#f1f5f9]"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleApplyQuickPaste}
+                    className="galore-btn rounded-xl border-[#22ff88]/70 bg-[#22ff88] px-4 py-1.5 text-xs font-extrabold text-[#060913]"
+                  >
+                    Terapkan ke 5 Beat
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Section 2: Gaya Visual & Gaya Teks */}
+          <div className="galore-card space-y-5 p-5">
+            <div className="space-y-3">
+              <div className="flex items-center gap-2">
+                <Palette className="h-5 w-5 text-[#22ff88]" />
+                <div>
+                  <h2 className="font-[var(--font-display)] text-lg font-extrabold text-[#f1f5f9]">
+                    2. Menu Gaya Visual & Gaya Teks
+                  </h2>
+                  <p className="text-xs text-[#94a3b8]">
+                    Ubah tema warna latar, gaya tipografi judul, dan tampilan video hasil di Step 4.
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <p className="mb-2 text-xs font-extrabold text-[#cbd5e1]">Gaya Visual (Tema Video)</p>
+                <div className="grid gap-2.5 sm:grid-cols-3">
+                  {PROMO_VISUAL_THEMES.map((th) => {
+                    const isSel = (config.visualThemeId || "cyber_cyan") === th.id;
+                    return (
+                      <button
+                        key={th.id}
+                        type="button"
+                        onClick={() =>
+                          setConfig((prev) => ({
+                            ...prev,
+                            visualThemeId: th.id,
+                            previewStyleId: th.defaultPreviewStyleId,
+                          }))
+                        }
+                        className={`rounded-xl border p-2.5 text-left transition ${
+                          isSel
+                            ? "border-[#22ff88] bg-[#0d221b] shadow-[0_0_14px_rgba(34,255,136,0.18)]"
+                            : "border-white/15 bg-[#080d1a] hover:border-white/35"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="inline-block h-4 w-4 rounded-md border border-white/25"
+                              style={{ backgroundColor: th.bgMid }}
+                            />
+                            <span
+                              className="inline-block h-4 w-4 rounded-md border border-white/25"
+                              style={{ backgroundColor: th.primary }}
+                            />
+                          </div>
+                          {isSel && <span className="text-[10px] font-extrabold text-[#22ff88]">Dipilih</span>}
+                        </div>
+                        <p className="mt-1.5 text-xs font-extrabold text-[#f1f5f9]">{th.name}</p>
+                        <p className="text-[10px] leading-snug text-[#94a3b8]">{th.tagline}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2 border-t border-white/10 pt-4">
+              <div className="flex items-center gap-1.5">
+                <Type className="h-4 w-4 text-[#00f0ff]" />
+                <p className="text-xs font-extrabold text-[#cbd5e1]">Gaya Teks (Tipografi Judul & CTA)</p>
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {PROMO_TEXT_STYLES.map((ts) => {
+                  const isSel = (config.textStyleId || "jakarta_bold") === ts.id;
+                  return (
+                    <button
+                      key={ts.id}
+                      type="button"
+                      onClick={() => setConfig((prev) => ({ ...prev, textStyleId: ts.id }))}
+                      className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                        isSel
+                          ? "border-[#00f0ff] bg-[#0b2030] shadow-[0_0_14px_rgba(0,240,255,0.16)]"
+                          : "border-white/15 bg-[#080d1a] hover:border-white/35"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className="text-sm text-[#f1f5f9]"
+                          style={{
+                            fontFamily: ts.displayFont,
+                            fontWeight: ts.displayWeight,
+                            textTransform: ts.uppercaseHook ? "uppercase" : "none",
+                          }}
+                        >
+                          {ts.name}
+                        </span>
+                        {isSel && <span className="text-[10px] font-extrabold text-[#00f0ff]">Aktif ✓</span>}
+                      </div>
+                      <p className="mt-0.5 text-[10px] text-[#94a3b8]">{ts.tagline}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+              <div>
+                <p className="text-xs font-extrabold text-[#cbd5e1]">Gaya Preview Hasil di Layar Step 4</p>
+                <p className="text-[11px] text-[#94a3b8]">
+                  Menentukan contoh gaya motion yang tampil di dalam simulasi HP Step 4.
+                </p>
+              </div>
+              <select
+                value={config.previewStyleId || "sobekan"}
+                onChange={(e) => setConfig((prev) => ({ ...prev, previewStyleId: e.target.value }))}
+                className="rounded-xl border border-white/15 bg-[#070912] px-3 py-2 text-xs font-bold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+              >
+                {BUILTIN_STYLES.map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.name} — {st.tagline}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Section 3: Narrator Voiceover */}
           <div className="galore-card space-y-4 p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-[var(--font-display)] text-lg font-extrabold text-[#f1f5f9]">
-                  1. Suara Narator Indonesia & Musik
+                  3. Suara Narator Indonesia & Musik
                 </h2>
                 <p className="text-xs text-[#94a3b8]">
-                  Isi suara narator otomatis ke dalam video (efek klik kursor & musik sudah terpasang).
+                  Edit tiap baris naskah lalu generate ulang suaranya supaya pas dengan sudut promo pilihanmu.
                 </p>
               </div>
               <span className="text-xs font-extrabold text-[#22ff88]">
@@ -811,18 +1145,27 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
                 <div key={b.id} className="space-y-1">
                   <div className="flex items-center justify-between text-[11px] font-bold">
                     <span className="text-[#00f0ff]">{b.label}</span>
-                    {beatAudioUrls[b.id] && (
+                    {beatAudioUrls[b.id] ? (
                       <span className="text-[#22ff88]">Audio Siap ♪</span>
+                    ) : (
+                      <span className="text-[#94a3b8]">Belum digenerate</span>
                     )}
                   </div>
                   <input
                     type="text"
                     value={b.text}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const val = e.target.value;
                       setBeats((prev) =>
-                        prev.map((x) => (x.id === b.id ? { ...x, text: e.target.value } : x))
-                      )
-                    }
+                        prev.map((x) => (x.id === b.id ? { ...x, text: val } : x))
+                      );
+                      setBeatAudioUrls((prev) => {
+                        if (!prev[b.id]) return prev;
+                        const next = { ...prev };
+                        delete next[b.id];
+                        return next;
+                      });
+                    }}
                     className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-2 text-xs text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
                   />
                 </div>
@@ -830,10 +1173,10 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
             </div>
           </div>
 
-          {/* Step B: Customize Screen Text */}
+          {/* Section 4: Customize Screen Text */}
           <div className="galore-card space-y-3 p-5">
             <h2 className="font-[var(--font-display)] text-lg font-extrabold text-[#f1f5f9]">
-              2. Teks di Layar Video
+              4. Teks di Layar Video & Link CTA
             </h2>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
@@ -846,11 +1189,29 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
                 />
               </div>
               <div>
+                <label className="mb-1 block text-xs font-bold text-[#cbd5e1]">Sub-Kartu Hook</label>
+                <input
+                  type="text"
+                  value={config.hookSubtitle}
+                  onChange={(e) => setConfig({ ...config, hookSubtitle: e.target.value })}
+                  className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-2 text-xs text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                />
+              </div>
+              <div>
                 <label className="mb-1 block text-xs font-bold text-[#cbd5e1]">Topik yang Diketik Otomatis</label>
                 <input
                   type="text"
                   value={config.typedTopic}
                   onChange={(e) => setConfig({ ...config, typedTopic: e.target.value })}
+                  className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-2 text-xs text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#cbd5e1]">Badge CTA Penutup</label>
+                <input
+                  type="text"
+                  value={config.ctaBadge}
+                  onChange={(e) => setConfig({ ...config, ctaBadge: e.target.value })}
                   className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-2 text-xs text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
                 />
               </div>
@@ -872,15 +1233,24 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
                   className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-2 text-xs text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
                 />
               </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-bold text-[#cbd5e1]">Kalimat Penutup di Layar CTA</label>
+                <input
+                  type="text"
+                  value={config.closingSub || ""}
+                  onChange={(e) => setConfig({ ...config, closingSub: e.target.value })}
+                  className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-2 text-xs text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                />
+              </div>
             </div>
           </div>
 
-          {/* Step C: Export 1080p Promo Video */}
+          {/* Section 5: Export 1080p Promo Video */}
           <div className="galore-card space-y-4 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-[var(--font-display)] text-lg font-extrabold text-[#f1f5f9]">
-                  3. Download Video Promosi 1080p
+                  5. Download Video Promosi 1080p
                 </h2>
                 <p className="text-xs text-[#94a3b8]">
                   Render langsung menjadi file video vertikal 1080×1920 siap upload ke TikTok, Reels, Shorts, & Lynk.id.
@@ -935,7 +1305,7 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
                 />
                 <a
                   href={exportedVideo.url}
-                  download={`promo-galoremotion-1080p.${exportedVideo.ext}`}
+                  download={`promo-${selectedPresetId}-${config.visualThemeId || "cyber"}-1080p.${exportedVideo.ext}`}
                   className="galore-btn flex w-full items-center justify-center gap-2 rounded-xl border-[#22ff88]/70 bg-[#22ff88] px-4 py-3 text-xs font-extrabold text-[#060913]"
                 >
                   <Download className="h-4 w-4" />
