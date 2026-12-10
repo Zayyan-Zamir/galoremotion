@@ -12,6 +12,7 @@ interface MotionPreviewPlayerProps {
   compact?: boolean;
   tilted?: boolean;
   initialSceneIndex?: number;
+  seekSceneSignal?: { index: number; nonce: number } | null;
   onActiveSceneChange?: (idx: number) => void;
 }
 
@@ -28,6 +29,7 @@ export function MotionPreviewPlayer({
   compact = false,
   tilted = false,
   initialSceneIndex = 0,
+  seekSceneSignal = null,
   onActiveSceneChange,
 }: MotionPreviewPlayerProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -86,10 +88,18 @@ export function MotionPreviewPlayer({
   }, [project.photos]);
 
   useEffect(() => {
-    if (initialSceneIndex >= 0 && initialSceneIndex < sceneRanges.length && !isPlaying) {
+    if (seekSceneSignal && seekSceneSignal.index >= 0 && seekSceneSignal.index < sceneRanges.length) {
+      const r = sceneRanges[seekSceneSignal.index];
+      setCurrentTime(r.start + 0.15 * r.duration);
+    }
+  }, [seekSceneSignal, sceneRanges]);
+
+  useEffect(() => {
+    if (initialSceneIndex > 0 && initialSceneIndex < sceneRanges.length) {
       setCurrentTime(sceneRanges[initialSceneIndex].start + 0.45 * sceneRanges[initialSceneIndex].duration);
     }
-  }, [initialSceneIndex, sceneRanges, isPlaying]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSceneIndex]);
 
   const activeSceneInfo = useMemo(() => {
     if (scenes.length === 0) return { index: 0, progress: 0 };
@@ -226,6 +236,7 @@ export function MotionPreviewPlayer({
       accentColor: project.brandAccentOverride || style.accentColor,
       brandName: project.brandName,
       subtitleStyle: project.subtitleStyle,
+      subtitleScale: project.subtitleScale,
       illustration2dEnabled: project.illustration2dEnabled,
       loadedImages,
       photoUrls: project.photos.map((p) => p.dataUrl),
@@ -240,6 +251,7 @@ export function MotionPreviewPlayer({
     project.brandAccentOverride,
     project.brandName,
     project.subtitleStyle,
+    project.subtitleScale,
     project.illustration2dEnabled,
     project.photos,
     loadedImages,

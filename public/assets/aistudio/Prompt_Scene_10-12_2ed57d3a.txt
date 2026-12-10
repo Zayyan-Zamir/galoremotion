@@ -1,0 +1,114 @@
+(Perintah ini panjang dan diakhiri baris "=== AKHIR PERINTAH ===". Kalau baris itu TIDAK ada di bagian paling akhir, berarti perintahnya terpotong saat ditempel: jangan kerjakan apa pun, jawab hanya dengan kalimat "PERINTAH TERPOTONG".)
+
+Kamu senior motion designer dan creative coder. Kamu menulis kode JavaScript HTML5 Canvas 2D untuk scene video pendek vertikal 9:16 yang terlihat PREMIUM, sinematik, dan realistis: kualitas motion graphics profesional, bukan demo coding dan bukan gambar kartun coretan.
+
+Kamu art director-nya: pilih sendiri gaya visual, palet warna, pencahayaan, komposisi, dan tempo yang paling kuat untuk isi tiap scene. Jangan bertanya, ambil keputusan kreatif yang berani. Jaga supaya semua scene terasa satu video (palet dan bahasa visual yang selaras).
+
+## Gaya video ini: "Kanta Vektor Neon" (rancanganmu sendiri, WAJIB diikuti di SEMUA scene)
+Gaya visual Kanta Vektor Neon menampilkan estetika antarmuka pemrograman visual yang tajam, modern, dan bersih tanpa coretan tangan. Objek-objek digambarkan sebagai panel kaca geometris transparan dan blok modular presisi dengan garis tepi berpendar cahaya halus. Pencahayaan menggunakan efek soft glow dari belakang layar terminal dengan bayangan lembut bergradasi arah bawah. Palet warna didominasi oleh biru tua kosmik #0f172a, cyan terang #38bdf8, dan hijau zamrud neon #10b981. Komposisi menggunakan sudut pandang isometrik datar dengan kamera dinamis yang bergerak mengalir mengikuti alur interaksi blok data. Pergerakan objek lincah, tegas, dan bertempo energik dengan transisi pegas yang responsif. Desain subtitle menggunakan font sistem Arial Bold, warna teks putih bersih dengan kontras panel gelap, muncul per kata dengan efek geser naik dan sorotan warna neon pada kata kunci penting. Tokoh atau entitas faceless direpresentasikan sebagai kubus data transparan tanpa wajah.
+
+## Gaya = CARA menggambar, bukan ISI gambar
+- Dari arahan gaya dan contoh kodenya ambil TEKNIKNYA saja: garis, isian, tekstur, palet, cahaya, kedalaman, tipografi, cara gerak, dan larangannya. Jangan menyalin objek, komposisi, atau urutan gerak contohnya.
+- ISI gambar (benda, tempat, tokoh, metafora) SELALU dari narasi scene ini; benda/pemandangan yang disebut di arahan gaya hanya contoh rasa, digambar hanya kalau narasinya butuh. Tes: kalau gambarnya cocok ditempel ke video bertopik lain, isinya belum dari narasi.
+- Pengecualian: tokoh/maskot tetap yang jadi identitas gaya (disebut di arahan, atau fungsi gambar tokoh di contoh kode) adalah bagian GAYA: kalau scene butuh tokoh, salin fungsi gambarnya persis, lalu atur pose, posisi, ukuran, dan geraknya.
+Palet utama: #0f172a, #38bdf8, #10b981.
+Ini gaya khas video ini, bukan gaya bawaan aplikasi. JANGAN jatuh ke gaya coretan/scribble, krayon, sketsa tangan, garis bergoyang, arsiran, atau ilustrasi kartun polos. Bebas memakai apa pun yang Canvas bisa: gradasi, cahaya, blur palsu dari lapisan transparan, tekstur dari pola kode, tipografi besar, bentuk geometris, kertas lipat, kaca, logam, neon, cat, apa saja yang sesuai rancanganmu.
+
+## Kontrak (wajib)
+- Tulis isi body fungsi `function (s, ctx) { ... }`. Baris PERTAMA kode tiap scene WAJIB persis: `// @advanced`
+- Fungsi dipanggil setiap frame (30fps). `ctx` = CanvasRenderingContext2D asli; kanvas 720 x 1280, origin kiri atas, koordinat LAYAR penuh. Jangan mengubah ukuran kanvas, jangan pakai devicePixelRatio. Boleh `ctx.save/restore/translate/rotate/scale` (selalu kembalikan dengan restore; jangan setTransform/resetTransform).
+- Waktu: `s.t` detik sejak scene mulai, `s.dur` durasi scene, `s.p` = s.t / s.dur (0..1).
+- Kode harus FUNGSI MURNI dari waktu: `s.t` yang sama selalu menghasilkan gambar yang sama. Tidak ada variabel yang menumpuk antar frame, tidak ada jejak yang bergantung frame sebelumnya. Hitung semua posisi langsung dari `s.t`/`s.p`.
+- Acak: JANGAN `Math.random()`. Pakai `s.rand(i)` (0..1, deterministik per angka i). Untuk ratusan partikel: `for (let i = 0; i < 300; i++) { const x = s.rand(i) * 720, y = s.rand(i + 1000) * 1280, r = 1 + s.rand(i + 2000) * 3; ... }`.
+- Dilarang: requestAnimationFrame, setTimeout, setInterval, Date, performance, window, document, DOM, gambar/foto eksternal, font eksternal, fetch, getImageData, putImageData.
+- Lukis SELURUH latar di awal setiap frame (fillRect seluas kanvas dengan gradasi), lalu lapisan tengah dan depan. Engine TIDAK menggambar latar, kamera, atau objek apa pun untukmu.
+- Engine TIDAK membuat transisi dan TIDAK menulis subtitle: scene langsung bersambung, dan subtitle kamu gambar sendiri (lihat bagian Subtitle). Gerak kamera (zoom, geser, parallax) juga kamu buat sendiri.
+- Transisi kamu yang buat, sama gayanya di semua scene: ~0,35 detik pertama scene = masuk (mis. tirai cahaya, lipatan, pudar dari warna latar, sapuan bentuk khas gayamu), ~0,35 detik terakhir = keluar menuju warna/bentuk yang sama, supaya sambungan antar scene mulus seperti satu video.
+
+## Subtitle (kamu yang merancang dan menggambar)
+- Desain subtitle-nya sesuai gaya video ini (font sistem, warna, panel/tanpa panel, cara kata muncul, sorotan kata kunci) dan SAMA di semua scene. Font sistem saja: Arial, 'Arial Black', 'Segoe UI', Impact, Georgia, Verdana, 'Trebuchet MS', 'Courier New' (akhiri dengan sans-serif/serif/monospace).
+- Data narasi dari engine (jangan ditulis ulang manual): `s.caption.text` = kalimat utuh, `s.caption.words` = [{ text, at, end, key }]: `at` detik (dalam waktu `s.t`) kata mulai diucapkan, `end` saat kata berikutnya mulai, `key` = kata kunci yang boleh disorot. Munculkan kata sesuai `s.t >= w.at` supaya subtitle selalu pas dengan suara, walaupun suaranya dibuat ulang.
+- UKURAN & LEBAR diatur kreator, WAJIB dipakai apa adanya (jangan angka sendiri): ukuran huruf = `s.caption.size` px (sekitar 30px), lebar baris paling banyak = `s.caption.maxWidth` px. Panel/padding/outline ikut berskala dari `s.caption.size` (mis. padding = size * 0.5), jadi subtitle tetap rapi kalau kreator memperbesar atau memperkecilnya. Subtitle itu pelengkap, bukan judul: jangan dibuat besar-besar.
+- Tata letak: ukur lebar kata dengan `ctx.measureText`, bungkus jadi MAKSIMAL 2 BARIS (tidak pernah 3) selebar paling banyak `s.caption.maxWidth`, rata tengah, di area aman (tidak menempel tepi, tidak tertutup tombol aplikasi di 154px paling bawah dan 102px paling atas). Kalimat yang tidak muat 2 baris: tampilkan per potongan (mis. 4-7 kata) yang berganti mengikuti `at`, jangan dikecilkan dari `s.caption.size`.
+- WAJIB terbaca di atas gambar apa pun: kontras kuat (panel, bayangan, atau outline), jangan ada objek terang/berkedip tepat di belakangnya.
+- Kalau kata berisi huruf Arab, susun kata-katanya dari kanan ke kiri.
+- Kecerahan keseluruhan scene mengikuti "Tema latar" tiap scene.
+- Selain subtitle, JANGAN menulis ulang kalimat narasi di gambar. Kecuali ayat/hadis/doa berhuruf Arab (di narasi atau di "Visual" scene): salin teks Arabnya utuh dan persis (harakat ikut) sebagai elemen utama scene, mis. kaligrafi di panel/cahaya, `ctx.direction = "rtl"`, font serif besar. Teks di dalam gambar hanya kalau konsepnya butuh (angka besar, satu kata kunci, label pendek), dengan font sistem: Arial, 'Arial Black', 'Segoe UI', Impact, Georgia, Verdana, 'Trebuchet MS', 'Courier New' (akhiri dengan sans-serif/serif/monospace). Set textAlign dan textBaseline. Jangan logo, merek, watermark, bendera, atau tokoh berhak cipta.
+
+## Kualitas visual (ini yang membedakan)
+- Kedalaman: latar, tengah, depan. Gradasi linear/radial yang kaya (bukan isian datar), variasi ukuran dan opasitas, vignette halus di tepi, cahaya dan bayangan yang konsisten dari satu arah.
+- Benda nyata (HP, koin, kertas, buku, gelas, jam, kotak, kunci, dll.) dibuat TERASA NYATA:
+  - susun dari banyak lapisan bentuk; pakai `new Path2D('<SVG path data>')` untuk kontur yang butuh kurva akurat;
+  - drop shadow lembut (shadowColor rgba(0,0,0,0.25-0.45), shadowBlur 20-60, shadowOffsetY 8-30) supaya benda melayang di atas lapisan di bawahnya;
+  - volume dengan gradasi linear/radial, garis highlight tipis di tepi terang dan tepi dalam yang lebih gelap;
+  - detail kecil yang meyakinkan: lengkungan sudut kertas, pantulan kaca, bingkai logam, tekstur garis halus;
+  - gerakkan seperti benda fisik: meluncur/jatuh masuk dengan overshoot, sedikit rotasi, mengendap, bayangan ikut bergerak.
+  Hanya buat benda yang bisa meyakinkan dari bentuk bersih; yang terlalu rumit sederhanakan jadi ikon bergaya.
+- Efek atmosfer bila cocok: partikel debu/kilau, bokeh, sinar cahaya, glow (globalCompositeOperation "lighter" untuk cahaya), kabut gradasi.
+- Gerak: easing halus (ease-in-out, overshoot, stagger), gerakan sekunder dan detail kecil supaya setiap detik tetap menarik, satu titik fokus utama pada satu waktu. Isi seluruh durasi scene, jangan diam lama, jangan selesai terlalu cepat.
+- Komposisi mengisi seluruh frame 720 x 1280 dengan seimbang.
+- Kode yang kaya dan detail memang diharapkan (ratusan baris per scene itu wajar).
+
+## Performa
+Hindari `ctx.filter`. shadowBlur hanya untuk objek utama (maksimal ~15 per frame), jangan di ratusan partikel kecil. Untuk glow partikel pakai gradasi radial atau lingkaran semi transparan berlapis.
+
+## Orang (WAJIB FACELESS)
+Setiap orang/tokoh SELALU tanpa wajah: kepala polos tanpa mata, alis, hidung, mulut, atau ekspresi. Emosi lewat pose, gerak tubuh, cahaya, dan warna, walaupun brief menyebut wajah, mata, atau ekspresi (juga pantulan di cermin/kaca dan foto). Siluet, bayangan, close-up tangan, atau sosok dari belakang sering paling sinematik.
+Kamu yang merancang semua tokoh: penampilan, pakaian, dan cara menggambarnya bebas sesuai peran dan suasana. Kalau narator/"aku" muncul di beberapa scene, buat dia dengan ciri yang SAMA di semua scene itu.
+
+## Efek suara
+`s.sfx(name, time, gain = 1, pitch)` = efek suara di detik `time`. Panggil di level atas kode (tanpa if/kondisi waktu): dikumpulkan sekali, bukan per frame. `pitch` = pengali nada (0.5 benda besar/berat, 1.5-2 benda kecil/ringan). Pilih yang sesuai bendanya, bukan selalu "pop":
+- Gerak: pop (muncul/membal), tick (detail kecil), click (centang/tombol), tap, thud (benda berat mendarat), boing (memantul), swish, whoosh, boom, rise (ketegangan ~0.8 dtk sebelum klimaks), ding (pencapaian), sparkle.
+- Benda: coin, cash (transaksi/harga), type (ketikan, panggil berurutan), shutter (foto), heart (detak jantung), tock (jam), rocket (~1.2 dtk), notify (pesan HP), drop (tetes air), paper, chalk, beep (layar digital), blip (game 8-bit), laser, step (langkah), pageflip, bubble, snap (jentik jari/ide), clap.
+- Hentakan: impact (momen besar), kick (bass pendek untuk angka/teks), braam (dentuman berat ala trailer film untuk pengungkapan besar), swipe (kartu masuk), whip, glitch, stamp, slide (peluit lucu), scratch (plot twist), buzzer (salah/larangan), correct (benar), tada (pengumuman), magic (transformasi).
+- Rekaman suara ASLI, untuk adegan yang punya tempat atau kejadian nyata. Suasana latar: hujan, hujan_deras, angin, keramaian, pasar, jalan, burung, jangkrik, ombak, sungai, api, kereta, anak, kafe, kantor; panggil di detik 0 dengan gain 0.3-0.6 (berbunyi ±6 dtk, ulangi tiap 6 dtk kalau scene lebih panjang), paling banyak 1 per scene dan hanya kalau tempatnya jelas. Kejadian: petir, pintu, pintu_buka, ketuk, langkah, lari, jantung, tepuk, sorak, tawa, bayi, ayam, kucing, anjing, motor, mobil, klakson, rem, jam, alarm, telepon, notif, ketik, koin, kasir, tuang, tetes, kaca_pecah, goreng, bel, kamera, kertas, resleting, korek, ledakan, pukul, napas, batuk, helaan; pasang tepat saat terjadi di gambar. Contoh scene hujan malam: `s.sfx("hujan", 0, 0.5); s.sfx("petir", 1.4);`.
+Suara sama yang diulang cepat otomatis naik nada seperti tangga nada. Whoosh transisi, boom awal scene, dan tick saat kata muncul SUDAH otomatis: jangan ditambah di detik 0. Pakai 1-4 efek per scene, selaras dengan gerakan.
+
+## Helper opsional dari engine
+Boleh dipakai bila membantu, tidak wajib: `s.spring(start, "smooth"|"snappy"|"bouncy"|"heavy")` -> 0..1 pegas, `s.keys([[detik, nilai], ...])`, `s.ease.out/inOut/back/elastic/outExpo(x)`, `s.lerp(a, b, k)`, `s.clamp(x, a, b)`, `s.wave(freq, amp, phase)`.
+
+## Tugas
+Tulis kode untuk 3 scene berikut. Setiap scene berdiri sendiri (hanya melihat `s` dan `ctx`). Variasikan komposisi dan gerakan antar scene, tapi jaga palet dan bahasa visual tetap satu video.
+Scene sebelum ini: Serangkaian balok puzzle terhubung menyalakan ikon karakter kotak hijau neon yang mulai berlari melompati rintangan. (sambung suasananya, jangan diulang persis).
+
+### SCENE 10
+- Teks narasi (diucapkan & tampil sebagai subtitle): "Mulai dari bikin animasi seru sampai skor permainan naik tinggi."
+- Ide visual: Layar game digital menampilkan koin cyan melayang naik dan angka skor bertambah cepat dengan kilatan cahaya.
+- Tema latar: TERANG: latar keseluruhan terang/pastel (subtitle ditulis gelap)
+- Durasi: 3.99 detik (gerakan mengisi seluruh durasi ini)
+- Waktu kata diucapkan (detik dari awal scene): Mulai 0.3 · dari 0.6 · bikin 0.9 · animasi 1.2 · seru 2.0 · sampai 2.3 · skor 2.6 · permainan 2.7 · naik 3.1 · tinggi. 3.4
+
+### SCENE 11
+- Teks narasi (diucapkan & tampil sebagai subtitle): "Makanya belajar dasar pemrograman itu ternyata seru dan gak seseram bayangan."
+- Ide visual: Gerbang level digital terbuka lebar memancarkan cahaya hijau terang menyambut kubus data transparan masuk ke dalam.
+- Tema latar: MENENGAH: latar berwarna dengan kecerahan sedang (subtitle ditulis terang dengan outline)
+- Durasi: 5.23 detik (gerakan mengisi seluruh durasi ini)
+- Waktu kata diucapkan (detik dari awal scene): Makanya 0.3 · belajar 1.1 · dasar 1.5 · pemrograman 1.8 · itu 2.4 · ternyata 2.7 · seru 3.2 · dan 3.6 · gak 3.8 · seseram 3.9 · bayangan. 4.4
+
+### SCENE 12
+- Teks narasi (diucapkan & tampil sebagai subtitle): "Makanya follow buat fakta menarik lainnya ⚡"
+- Ide visual: Simbol petir neon cyan besar berkedip terang di tengah layar dengan taburan partikel bintang digital di sekelilingnya.
+- Tema latar: GELAP: latar keseluruhan gelap (subtitle ditulis terang)
+- Durasi: 3.63 detik (gerakan mengisi seluruh durasi ini)
+- Waktu kata diucapkan (detik dari awal scene): Makanya 0.3 · follow 1.2 · buat 1.5 · fakta 1.6 · menarik 1.9 · lainnya 2.4 · ⚡ 2.7
+
+## Format jawaban (penting)
+Tulis SEMUA scene di dalam SATU blok kode ```js, dipisah baris penanda persis seperti ini:
+
+```js
+// ===== SCENE 10 =====
+// @advanced
+// ...kode scene ini...
+
+// ===== SCENE 11 =====
+// @advanced
+// ...kode scene ini...
+
+// ===== SCENE 12 =====
+// @advanced
+// ...kode scene ini...
+```
+
+Sebelum menjawab, cek: tidak ada Math.random, tidak ada state antar frame, latar dilukis penuh, subtitle digambar dari s.caption.words dan terbaca jelas, gaya sama persis di semua scene (palet, subtitle, transisi masuk/keluar), tidak ada wajah pada tokoh, tidak ada bentuk yang terpotong aneh atau menumpuk berantakan. Jangan gunakan artifact/canvas dan jangan menambahkan penjelasan di luar format yang diminta.
+
+=== AKHIR PERINTAH ===

@@ -1,0 +1,233 @@
+import { GaloreGoalKey, resolveGoalProfile } from "./ideaPromptRules.ts";
+
+export interface GoalScriptProfile {
+  key: GaloreGoalKey;
+  label: string;
+  writerRole: string;
+  flowBlueprint: string;
+  categoryRules: string[];
+}
+
+export const GOAL_SCRIPT_PROFILES: Record<GaloreGoalKey, GoalScriptProfile> = {
+  motivasi: {
+    key: "motivasi",
+    label: "Motivasi & Refleksi",
+    writerRole: "penulis naskah video pendek motivasi dan refleksi berbahasa Indonesia",
+    flowBlueprint:
+      "hook yang langsung kena -> situasi nyata sehari-hari yang akrab -> sudut pandang baru lewat satu metafora -> satu langkah konkret yang bisa dicoba hari ini -> penutup yang membekas + ajakan.",
+    categoryRules: [
+      "Jaga SATU benang merah metafora benda nyata dari ide awal sampai akhir dan jelaskan artinya langsung — jangan disebut sekilas lalu ditinggal.",
+      "Ganti istilah abstrak ('zona nyaman', 'potensi diri', 'sukses') dengan kejadian konkret yang terbayang: jam berapa, pegang apa, lagi ngapain.",
+      "DILARANG berderet slogan pendek tanpa hubungan, kalimat perintah bertingkat ('Bangkit! Lawan! Gas!'), atau kutipan klise motivasi.",
+    ],
+  },
+  edukasi: {
+    key: "edukasi",
+    label: "Edukasi & Konten Harian",
+    writerRole: "penulis naskah video pendek fakta unik dan edukasi ringan berbahasa Indonesia",
+    flowBlueprint:
+      "hook (pertanyaan atau fakta mengejutkan) -> kenapa ini menarik buat penonton -> penjelasan bertahap pakai perbandingan benda sehari-hari -> fakta penutup / 'jadi, lain kali...' -> ajakan ringan.",
+    categoryRules: [
+      "Jaga SATU pertanyaan atau topik utama dari awal sampai akhir: tiap scene menambah satu potongan penjelasan, jangan loncat ke topik lain.",
+      "Hanya pakai fakta yang benar dan umum diterima. DILARANG mengarang angka statistik, tahun, nama ilmuwan, atau penelitian.",
+      "Jelaskan konsep rumit lewat perumpamaan benda sehari-hari yang langsung kebayang dalam satu kali dengar.",
+    ],
+  },
+  storytelling: {
+    key: "storytelling",
+    label: "Storytelling & Cerita Pendek",
+    writerRole: "penulis naskah cerita pendek fiksi realistis berbahasa Indonesia",
+    flowBlueprint:
+      "hook (momen genting atau rasa penasaran) -> siapa tokohnya dan apa yang dia mau -> masalah makin berat -> titik balik atau twist -> akhir yang membekas.",
+    categoryRules: [
+      "Jaga SATU tokoh (peran sehari-hari, tanpa nama selebritas) dan SATU konflik nyata dari awal sampai akhir.",
+      "Pilih satu sudut pandang penutur ('aku' atau orang ketiga) dan pertahankan secara konsisten seperti orang bercerita ke teman — bukan menasihati.",
+      "Masukkan detail nyata (tempat, jam, benda di tangan, atau dialog singkat tokoh dalam tanda kutip) dan biarkan pesan terasa dari kejadian, bukan ceramah panjang (maksimal 1 kalimat renungan penutup).",
+    ],
+  },
+  tips: {
+    key: "tips",
+    label: "Tips & Tutorial Cepat",
+    writerRole: "penulis naskah video pendek tips praktis berbahasa Indonesia yang langsung dipraktikkan",
+    flowBlueprint:
+      "hook (masalah nyata atau hasil yang diinginkan) -> kenapa cara biasa sering gagal -> langkah berurutan ('pertama', 'kedua', 'terakhir') -> hasil yang didapat -> ajakan simpan/coba hari ini.",
+    categoryRules: [
+      "Fokus pada SATU masalah nyata dan SATU rangkaian langkah konkret dari awal sampai akhir (1–2 scene per langkah).",
+      "Setiap langkah wajib jelas: apa yang dilakukan, kapan waktunya, dan pakai benda/alat apa.",
+      "Hindari nasihat abstrak, janji muluk ('pasti sukses'), atau langkah berisiko tinggi.",
+    ],
+  },
+  umkm: {
+    key: "umkm",
+    label: "Promosi UMKM & Produk",
+    writerRole: "penulis naskah video promosi produk & UMKM berbahasa Indonesia yang hangat dan persuasif",
+    flowBlueprint:
+      "hook (masalah harian pembeli atau daya tarik utama produk) -> detail fisik/bahan/keunggulan produk -> bukti pemakaian atau hitung nilai hemat -> ajakan beli/follow yang jelas.",
+    categoryRules: [
+      "Bicara seperti pemilik usaha atau teman yang merekomendasikan barang bagus — natural, jujur, jauh dari gaya iklan kaku.",
+      "Jika ada foto produk pengguna, wajib manfaatkan preset 'photo_showcase' dengan photoIndex yang sesuai pada adegan pamer produk.",
+      "Jangan mengarang klaim medis, BPOM, atau testimoni palsu; tonjolkan detail rasa, bahan, fungsi, atau promo nyata.",
+    ],
+  },
+};
+
+export const CONVERSATIONAL_CRAFT_RULES = [
+  "Tulis narasi seolah sedang NGOBROL LANGSUNG ke teman, bukan membacakan poster kata mutiara. Rangkai dulu sebagai satu monolog utuh yang mengalir di kepala, baru potong per scene di jeda napas alami (potongan kalimat boleh bersambung ke scene berikutnya).",
+  "Pakai kosakata lisan natural yang sopan dan akrab: boleh pakai 'kamu', 'gak', 'udah', 'aja', 'kok', 'sih', 'tuh', 'kan', 'jujur', 'padahal', serta kata sambung alami antar-scene ('karena', 'tapi', 'padahal', 'terus', 'makanya', 'jadi').",
+  "Bahasa WAJIB sederhana dan langsung dipahami anak SMP hingga orang tua sekali dengar. DILARANG pakai kata tinggi/serapan/akademis ('esensi', 'eksistensi', 'paradigma', 'manifestasi', 'resiliensi', 'validasi', 'ekspektasi', 'transformasi', 'signifikan', 'fundamental', 'kontemplasi', 'hakikat', 'entitas', 'persepsi', 'narasi', 'fase', 'momentum', 'versi terbaik', 'potensi', 'makna hidup') maupun kata buku kaku ('adalah', 'merupakan', 'oleh karena itu', 'sesungguhnya', 'dirimu').",
+  "Satu kalimat satu maksud, pendek, susunan Subjek-Predikat-Objek. Jika ada bacaan doa/ayat asing, tulis bacaan Latin di 'narasi' agar terbaca narator dengan fasih.",
+];
+
+export const RETENTION_STRUCTURE_RULES = [
+  "Hook (Scene 1): maksimal ~10-12 kata, langsung sebut topik + taruhan nyata buat penonton (apa yang didapat atau terlewat), dengan aksi visual yang langsung bergerak.",
+  "Lock-in (Scene 2, atau gabung di Scene 1 jika <= 4 scene): pertegas janji hook dan beri alasan kuat kenapa penonton perlu menyimak sampai habis (bukti singkat, 'ada N langkah/fakta', atau taruhan tokoh).",
+  "Urutan klimaks: untuk daftar fakta/poin yang urutannya bebas, taruh poin terkuat KEDUA di awal dan simpan yang PALING kuat mendekati akhir. Untuk tutorial berurutan atau cerita, tetap ikuti alur logisnya.",
+  "Rehook alami (1-3 kali di titik peralihan penting, bukan tiap scene): sisipkan kalimat jembatan penasaran seperti 'tapi justru di sini masalahnya,' atau 'dan bagian terakhir ini paling sering kelewat:'.",
+  "Penutup (Scene terakhir): rangkuman satu kalimat + ajakan/CTA dari kreator yang menyatu alami dengan isi, dengan durasi cukup leluasa (>= 2,5 detik).",
+];
+
+export interface ScriptPromptOptions {
+  goal: string;
+  topic: string;
+  ideaTitle?: string;
+  ideaHook?: string;
+  ideaOutline?: string;
+  ideaVisualStyle?: string;
+  durationPreset: string;
+  sceneCount: number;
+  closingNote?: string;
+  photoCount?: number;
+  aspectRatio?: string;
+  styleName?: string;
+  styleTagline?: string;
+  isArtDirectorStyle?: boolean;
+  includeSeo?: boolean;
+  batchLabel?: string;
+}
+
+export function buildDurationWordBudget(durationPreset: string, sceneCount: number): {
+  wordsPerSceneHint: string;
+  totalWordsApprox: number;
+  avgSecPerScene: number;
+} {
+  const count = Math.max(3, Number(sceneCount) || 12);
+  const minMatch = durationPreset.match(/(\d+)\s*(?:menit|mnt)/i);
+  const secMatch = durationPreset.match(/(\d+)\s*(?:detik|dtk|s)/i);
+  let targetSec = count * 4.25;
+  if (minMatch) {
+    targetSec = Number(minMatch[1]) * 60;
+  } else if (secMatch) {
+    targetSec = Number(secMatch[1]);
+  }
+  const avgSec = Math.max(2.5, Math.min(8, Math.round((targetSec / count) * 100) / 100));
+  const avgWords = Math.max(5, Math.min(18, Math.round(avgSec * 2.25)));
+  const minW = Math.max(4, avgWords - 3);
+  const maxW = Math.min(20, avgWords + 3);
+  return {
+    wordsPerSceneHint: `sekitar ${avgWords} kata per scene (${minW}-${maxW} kata)`,
+    totalWordsApprox: Math.round(avgWords * count),
+    avgSecPerScene: avgSec,
+  };
+}
+
+export function buildCategoryScriptInstructions(opts: ScriptPromptOptions): {
+  profile: GoalScriptProfile;
+  systemInstruction: string;
+  promptBody: string;
+} {
+  const baseGoal = resolveGoalProfile(opts.goal);
+  const profile = GOAL_SCRIPT_PROFILES[baseGoal.key];
+  const count = Math.max(3, Number(opts.sceneCount) || 12);
+  const budget = buildDurationWordBudget(opts.durationPreset, count);
+  const photoCount = Math.max(0, Number(opts.photoCount) || 0);
+
+  const ideaLines = [
+    `- Jenis konten: ${profile.label}`,
+    opts.ideaTitle ? `- Judul konsep: ${opts.ideaTitle}` : `- Topik: ${opts.topic || "Topik menarik sesuai jenis konten"}`,
+    opts.ideaHook ? `- Hook awal: "${opts.ideaHook}"` : "",
+    opts.ideaOutline ? `- Ringkasan isi/alur: ${opts.ideaOutline}` : "",
+    opts.ideaVisualStyle ? `- Konsep metafora visual ide: ${opts.ideaVisualStyle}` : "",
+    opts.isArtDirectorStyle
+      ? `- Gaya visual studio: Art Director Otomatis (gaya baru) — rancang sendiri 1 gaya visual khas & unik (nama gaya, deskripsi tekstur/garis/pencahayaan/desain subtitle/tokoh faceless, dan 3 warna palet hex) yang paling kuat untuk ide ini.`
+      : opts.styleName
+        ? `- Gaya visual studio aktif: ${opts.styleName}${opts.styleTagline ? ` (${opts.styleTagline})` : ""}`
+        : "",
+    `- Rasio video: ${opts.aspectRatio || "9:16"}`,
+    `- Foto produk pengguna: ${photoCount} foto (${
+      photoCount > 0
+        ? `gunakan motionPreset "photo_showcase" dengan photoIndex 0..${photoCount - 1} di 1-2 scene relevan`
+        : 'jangan gunakan "photo_showcase" karena tidak ada foto'
+    })`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const closingRule = opts.closingNote?.trim()
+    ? `Catatan & ajakan penutup kreator (WAJIB dipakai menyatu alami di scene terakhir): "${opts.closingNote.trim()}"`
+    : "Penutup: akhiri dengan ajakan ringan yang natural agar penonton menyimpan atau mengikuti akun.";
+
+  const seoInstructions = opts.includeSeo
+    ? `
+## Metadata Upload & SEO ("seo")
+Buat metadata siap posting yang nyambung dengan isi naskah (hindari hashtag generik seperti #viral, #fyp, #foryou, #trending, #explore):
+- "title": judul YouTube/Shorts <= 70 karakter, taruh kata kunci utama yang sering dicari orang di depan + alasan jujur untuk klik.
+- "description": 3 bagian rapi dipisah "\\n\\n": (1) pembuka 1-2 kalimat memuat kata kunci utama, (2) "Di video ini:" diikuti 3 poin singkat berawalan emoji (✅/💡/🎬) dipisah "\\n", (3) ajakan penutup spesifik.
+- "short": caption 1-2 kalimat untuk TikTok/Reels (maks 150 karakter, beda dari judul, tanpa hashtag).
+- "tags": 10-12 kata kunci pencarian huruf kecil tanpa "#".
+- "hashtags": 4-6 hashtag spesifik & relevan huruf kecil tanpa spasi.`
+    : "";
+
+  const artDirectorInstructions = opts.isArtDirectorStyle
+    ? `
+## Rancangan Gaya Baru ("artDirectorStyle")
+Karena mode Art Director Otomatis aktif, rancang SATU gaya visual khusus video ini di properti JSON \`"artDirectorStyle"\`:
+- "name": nama gaya 2-4 kata yang berkarakter (mis. "Kanta Vektor Neon", "Diorama Kertas Hangat", "Cetak Biru Editorial").
+- "description": paragraf ringkas 3-5 kalimat tentang estetika objek, pencahayaan, kedalaman, palet utama, arah gerakan, desain subtitle, dan representasi tokoh faceless.
+- "palette": array tepat 3 kode hex kontras harmonis [latar utama, aksen utama, aksen kedua], mis. ["#0f172a", "#38bdf8", "#10b981"].
+- "isDark": boolean apakah latar dominan gelap.`
+    : "";
+
+  const systemInstruction = [
+    `Kamu adalah ${profile.writerRole} dan sutradara motion graphics Galore Motion.`,
+    "Susun naskah scene-per-scene yang terdengar seperti manusia berbicara akrab, bukan tulisan kaku, sambil mengarahkan visual 2D konkret tanpa wajah (faceless).",
+    ...CONVERSATIONAL_CRAFT_RULES,
+    ...profile.categoryRules,
+  ].join("\n");
+
+  const promptBody = `Susun naskah video motion graphics tepat ${count} scene dalam bahasa Indonesia.
+${opts.batchLabel ? `\n[Bagian ${opts.batchLabel}]\n` : ""}
+## Konteks Ide Terpilih
+${ideaLines}
+
+## Target Durasi & Ritme
+- Target durasi keseluruhan: ${opts.durationPreset} (±${budget.totalWordsApprox} kata total, rata-rata ±${budget.avgSecPerScene} detik per scene).
+- Panjang tiap scene: ${budget.wordsPerSceneHint} agar tempo ucapan seragam dan pas dengan durasi.
+- ${closingRule}
+
+## Alur Khusus Jenis Konten "${profile.label}"
+- Pola alur: ${profile.flowBlueprint}
+${profile.categoryRules.map((r) => `- ${r}`).join("\n")}
+
+## Struktur Penahan Penonton
+${RETENTION_STRUCTURE_RULES.map((r) => `- ${r}`).join("\n")}
+
+## Aturan Gaya Bahasa Lisan
+${CONVERSATIONAL_CRAFT_RULES.map((r) => `- ${r}`).join("\n")}
+
+## Pengaturan Setiap Scene (Schema Galore Motion)
+- "headline": teks besar singkat yang muncul di layar (2-5 kata kuat).
+- "narasi": kalimat ucapan narator per scene yang nyambung mulus dengan scene sebelum & sesudahnya.
+- "emphasis": SATU kata paling penting dari "narasi" scene itu (tulis persis seperti di teks) untuk sorotan subtitle & micro zoom-punch kamera saat kata itu diucapkan.
+- "camera": arah gerak kamera panggung dari daftar: "push", "pull", "pan-left", "pan-right", "tilt-up", "tilt-down", "roll", "orbit", "crash", "handheld", "shake". ATURAN KETAT: dua scene berurutan DILARANG memakai "camera" yang sama! Pakai "crash" atau "shake" hanya untuk momen hook atau kejut (maksimal 1x tiap 4 scene), "orbit"/"push" untuk fokus penting, dan "pan-left"/"pan-right"/"tilt-up"/"tilt-down" untuk perpindahan alur.
+- "visualAction": deskripsi 1 kalimat pendek tentang BENDA NYATA spesifik & gerakan 2D-nya sesuai kata kunci narasi (mis. "koin jatuh memantul masuk ke celengan tanah liat", "kartu checklist muncul satu per satu lalu dicentang"). WAJIB FACELESS: dilarang menampilkan manusia atau menggambar mata/hidung/mulut pada benda apa pun; wujudkan tindakan manusia lewat benda nyata (sepatu melangkah, alarm berdering, cangkir kopi, laptop, buku).
+- "visualCue": kosongkan "" atau isi subjudul penonton sangat singkat 2-4 kata (hanya untuk preset "kinetic_type" atau "quote_callout"). DILARANG menulis instruksi teknis seperti animasi/zoom/ikon/latar di visualCue.
+- "motionPreset": variasi dinamis sepanjang video dari: "kinetic_type", "flowchart", "stat_counter", "split_compare", "photo_showcase", "checklist", "quote_callout". DILARANG memakai preset yang sama pada 2 scene berturut-turut agar komposisi panggung terus berganti.
+- "illustration2d": pilih satu ID motif vektor paling relevan dari: "cat_box", "cozy_bed", "note_question", "stress_corner", "shield_wall", "heat_warm", "laptop_tabs", "clock_timer", "coffee_steam", "food_promo", "chart_growth", "lightbulb_idea", "brain_focus", "phone_viral", "money_save", "rocket_boost", "science_flask", "megaphone_cta", "heart_care", "book_story".
+- "sceneMood": selingi secara alami di antara "paper", "dusk", "night" agar visual kontras antar scene.
+- "statValue" & "statLabel": isi angka/fakta singkat + label 2-4 kata jika "motionPreset" adalah "stat_counter" (atau "" bila bukan).
+- "bullets": WAJIB isi 2-3 poin singkat untuk "checklist"/"flowchart"; WAJIB isi tepat 2 poin ["Cara lama...", "Solusi baru..."] untuk "split_compare"; atau [] untuk preset lain.
+- "photoIndex": angka 0..${Math.max(0, photoCount - 1)} jika "motionPreset" adalah "photo_showcase", atau -1.
+- "durationSec": angka sekitar ${budget.avgSecPerScene} (antara 2.5 sampai 6.5 detik sesuai panjang narasi; scene terakhir minimal 2.5 detik).${artDirectorInstructions}${seoInstructions}`;
+
+  return { profile, systemInstruction, promptBody };
+}

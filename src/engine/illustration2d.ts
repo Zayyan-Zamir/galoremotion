@@ -1,4 +1,4 @@
-import { Illustration2dId, SceneItem, VisualStyle } from "../types/motion";
+import { Illustration2dId, SceneItem, SceneWordTiming, SubtitleStyle, VisualStyle } from "../types/motion";
 
 export function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
@@ -263,6 +263,43 @@ export function inferIllustration2d(scene: SceneItem): Exclude<Illustration2dId,
   return "lightbulb_idea";
 }
 
+function drawCrayonHatchOverlay(
+  ctx: CanvasRenderingContext2D,
+  build: () => void,
+  inkColor: string,
+  isDark: boolean
+) {
+  ctx.save();
+  build();
+  ctx.clip();
+  ctx.strokeStyle = isDark ? "rgba(255,255,255,0.16)" : "rgba(15, 23, 42, 0.14)";
+  ctx.lineWidth = 2.2;
+  ctx.lineCap = "round";
+  for (let d = -260; d <= 260; d += 9) {
+    ctx.beginPath();
+    ctx.moveTo(d, -160);
+    ctx.lineTo(d + 180, 160);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawSoft3dSheenOverlay(
+  ctx: CanvasRenderingContext2D,
+  build: () => void
+) {
+  ctx.save();
+  build();
+  ctx.clip();
+  const grad = ctx.createLinearGradient(-90, -90, 80, 90);
+  grad.addColorStop(0, "rgba(255, 255, 255, 0.36)");
+  grad.addColorStop(0.45, "rgba(255, 255, 255, 0.04)");
+  grad.addColorStop(1, "rgba(15, 23, 42, 0.18)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(-160, -160, 320, 320);
+  ctx.restore();
+}
+
 function drawShapeWithStyle(
   ctx: CanvasRenderingContext2D,
   build: () => void,
@@ -270,42 +307,91 @@ function drawShapeWithStyle(
   style: VisualStyle,
   strokeOverride?: string
 ) {
-  if (style.strokeStyle === "ripped_paper" || style.strokeStyle === "cutout_shadow") {
+  if (style.strokeStyle === "ripped_paper") {
     drawPaperPiece(ctx, build, fill, strokeOverride);
     return;
   }
+
+  const isHatchStyle =
+    style.id === "crayon" || style.id === "scribble3d" || style.pattern === "crayon_pastel";
+  const isModern3d = style.pattern === "modern_3d_soft";
+  const isHud = style.pattern === "hud_scan";
+
+  if (style.strokeStyle === "cutout_shadow") {
+    ctx.save();
+    ctx.shadowColor = style.isDark ? "rgba(0, 0, 0, 0.45)" : "rgba(35, 27, 22, 0.18)";
+    ctx.shadowBlur = isModern3d ? 16 : 12;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = isModern3d ? 7 : 5;
+    ctx.fillStyle = fill;
+    build();
+    ctx.fill();
+    ctx.restore();
+
+    if (isModern3d) {
+      drawSoft3dSheenOverlay(ctx, build);
+    }
+
+    if (strokeOverride || isModern3d) {
+      ctx.save();
+      ctx.strokeStyle = strokeOverride || "rgba(255, 255, 255, 0.35)";
+      ctx.lineWidth = 2;
+      build();
+      ctx.stroke();
+      ctx.restore();
+    }
+    return;
+  }
+
   ctx.save();
   if (style.strokeStyle === "brutalist_hard") {
     ctx.save();
-    ctx.translate(4, 4);
+    ctx.translate(4.5, 4.5);
     ctx.fillStyle = style.inkColor;
     build();
     ctx.fill();
     ctx.restore();
+
     ctx.fillStyle = fill;
     build();
     ctx.fill();
+
+    if (style.pattern === "popart_sunburst") {
+      drawSoft3dSheenOverlay(ctx, build);
+    }
+
     ctx.strokeStyle = strokeOverride || style.inkColor;
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 2.8;
     ctx.lineJoin = "round";
     build();
     ctx.stroke();
   } else if (style.strokeStyle === "neon_glow") {
-    ctx.shadowColor = `${fill}88`;
-    ctx.shadowBlur = 14;
+    ctx.shadowColor = `${fill}99`;
+    ctx.shadowBlur = isHud ? 18 : 14;
     ctx.fillStyle = fill;
     build();
     ctx.fill();
     ctx.shadowColor = "transparent";
-    ctx.strokeStyle = strokeOverride || "rgba(255,255,255,0.45)";
-    ctx.lineWidth = 1.8;
+    if (isHud) {
+      drawSoft3dSheenOverlay(ctx, build);
+    }
+    ctx.strokeStyle = strokeOverride || (isHud ? "rgba(34, 211, 238, 0.72)" : "rgba(255,255,255,0.45)");
+    ctx.lineWidth = isHud ? 2.2 : 1.8;
     build();
     ctx.stroke();
   } else {
     ctx.fillStyle = fill;
     build();
     ctx.fill();
-    if (strokeOverride) {
+
+    if (isHatchStyle) {
+      drawCrayonHatchOverlay(ctx, build, style.inkColor, style.isDark);
+      ctx.strokeStyle = strokeOverride || style.inkColor;
+      ctx.lineWidth = 2.6;
+      ctx.lineJoin = "round";
+      build();
+      ctx.stroke();
+    } else if (strokeOverride) {
       ctx.strokeStyle = strokeOverride;
       ctx.lineWidth = 2;
       build();
@@ -348,12 +434,68 @@ export function drawIllustration2d(
   ctx.scale(scale * (0.85 + 0.15 * enter), scale * (0.85 + 0.15 * enter));
   ctx.globalAlpha *= clamp01(progress / 0.18);
 
-  // Soft stage plate behind illustration for collage depth
+  // Soft stage plate behind illustration matched to visual style
   if (style.strokeStyle === "ripped_paper") {
     ctx.save();
     ctx.rotate(wave(0.7, 0.015));
     drawPaperPiece(ctx, () => traceRippedRectPath(ctx, -108, -94, 216, 188, 17, 4), SAND, "rgba(255,250,235,0.6)", 0.16);
     drawPaperFoldCrease(ctx, 0, 0, 210, 182);
+    ctx.restore();
+  } else if (style.pattern === "modern_3d_soft") {
+    ctx.save();
+    const bgGlow = ctx.createRadialGradient(0, 4, 12, 0, 4, 108);
+    bgGlow.addColorStop(0, `${accent}30`);
+    bgGlow.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = bgGlow;
+    ctx.beginPath();
+    ctx.arc(0, 4, 108, 0, Math.PI * 2);
+    ctx.fill();
+    // Floating 3D soft accent orbs
+    [
+      { x: -86, y: -56 + wave(1.4, 5), r: 14, c: style.secondaryColor },
+      { x: 88, y: 46 - wave(1.2, 5), r: 11, c: accent },
+    ].forEach((orb) => {
+      const og = ctx.createRadialGradient(orb.x - orb.r * 0.3, orb.y - orb.r * 0.3, 2, orb.x, orb.y, orb.r);
+      og.addColorStop(0, "#FFFFFF");
+      og.addColorStop(0.35, orb.c);
+      og.addColorStop(1, "rgba(15, 23, 42, 0.4)");
+      ctx.fillStyle = og;
+      ctx.beginPath();
+      ctx.arc(orb.x, orb.y, orb.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+  } else if (style.pattern === "popart_sunburst") {
+    ctx.save();
+    ctx.translate(0, 4);
+    ctx.rotate(t * 0.25);
+    for (let i = 0; i < 12; i++) {
+      ctx.rotate(Math.PI / 6);
+      ctx.fillStyle = i % 2 === 0 ? `${accent}24` : `${style.secondaryColor}2E`;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-14, -104);
+      ctx.lineTo(14, -104);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  } else if (style.pattern === "hud_scan") {
+    ctx.save();
+    ctx.strokeStyle = `${accent}55`;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([12, 8]);
+    ctx.rotate(t * 0.35);
+    ctx.beginPath();
+    ctx.arc(0, 4, 98, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.rotate(-t * 0.65);
+    ctx.strokeStyle = `${style.secondaryColor}45`;
+    ctx.setLineDash([5, 7]);
+    ctx.beginPath();
+    ctx.arc(0, 4, 82, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
     ctx.restore();
   } else {
     ctx.save();
@@ -1150,6 +1292,78 @@ export function isCustomCodeSafe(code: string): boolean {
   return true;
 }
 
+export function isAdvancedSceneCode(code?: string): boolean {
+  if (!code || typeof code !== "string") return false;
+  const lines = code.split(/\r?\n/).slice(0, 6);
+  return lines.some((l) => /^\s*\/\/\s*@advanced\b/.test(l));
+}
+
+function cleanWordToken(w: string): string {
+  return w.toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/gi, "");
+}
+
+export function computeSceneWordTimings(scene: SceneItem): SceneWordTiming[] {
+  const dur = Math.max(1.2, Number(scene.durationSec) || 4);
+  const rawText = (scene.narasi || scene.headline || "").trim();
+  if (!rawText) return [];
+
+  if (Array.isArray(scene.wordTimings) && scene.wordTimings.length > 0) {
+    return scene.wordTimings.map((wt) => ({
+      text: wt.text,
+      at: Number(wt.at),
+      end: Number(wt.end),
+      key: Boolean(wt.key),
+    }));
+  }
+
+  const tokens = rawText.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return [];
+
+  const emphSet = new Set(
+    (scene.emphasis || "")
+      .split(/\s+/)
+      .map(cleanWordToken)
+      .filter(Boolean)
+  );
+
+  const weights = tokens.map((tok) => {
+    const base = Math.max(2, tok.replace(/[^a-zA-Z0-9\u0600-\u06ff]/g, "").length);
+    const pause = /[,;:]/.test(tok) ? 1.8 : /[.!?]/.test(tok) ? 2.4 : 0;
+    return base * 0.45 + 1.1 + pause;
+  });
+  const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
+  const startOffset = Math.min(0.18, dur * 0.04);
+  const endLimit = Math.max(startOffset + 0.5, dur - Math.min(0.28, dur * 0.07));
+  const usableSpan = endLimit - startOffset;
+
+  let cursor = startOffset;
+  return tokens.map((text, idx) => {
+    const share = (weights[idx] / totalWeight) * usableSpan;
+    const at = Number(cursor.toFixed(2));
+    cursor += share;
+    const end = Number(Math.min(dur, cursor).toFixed(2));
+    const clean = cleanWordToken(text);
+    const key = clean.length > 0 && emphSet.has(clean);
+    return { text, at, end, key };
+  });
+}
+
+function unwrapCustomSceneBody(code: string): string {
+  const trimmed = code.trim();
+  // Strip optional leading // comments so we can inspect wrapper
+  const lines = trimmed.split(/\r?\n/);
+  let firstNonComment = 0;
+  while (firstNonComment < lines.length && (/^\s*$/.test(lines[firstNonComment]) || /^\s*\/\//.test(lines[firstNonComment]))) {
+    firstNonComment++;
+  }
+  const rest = lines.slice(firstNonComment).join("\n").trim();
+  const fnMatch = rest.match(/^(?:function(?:\s+[a-zA-Z0-9_$]+)?\s*\(\s*s\s*(?:,\s*ctx\s*)?\)\s*\{|\(\s*s\s*(?:,\s*ctx\s*)?\)\s*=>\s*\{)([\s\S]*)\}\s*;?\s*$/);
+  if (fnMatch) {
+    return fnMatch[1];
+  }
+  return trimmed;
+}
+
 function getCompiledRunner(code: string): CompiledRunner | null {
   if (compiledRunnerCache.has(code)) {
     return compiledRunnerCache.get(code) ?? null;
@@ -1158,6 +1372,7 @@ function getCompiledRunner(code: string): CompiledRunner | null {
     compiledRunnerCache.set(code, null);
     return null;
   }
+  const body = unwrapCustomSceneBody(code);
   try {
     const fn = new Function(
       "ctx",
@@ -1173,7 +1388,7 @@ function getCompiledRunner(code: string): CompiledRunner | null {
       "localStorage",
       "sessionStorage",
       "Function",
-      `"use strict";\n${code}`
+      `"use strict";\n${body}`
     ) as CompiledRunner;
     compiledRunnerCache.set(code, fn);
     return fn;
@@ -1181,6 +1396,12 @@ function getCompiledRunner(code: string): CompiledRunner | null {
     compiledRunnerCache.set(code, null);
     return null;
   }
+}
+
+export interface RunCustomSceneOptions {
+  scene?: SceneItem;
+  subtitleStyle?: SubtitleStyle;
+  subtitleScale?: number;
 }
 
 export function runCustomSceneCode(
@@ -1191,7 +1412,8 @@ export function runCustomSceneCode(
   sceneProgress: number,
   durationSec: number,
   style: VisualStyle,
-  accent: string
+  accent: string,
+  options?: RunCustomSceneOptions
 ): boolean {
   const fn = getCompiledRunner(code);
   if (!fn) return false;
@@ -1200,12 +1422,53 @@ export function runCustomSceneCode(
   const p = clamp01(sceneProgress);
   const t = p * dur;
 
+  const rand = (seed = 0): number => {
+    const n = Number.isFinite(seed) ? (Number.isInteger(seed) ? seed : Math.round(seed * 10007)) : 0;
+    let a = (n + 0x6d2b79f5) | 0;
+    a = Math.imul(a ^ (a >>> 15), a | 1);
+    a ^= a + Math.imul(a ^ (a >>> 7), a | 61);
+    return ((a ^ (a >>> 14)) >>> 0) / 4294967296;
+  };
+
+  const spring = (startSec = 0, preset: "smooth" | "snappy" | "bouncy" | "heavy" = "smooth"): number => {
+    const dt = t - startSec;
+    if (dt <= 0) return 0;
+    if (dt >= 1.8) return 1;
+    const params =
+      preset === "snappy"
+        ? { d: 10, w: 18 }
+        : preset === "bouncy"
+          ? { d: 5.5, w: 16 }
+          : preset === "heavy"
+            ? { d: 7, w: 9.5 }
+            : { d: 11, w: 12 };
+    const val =
+      1 -
+      Math.exp(-params.d * dt) *
+        (Math.cos(params.w * dt) + (params.d / params.w) * Math.sin(params.w * dt));
+    return Math.max(0, Math.min(1.35, val));
+  };
+
+  const sceneForCaption = options?.scene;
+  const subOff = options?.subtitleStyle === "off";
+  const words = sceneForCaption && !subOff ? computeSceneWordTimings(sceneForCaption) : [];
+  const subScale = Math.max(0.7, Math.min(1.4, options?.subtitleScale ?? 1));
+  const caption = {
+    text: subOff ? "" : (sceneForCaption?.narasi || sceneForCaption?.headline || ""),
+    words,
+    size: subOff ? 0 : Math.round(29 * subScale),
+    maxWidth: 600,
+  };
+
   const sApi = {
     t,
     dur,
     p,
     w: 720,
     h: 1280,
+    rand,
+    spring,
+    caption,
     sfx: () => {
       // SFX cues are pre-scheduled cleanly in audioEngine & MotionPreviewPlayer
     },
@@ -1220,6 +1483,15 @@ export function runCustomSceneCode(
       out: (x: number) => easeOutCubic(x),
       inOut: (x: number) => easeInOutCubic(x),
       back: (x: number) => easeOutBack(x),
+      outExpo: (x: number) => {
+        const c = clamp01(x);
+        return c === 1 ? 1 : 1 - Math.pow(2, -10 * c);
+      },
+      elastic: (x: number) => {
+        const c = clamp01(x);
+        if (c === 0 || c === 1) return c;
+        return Math.pow(2, -10 * c) * Math.sin((c * 10 - 0.75) * ((2 * Math.PI) / 3)) + 1;
+      },
     },
     keys: (pairs: [number, number][], mode: "linear" | "inOut" | "out" = "linear") => {
       if (!Array.isArray(pairs) || pairs.length === 0) return 0;
@@ -1247,6 +1519,8 @@ export function runCustomSceneCode(
     accent,
     secondary: style.secondaryColor,
   };
+
+  (sApi as Record<string, unknown>).palette = palette;
 
   // Scale canonical 720x1280 custom drawing space cleanly into target canvas dimensions
   const scale = Math.min(w / 720, h / 1280);

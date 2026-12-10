@@ -6,6 +6,14 @@ import fs from "fs";
 import crypto from "crypto";
 import { fileURLToPath } from "url";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+import { buildCategoryIdeaInstructions } from "./src/utils/ideaPromptRules.ts";
+import { buildCategoryScriptInstructions } from "./src/utils/scriptPromptRules.ts";
+import {
+  buildBatchScenePrompt,
+  extractSfxCuesFromSceneCode,
+  parseBatchSceneJsResponse,
+  validateSceneJsBlock,
+} from "./src/utils/batchScenePrompt.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1085,7 +1093,7 @@ async function createServer() {
   );
   app.use(express.urlencoded({ extended: true }));
 
-  // 1. Generate 4 video concepts from topic
+  // 1. Generate 5 contrasting video concepts from topic & category rules
   app.post("/api/gemini/ideas", async (req: Request, res: Response) => {
     try {
       const {
@@ -1093,23 +1101,29 @@ async function createServer() {
         goal = "Motivasi & Refleksi",
         durationPreset = "50 dtk",
         closingNote = "",
-        sceneCount = 5,
+        sceneCount = 12,
         photoCount = 0,
+        aspectRatio = "9:16",
+        styleName = "",
+        styleTagline = "",
       } = req.body ?? {};
-      const topicText = typeof topic === "string" && topic.trim() ? topic.trim() : "Bebas — pilihkan 4 topik paling menarik dan relatable";
+
+      const { systemInstruction, promptBody } = buildCategoryIdeaInstructions({
+        goal: typeof goal === "string" ? goal : "Motivasi & Refleksi",
+        topic: typeof topic === "string" ? topic : "",
+        durationPreset: typeof durationPreset === "string" ? durationPreset : "50 dtk",
+        sceneCount: Number(sceneCount) || 12,
+        closingNote: typeof closingNote === "string" ? closingNote : "",
+        photoCount: Number(photoCount) || 0,
+        aspectRatio: typeof aspectRatio === "string" ? aspectRatio : "9:16",
+        styleName: typeof styleName === "string" ? styleName : "",
+        styleTagline: typeof styleTagline === "string" ? styleTagline : "",
+      });
 
       const response = await generateTextWithRetry({
-        contents: `Buatkan 4 ide video motion graphics pendek (${sceneCount} scene, durasi ${durationPreset}) dalam bahasa Indonesia yang natural, segar, dan engaging untuk topik berikut:
-Topik: "${topicText}"
-Tujuan konten: ${goal}
-Foto produk/referensi tersedia: ${photoCount} foto
-${closingNote ? `Catatan / ajakan penutup: "${closingNote}"` : ""}
-
-Setiap ide harus punya pendekatan yang berbeda (misalnya: hook masalah-solusi, mitos vs fakta, cerita singkat/relatable, dan poin praktis).
-Gunakan bahasa Indonesia yang luwes, komunikatif, tidak kaku, cocok untuk kreator TikTok, Reels, Shorts, atau promosi UMKM.`,
+        contents: promptBody,
         config: {
-          systemInstruction:
-            "Kamu adalah creative director video motion graphics Galore Motion. Buat ide video pendek yang langsung kena ke audiens Indonesia dalam kalimat hook yang kuat.",
+          systemInstruction,
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
@@ -1120,13 +1134,14 @@ Gunakan bahasa Indonesia yang luwes, komunikatif, tidak kaku, cocok untuk kreato
                   type: Type.OBJECT,
                   properties: {
                     id: { type: Type.STRING },
-                    title: { type: Type.STRING, description: "Judul konsep singkat, 4-8 kata" },
-                    hook: { type: Type.STRING, description: "Kalimat pembuka 3 detik pertama yang memancing rasa ingin tahu" },
-                    angle: { type: Type.STRING, description: "Sudut pandang atau format penyampaian" },
-                    emotion: { type: Type.STRING, description: "Nuansa emosi audiens, mis. Relatable, Menggugah, Praktis" },
-                    outline: { type: Type.STRING, description: "Ringkasan alur dari awal sampai akhir dalam 1-2 kalimat" },
+                    title: { type: Type.STRING, description: "Judul konsep singkat, 4-8 kata sederhana" },
+                    hook: { type: Type.STRING, description: "Kalimat pembuka 1 detik pertama yang konkret & bikin penasaran" },
+                    angle: { type: Type.STRING, description: "Sudut penyampaian dan nada bicara" },
+                    emotion: { type: Type.STRING, description: "Nuansa emosi utama, mis. Penasaran, Hangat, Praktis, Jenaka" },
+                    outline: { type: Type.STRING, description: "Ringkasan isi/alur inti dari awal sampai penutup dalam 1-2 kalimat lugas" },
+                    visualStyle: { type: Type.STRING, description: "Formula visual: gaya + pencahayaan + palet + komposisi + objek/metafora utama" },
                   },
-                  required: ["id", "title", "hook", "angle", "emotion", "outline"],
+                  required: ["id", "title", "hook", "angle", "emotion", "outline", "visualStyle"],
                 },
               },
             },
@@ -1135,15 +1150,26 @@ Gunakan bahasa Indonesia yang luwes, komunikatif, tidak kaku, cocok untuk kreato
         },
       });
 
-      const parsed = safeParseModelJson<{ ideas?: unknown[] }>(response.text);
-      res.json({ ideas: Array.isArray(parsed.ideas) ? parsed.ideas : [] });
+      const parsed = safeParseModelJson<{ ideas?: Record<string, unknown>[] }>(response.text);
+      const ideas = Array.isArray(parsed.ideas)
+        ? parsed.ideas.slice(0, 6).map((item, idx) => ({
+            id: String(item?.id || `ide-${Date.now()}-${idx + 1}`),
+            title: String(item?.title || `Ide Video ${idx + 1}`),
+            hook: String(item?.hook || ""),
+            angle: String(item?.angle || ""),
+            emotion: String(item?.emotion || "Menarik"),
+            outline: String(item?.outline || ""),
+            visualStyle: String(item?.visualStyle || ""),
+          }))
+        : [];
+      res.json({ ideas });
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
-  // 2. Generate scene-by-scene script & motion blueprint
+  // 2. Generate category-aware scene-by-scene conversational script & SEO metadata
   app.post("/api/gemini/script", async (req: Request, res: Response) => {
     try {
       const {
@@ -1151,21 +1177,29 @@ Gunakan bahasa Indonesia yang luwes, komunikatif, tidak kaku, cocok untuk kreato
         ideaTitle,
         ideaHook,
         ideaOutline,
+        ideaVisualStyle = "",
         goal,
         durationPreset = "50 dtk",
         closingNote = "",
-        sceneCount = 5,
+        sceneCount = 12,
         photoCount = 0,
+        aspectRatio = "9:16",
+        styleId = "",
+        styleName = "",
+        styleTagline = "",
       } = req.body ?? {};
       if (!topic && !ideaTitle) {
         res.status(400).json({ error: "Topik atau ide video diperlukan untuk menyusun naskah." });
         return;
       }
 
+      const isArtDirectorStyle = styleId === "art_director";
       const clampedScenes = Math.max(3, Math.min(150, Number(sceneCount) || 12));
       const BATCH_SIZE = 25;
       const moods = ["paper", "dusk", "night"];
       const allRawScenes: Record<string, unknown>[] = [];
+      let extractedSeo: Record<string, unknown> | null = null;
+      let extractedArtDirector: Record<string, unknown> | null = null;
       const totalBatches = Math.ceil(clampedScenes / BATCH_SIZE);
 
       for (let b = 0; b < totalBatches; b++) {
@@ -1177,99 +1211,175 @@ Gunakan bahasa Indonesia yang luwes, komunikatif, tidak kaku, cocok untuk kreato
 
         const prevTail = allRawScenes
           .slice(-2)
-          .map((s, k) => `Scene ${startNumber - (allRawScenes.slice(-2).length - k)}: [${String(s.headline || "")}] "${String(s.narasi || "")}"`)
+          .map(
+            (s, k) =>
+              `Scene ${startNumber - (allRawScenes.slice(-2).length - k)}: [${String(s.headline || "")}] "${String(s.narasi || "")}"`
+          )
           .join("\n");
 
-        const batchContext =
+        const batchContinuation =
           totalBatches > 1
-            ? `Ini adalah bagian ${b + 1}/${totalBatches} (Scene ${startNumber} sampai ${endNumber} dari total ${clampedScenes} scene).\n` +
-              (isFirstBatch
-                ? "Mulai dari Hook awal yang memancing rasa ingin tahu."
-                : `Lanjutkan alur dengan mulus setelah scene sebelumnya:\n${prevTail}`) +
-              (isLastBatch && closingNote
-                ? `\nDi scene paling akhir (${endNumber}), tutup dengan catatan/ajakan penutup: "${closingNote}".`
-                : "\nJangan tulis penutup CTA dulu karena video masih berlanjut.")
-            : closingNote
-              ? `Catatan / ajakan penutup untuk scene terakhir: "${closingNote}"`
-              : "";
+            ? (isFirstBatch
+                ? "Mulai dari Hook (Scene 1) dan Lock-in (Scene 2) agar penonton langsung terpancing menyimak."
+                : `Lanjutkan monolog secara mulus tepat setelah scene sebelumnya (JANGAN mengulang hook):\n${prevTail}`) +
+              (isLastBatch
+                ? `\nDi scene terakhir bagian ini (${endNumber}), berikan penutup yang menyatu dengan ajakan kreator.`
+                : `\nJangan tulis penutup CTA dulu karena video masih berlanjut hingga scene ${clampedScenes}.`)
+            : "";
+
+        const { systemInstruction, promptBody } = buildCategoryScriptInstructions({
+          goal: typeof goal === "string" ? goal : "Motivasi & Refleksi",
+          topic: typeof topic === "string" ? topic : "",
+          ideaTitle: typeof ideaTitle === "string" ? ideaTitle : "",
+          ideaHook: typeof ideaHook === "string" ? ideaHook : "",
+          ideaOutline: typeof ideaOutline === "string" ? ideaOutline : "",
+          ideaVisualStyle: typeof ideaVisualStyle === "string" ? ideaVisualStyle : "",
+          durationPreset: typeof durationPreset === "string" ? durationPreset : "50 dtk",
+          sceneCount: batchCount,
+          closingNote: isLastBatch && typeof closingNote === "string" ? closingNote : "",
+          photoCount: Number(photoCount) || 0,
+          aspectRatio: typeof aspectRatio === "string" ? aspectRatio : "9:16",
+          styleName: typeof styleName === "string" ? styleName : "",
+          styleTagline: typeof styleTagline === "string" ? styleTagline : "",
+          isArtDirectorStyle: isArtDirectorStyle && isFirstBatch,
+          includeSeo: isLastBatch,
+          batchLabel: totalBatches > 1 ? `${b + 1}/${totalBatches} (Scene ${startNumber}-${endNumber} dari ${clampedScenes})` : "",
+        });
+
+        const sceneSchemaProperties = {
+          id: { type: Type.STRING },
+          headline: { type: Type.STRING },
+          narasi: { type: Type.STRING },
+          emphasis: { type: Type.STRING },
+          camera: { type: Type.STRING },
+          visualAction: { type: Type.STRING },
+          visualCue: { type: Type.STRING },
+          motionPreset: { type: Type.STRING },
+          illustration2d: { type: Type.STRING },
+          sceneMood: { type: Type.STRING },
+          statValue: { type: Type.STRING },
+          statLabel: { type: Type.STRING },
+          bullets: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+          photoIndex: { type: Type.INTEGER },
+          durationSec: { type: Type.NUMBER },
+        };
+
+        const sceneRequired = [
+          "id",
+          "headline",
+          "narasi",
+          "emphasis",
+          "camera",
+          "visualAction",
+          "visualCue",
+          "motionPreset",
+          "illustration2d",
+          "sceneMood",
+          "statValue",
+          "statLabel",
+          "bullets",
+          "photoIndex",
+          "durationSec",
+        ];
+
+        const requiredTopFields: string[] = ["scenes"];
+        if (isLastBatch) requiredTopFields.push("seo");
+        if (isArtDirectorStyle && isFirstBatch) requiredTopFields.push("artDirectorStyle");
 
         const response = await generateTextWithRetry({
-          contents: `Susun naskah video motion graphics tepat ${batchCount} scene (target durasi video keseluruhan ${durationPreset}, rata-rata 4,25 detik per scene) dalam bahasa Indonesia.
-Topik: "${topic || ideaTitle}"
-Konsep dipilih: "${ideaTitle || topic}"
-Hook awal: "${ideaHook || ""}"
-Alur: "${ideaOutline || ""}"
-Tujuan: "${goal || "Konten Harian"}"
-${batchContext}
-Jumlah foto pengguna tersedia: ${photoCount} (indeks foto 0 sampai ${Math.max(0, photoCount - 1)}).
-
-Aturan tiap scene:
-- "narasi": kalimat yang diucapkan narator (9–13 kata, ritme pas ~4,25 detik, enak didengar, natural bahasa Indonesia sehari-hari).
-- "headline": teks besar singkat yang muncul di layar animasi (2–5 kata).
-- "visualCue": kosongkan "" atau isi subjudul penonton maksimal 2–4 kata saja (hanya untuk kinetic_type/quote_callout). DILARANG keras menulis deskripsi animasi, kamera, ikon, latar, atau tata letak layar.
-- "motionPreset": pilih salah satu dari: "kinetic_type", "flowchart", "stat_counter", "split_compare", "photo_showcase", "checklist", "quote_callout". Gunakan "photo_showcase" jika ada foto pengguna (${photoCount > 0 ? "WAJIB pakai minimal di 1-2 scene dengan photoIndex valid" : "jangan pakai photo_showcase jika photoCount = 0"}).
-- "illustration2d": pilih motif ilustrasi 2D paling relevan dari: "cat_box", "cozy_bed", "note_question", "stress_corner", "shield_wall", "heat_warm", "laptop_tabs", "clock_timer", "coffee_steam", "food_promo", "chart_growth", "lightbulb_idea", "brain_focus", "phone_viral", "money_save", "rocket_boost", "science_flask", "megaphone_cta", "heart_care", "book_story".
-- "sceneMood": bergantian secara alami di antara "paper", "dusk", "night".
-- "statValue": angka/metrik singkat jika memakai stat_counter atau penekanan angka (misal "3x", "5 Menit", "100%"), jika tidak pakai string kosong "".
-- "statLabel": keterangan singkat 2–4 kata di bawah angka, atau "".
-- "bullets": WAJIB isi 2–3 poin singkat (2–4 kata per poin) untuk "checklist" atau "flowchart"; WAJIB isi tepat 2 poin [masalah/cara lama, solusi/cara baru] (masing-masing 3–6 kata) untuk "split_compare"; atau array kosong [] untuk preset lainnya.
-- "photoIndex": angka index foto (0..${Math.max(0, photoCount - 1)}) jika motionPreset adalah "photo_showcase", atau -1.
-- "durationSec": estimasi durasi baca alami sekitar 4.25 detik (antara 3.5 sampai 5.5 detik).`,
+          contents: batchContinuation ? `${promptBody}\n\n## Konteks Sambungan Batch\n${batchContinuation}` : promptBody,
           config: {
-            systemInstruction:
-              "Kamu adalah penulis naskah motion graphics dan sutradara visual Galore Motion. Buat transisi narasi antar scene yang mengalir mulus, ditutup dengan ajakan/CTA yang natural.",
+            systemInstruction,
             responseMimeType: "application/json",
             responseSchema: {
               type: Type.OBJECT,
               properties: {
+                ...(isArtDirectorStyle && isFirstBatch
+                  ? {
+                      artDirectorStyle: {
+                        type: Type.OBJECT,
+                        properties: {
+                          name: { type: Type.STRING },
+                          description: { type: Type.STRING },
+                          palette: { type: Type.ARRAY, items: { type: Type.STRING } },
+                          isDark: { type: Type.BOOLEAN },
+                        },
+                        required: ["name", "description", "palette", "isDark"],
+                      },
+                    }
+                  : {}),
+                ...(isLastBatch
+                  ? {
+                      seo: {
+                        type: Type.OBJECT,
+                        properties: {
+                          title: { type: Type.STRING },
+                          description: { type: Type.STRING },
+                          short: { type: Type.STRING },
+                          tags: { type: Type.ARRAY, items: { type: Type.STRING } },
+                          hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
+                        },
+                        required: ["title", "description", "short", "tags", "hashtags"],
+                      },
+                    }
+                  : {}),
                 scenes: {
                   type: Type.ARRAY,
                   items: {
                     type: Type.OBJECT,
-                    properties: {
-                      id: { type: Type.STRING },
-                      headline: { type: Type.STRING },
-                      narasi: { type: Type.STRING },
-                      visualCue: { type: Type.STRING },
-                      motionPreset: { type: Type.STRING },
-                      illustration2d: { type: Type.STRING },
-                      sceneMood: { type: Type.STRING },
-                      statValue: { type: Type.STRING },
-                      statLabel: { type: Type.STRING },
-                      bullets: {
-                        type: Type.ARRAY,
-                        items: { type: Type.STRING },
-                      },
-                      photoIndex: { type: Type.INTEGER },
-                      durationSec: { type: Type.NUMBER },
-                    },
-                    required: [
-                      "id",
-                      "headline",
-                      "narasi",
-                      "visualCue",
-                      "motionPreset",
-                      "illustration2d",
-                      "sceneMood",
-                      "statValue",
-                      "statLabel",
-                      "bullets",
-                      "photoIndex",
-                      "durationSec",
-                    ],
+                    properties: sceneSchemaProperties,
+                    required: sceneRequired,
                   },
                 },
               },
-              required: ["scenes"],
+              required: requiredTopFields,
             },
           },
         });
 
-        const parsed = safeParseModelJson<{ scenes?: Record<string, unknown>[] }>(response.text);
+        const parsed = safeParseModelJson<{
+          scenes?: Record<string, unknown>[];
+          seo?: Record<string, unknown>;
+          artDirectorStyle?: Record<string, unknown>;
+        }>(response.text);
         if (Array.isArray(parsed.scenes)) {
           allRawScenes.push(...parsed.scenes.slice(0, batchCount));
         }
+        if (parsed.seo && typeof parsed.seo === "object") {
+          extractedSeo = parsed.seo;
+        }
+        if (parsed.artDirectorStyle && typeof parsed.artDirectorStyle === "object") {
+          extractedArtDirector = parsed.artDirectorStyle;
+        }
       }
+
+      const validCameras = new Set([
+        "auto",
+        "push",
+        "pull",
+        "pan-left",
+        "pan-right",
+        "tilt-up",
+        "tilt-down",
+        "roll",
+        "orbit",
+        "crash",
+        "handheld",
+        "shake",
+      ]);
+      const fallbackCameraCycle = [
+        "push",
+        "pan-right",
+        "pull",
+        "tilt-up",
+        "crash",
+        "pan-left",
+        "orbit",
+        "tilt-down",
+      ];
 
       const scenes = allRawScenes.slice(0, clampedScenes).map((s, idx) => {
         const preset = String(s.motionPreset || "kinetic_type");
@@ -1292,10 +1402,19 @@ Aturan tiap scene:
         const sceneMood = moods.includes(rawMood) ? rawMood : moods[idx % moods.length];
         const rawDur = Number(s.durationSec);
         const durationSec = Number.isFinite(rawDur) && rawDur > 0 ? Math.max(2.5, Math.min(10, rawDur)) : 4.25;
+        const emphasis = String(s.emphasis || "").trim();
+        const visualAction = String(s.visualAction || "").trim();
+        const rawCamera = String(s.camera || "").toLowerCase().trim();
+        const camera = validCameras.has(rawCamera) && rawCamera !== "auto"
+          ? rawCamera
+          : fallbackCameraCycle[idx % fallbackCameraCycle.length];
         return {
           ...s,
           id: `sc-${Date.now()}-${idx + 1}`,
           headline,
+          emphasis,
+          camera,
+          visualAction,
           visualCue: isTechCue ? "" : rawCue,
           sceneMood,
           durationSec,
@@ -1305,123 +1424,209 @@ Aturan tiap scene:
               : bullets,
         };
       });
-      res.json({ scenes });
+
+      const seo =
+        extractedSeo
+          ? {
+              title: String(extractedSeo.title || "").trim(),
+              description: String(extractedSeo.description || "").trim(),
+              short: String(extractedSeo.short || "").trim(),
+              tags: Array.isArray(extractedSeo.tags)
+                ? extractedSeo.tags.map((t) => String(t).trim()).filter(Boolean)
+                : [],
+              hashtags: Array.isArray(extractedSeo.hashtags)
+                ? extractedSeo.hashtags.map((h) => String(h).trim()).filter(Boolean)
+                : [],
+            }
+          : undefined;
+
+      const artDirectorStyle =
+        extractedArtDirector && String(extractedArtDirector.name || "").trim()
+          ? {
+              name: String(extractedArtDirector.name).trim(),
+              description: String(extractedArtDirector.description || "").trim(),
+              palette: Array.isArray(extractedArtDirector.palette)
+                ? extractedArtDirector.palette.map((c) => String(c).trim()).filter(Boolean).slice(0, 4)
+                : ["#0f172a", "#38bdf8", "#10b981"],
+              isDark: Boolean(extractedArtDirector.isDark),
+            }
+          : undefined;
+
+      res.json({
+        scenes,
+        ...(seo && (seo.title || seo.short) ? { seo } : {}),
+        ...(artDirectorStyle ? { artDirectorStyle } : {}),
+      });
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
-  // 2b. Generate Bespoke Animated 2D Canvas Scene Code + SFX Cues
+  // 2b. Batch Generate Full @advanced 2D Canvas Scenes (1-6 scenes per batch)
+  app.post("/api/gemini/draw-batch", async (req: Request, res: Response) => {
+    try {
+      const {
+        project,
+        activeStyle,
+        sceneStartIndex = 0,
+        batchSize = 3,
+        revisionInstruction = "",
+      } = req.body ?? {};
+
+      const scenes = Array.isArray(project?.scenes) ? project.scenes : [];
+      if (scenes.length === 0) {
+        res.status(400).json({ error: "Daftar scene belum tersedia." });
+        return;
+      }
+
+      const startIdx = Math.max(0, Math.min(scenes.length - 1, Number(sceneStartIndex) || 0));
+      const count = Math.max(1, Math.min(6, Number(batchSize) || 3));
+
+      const prompt = buildBatchScenePrompt({
+        project,
+        activeStyle,
+        sceneStartIndex: startIdx,
+        batchSize: count,
+        revisionInstruction: typeof revisionInstruction === "string" ? revisionInstruction : "",
+      });
+
+      const response = await generateTextWithRetry({
+        contents: prompt,
+        config: {
+          systemInstruction:
+            "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Jangan pakai API browser atau Math.random().",
+        },
+      });
+
+      const rawText = response.text || "";
+      const parsedItems = parseBatchSceneJsResponse(rawText, scenes, startIdx, count);
+      res.json({
+        results: parsedItems,
+      });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 2c. Generate / Revise Single Scene Animated 2D Canvas Code (@advanced + Legacy compatible)
   app.post("/api/gemini/draw-2d", async (req: Request, res: Response) => {
     try {
-      const { headline = "", narasi = "", styleName = "Sobekan Kertas", durationSec = 4 } = req.body ?? {};
+      const {
+        project,
+        activeStyle,
+        headline = "",
+        narasi = "",
+        visualAction = "",
+        emphasis = "",
+        camera = "auto",
+        sceneIndex = 0,
+        styleName = "Sobekan Kertas",
+        durationSec = 4,
+        revisionInstruction = "",
+      } = req.body ?? {};
+
+      // Preferred @advanced path when project scenes context is provided
+      if (project && Array.isArray(project.scenes) && project.scenes.length > 0) {
+        const idx = Math.max(0, Math.min(project.scenes.length - 1, Number(sceneIndex) || 0));
+        const prompt = buildBatchScenePrompt({
+          project,
+          activeStyle,
+          sceneStartIndex: idx,
+          batchSize: 1,
+          revisionInstruction: typeof revisionInstruction === "string" ? revisionInstruction : "",
+        });
+        const response = await generateTextWithRetry({
+          contents: prompt,
+          config: {
+            systemInstruction:
+              "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Jangan pakai API browser atau Math.random().",
+          },
+        });
+        const parsed = parseBatchSceneJsResponse(response.text || "", project.scenes, idx, 1);
+        const item = parsed[0];
+        res.json({ code: item.code, sfxCues: item.sfxCues });
+        return;
+      }
+
       const cleanNarasi = String(narasi || "").trim().slice(0, 400);
       const cleanHeadline = String(headline || "").trim().slice(0, 120);
+      const cleanVisualAction = String(visualAction || "").trim().slice(0, 260);
+      const cleanEmphasis = String(emphasis || "").trim().slice(0, 50);
+      const cleanCamera = String(camera || "auto").trim().slice(0, 30);
+
       if (!cleanNarasi && !cleanHeadline) {
         res.status(400).json({ error: "Isi judul atau narasi scene terlebih dahulu." });
         return;
       }
 
+      const syntheticProject = {
+        styleId: "sobekan",
+        brandAccentOverride: "",
+        aspectRatio: "9:16" as const,
+        subtitleStyle: "kapsul_melayang" as const,
+        scenes: [
+          {
+            id: `sc-single-${Date.now()}`,
+            headline: cleanHeadline,
+            narasi: cleanNarasi,
+            visualAction: cleanVisualAction || cleanHeadline,
+            emphasis: cleanEmphasis,
+            camera: cleanCamera as "auto",
+            visualCue: "",
+            motionPreset: "kinetic_type" as const,
+            statValue: "",
+            statLabel: "",
+            bullets: [],
+            photoIndex: -1,
+            durationSec: Math.max(2, Math.min(12, Number(durationSec) || 4)),
+          },
+        ],
+      };
+
+      const syntheticStyle = {
+        id: "custom",
+        name: String(styleName || "Galore Studio"),
+        tagline: "Motion graphics modern berlapis",
+        bgColor: "#F3EBD8",
+        surfaceColor: "#FFFFFF",
+        inkColor: "#1E293B",
+        mutedColor: "#64748B",
+        accentColor: "#E07A3F",
+        secondaryColor: "#2D4468",
+        pattern: "paper_grain" as const,
+        strokeStyle: "cutout_shadow" as const,
+        isDark: false,
+      };
+
+      const prompt = buildBatchScenePrompt({
+        project: syntheticProject,
+        activeStyle: syntheticStyle,
+        sceneStartIndex: 0,
+        batchSize: 1,
+        revisionInstruction: typeof revisionInstruction === "string" ? revisionInstruction : "",
+      });
+
       const response = await generateTextWithRetry({
-        contents: `Buat kode animasi ilustrasi 2D Canvas JavaScript bergaya kolase kertas/vektor ekspresif untuk satu scene video pendek (area kanvas 720x1280, area fokus gambar di y=240..820, jangan gambar di luar 720x1280 dan sisakan ruang subtitle di bawah y=960).
-
-Data Scene:
-- Gaya Visual: ${String(styleName).slice(0, 60)}
-- Judul Layar: "${cleanHeadline}"
-- Narasi: "${cleanNarasi}"
-- Durasi Scene: ${Math.max(2, Math.min(12, Number(durationSec) || 4))} detik
-
-Variabel yang SUDAH tersedia di dalam scope eksekusi:
-- ctx: CanvasRenderingContext2D
-- W = 720, H = 1280
-- PALETTE: { bg, surface, ink, muted, accent, secondary }
-- s: { t (detik saat ini), dur (total detik), p (0..1), clamp(v,0,1), lerp(a,b,k), wave(freq,amp,phase), ease: { in, out, inOut, back }, keys(pairs, mode) }
-
-Aturan KETAT keamanan & visual:
-1. DILARANG keras menyebut window, document, fetch, eval, Function, localStorage, Audio, Image, setTimeout, prototype, __proto__, constructor, atau API browser apa pun. HANYA pakai ctx, Math, PALETTE, W, H, dan objek s!
-2. Gambarlah objek 2D nyata berlapis (misal karakter/benda, efek bayangan tipis 3px, gerakan pegas ease.back, partikel bintang/daun/percikan cahaya) yang menceritakan narasi secara visual.
-3. Jangan menggambar teks teknis atau keterangan prompt! Hanya judul singkat bila perlu.
-4. Sertakan array "sfxCues" berisi 2-4 suara dari daftar: "whoosh", "pop", "pageflip", "sparkle", "tick", "click", "tada", "ding", "thud", "kucing".`,
+        contents: prompt,
         config: {
           systemInstruction:
-            "Kamu adalah animator 2D Canvas senior Galore Motion. Tulis kode Canvas 2D JavaScript murni yang ekspresif, aman (tanpa global browser), rapi, dan bebas bug.",
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              code: {
-                type: Type.STRING,
-                description: "Pure Canvas 2D drawing body JavaScript targeting 720x1280",
-              },
-              sfxCues: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    name: { type: Type.STRING },
-                    atSec: { type: Type.NUMBER },
-                    volume: { type: Type.NUMBER },
-                  },
-                  required: ["name", "atSec"],
-                },
-              },
-            },
-            required: ["code", "sfxCues"],
-          },
+            "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode // @advanced di dalam satu blok ```js. Jangan pakai browser globals atau Math.random().",
         },
       });
 
-      const parsed = safeParseModelJson<{
-        code?: string;
-        sfxCues?: { name: string; atSec: number; volume?: number }[];
-      }>(response.text);
-
-      const code = typeof parsed.code === "string" ? parsed.code.trim() : "";
-      const forbidden =
-        /\b(window|document|globalThis|self|top|parent|frames|fetch|XMLHttpRequest|WebSocket|EventSource|localStorage|sessionStorage|indexedDB|cookie|eval|Function|constructor|__proto__|prototype|import|export|require|process|navigator|location|history|alert|confirm|prompt|open|Worker|SharedWorker|ServiceWorker|setTimeout|setInterval|requestAnimationFrame|Audio|Image|HTMLElement)\b/;
-
-      if (!code || code.length > 40000 || forbidden.test(code)) {
+      const fenceMatch = (response.text || "").match(/```(?:javascript|js|ts)?\s*([\s\S]*?)```/i);
+      const rawCode = (fenceMatch ? fenceMatch[1] : response.text || "").replace(/^\s*\/\/\s*=+\s*SCENE\s+\d+\s*=*\s*$/gim, "").trim();
+      const validated = validateSceneJsBlock(rawCode);
+      if (!validated) {
         res.status(422).json({
-          error: "Skrip animasi 2D dari AI tidak lolos validasi keamanan. Silakan coba lagi.",
+          error: "Kode animasi 2D belum valid secara sintaks. Silakan klik Gambar 2D AI lagi.",
         });
         return;
       }
-
-      // Syntax verification before returning
-      try {
-        new Function("ctx", "s", "W", "H", "PALETTE", code);
-      } catch {
-        res.status(422).json({
-          error: "Kode ilustrasi 2D belum valid secara sintaks. Silakan klik Gambar 2D AI lagi.",
-        });
-        return;
-      }
-
-      const validSfx = new Set([
-        "whoosh",
-        "pop",
-        "pageflip",
-        "sparkle",
-        "tick",
-        "click",
-        "tada",
-        "ding",
-        "thud",
-        "kucing",
-      ]);
-      const safeSfxCues = Array.isArray(parsed.sfxCues)
-        ? parsed.sfxCues
-            .filter((c) => c && validSfx.has(String(c.name || "").toLowerCase()))
-            .slice(0, 6)
-            .map((c) => ({
-              name: String(c.name).toLowerCase(),
-              atSec: Math.max(0.02, Math.min(Number(durationSec) - 0.15, Number(c.atSec) || 0.2)),
-              volume: Math.max(0.1, Math.min(0.9, Number(c.volume) || 0.55)),
-            }))
-        : [];
-
-      res.json({ code, sfxCues: safeSfxCues });
+      const sfxCues = extractSfxCuesFromSceneCode(validated, Number(durationSec) || 4);
+      res.json({ code: validated, sfxCues });
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
@@ -1614,7 +1819,7 @@ Aturan KETAT keamanan & visual:
 "${prompt.trim()}"
 
 Pastikan kontras warna antara background (bgColor) dan teks utama (inkColor) sangat tinggi dan terbaca jelas (WCAG AA >= 4.5:1).
-Pilih pattern dari: "washi_sobekan", "paper_grain", "dot_grid", "blueprint_grid", "retro_horizon", "hud_scan", "clean_minimal", "brutalist_grid", "glass_aurora", "chalkboard_dust", "comic_halftone", "editorial_lines", "watercolor_wash", "pixel_arcade", "cel_speedlines", "ukiyoe_scroll", "wayang_siluet", "vintage_film", "crayon_pastel", "paper_lightbox", "notebook_sketch", "docu_noir".
+Pilih pattern dari: "washi_sobekan", "modern_3d_soft", "popart_sunburst", "paper_grain", "dot_grid", "blueprint_grid", "retro_horizon", "hud_scan", "clean_minimal", "brutalist_grid", "glass_aurora", "chalkboard_dust", "comic_halftone", "editorial_lines", "watercolor_wash", "pixel_arcade", "cel_speedlines", "ukiyoe_scroll", "wayang_siluet", "vintage_film", "crayon_pastel", "paper_lightbox", "notebook_sketch", "docu_noir".
 Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technical_line", "ui_card", "neon_glow", "continuous_line", "brutalist_hard", "glass_frost", "chalk_sketch", "pixel_box", "woodblock_frame".`,
         config: {
           systemInstruction: "Kamu adalah desainer visual Galore Motion. Buat palet warna harmonis berkarakter dan mudah dibaca di layar HP.",

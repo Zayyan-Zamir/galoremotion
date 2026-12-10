@@ -3,12 +3,14 @@ import {
   ArrowRight,
   Check,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   ClipboardCopy,
   ClipboardPaste,
   Clock,
   ImagePlus,
   Loader2,
+  Palette,
   Play,
   Sparkles,
   Trash2,
@@ -24,9 +26,11 @@ import {
 } from "../data/presets";
 import { AspectRatio, MotionProject, VideoIdea, VisualStyle } from "../types/motion";
 import { buildIdeasPrompt, parseIdeasResponse } from "../utils/aiRelay";
+import { GALORE_GOALS } from "../utils/ideaPromptRules";
 import { postJson } from "../utils/apiClient";
 import { AiRelayPanel } from "./AiRelayPanel";
 import { MotionPreviewPlayer } from "./MotionPreviewPlayer";
+import { StylePickerModal } from "./StylePickerModal";
 
 interface StepTopicIdeasProps {
   project: MotionProject;
@@ -38,13 +42,6 @@ interface StepTopicIdeasProps {
   isGeneratingScript: boolean;
 }
 
-const GOALS = [
-  "Motivasi & Refleksi",
-  "Edukasi & Konten Harian",
-  "Promosi UMKM & Produk",
-  "Tips & Tutorial Cepat",
-];
-
 const QUICK_TOPICS = [
   {
     label: "Promo kue pukis hangat",
@@ -52,23 +49,28 @@ const QUICK_TOPICS = [
     goal: "Promosi UMKM & Produk",
   },
   {
-    label: "Aturan 5 menit anti malas",
-    topic: "Cara mengatasi overthinking dan mulai kerja fokus dengan aturan 5 menit",
+    label: "Fakta aturan 5 menit",
+    topic: "Kenapa otak sering menunda kerja dan trik aturan 5 menit agar langsung jalan",
     goal: "Edukasi & Konten Harian",
   },
   {
-    label: "Es kopi susu gula aren",
-    topic: "Es kopi susu gula aren segar dari biji kopi lokal tanpa bikin kantong jebol",
-    goal: "Promosi UMKM & Produk",
+    label: "Kisah catatan di kotak makan",
+    topic: "Kisah seorang ayah yang selalu menaruh catatan kecil di kotak bekal anaknya sampai ada kejutan tak terduga",
+    goal: "Storytelling & Cerita Pendek",
+  },
+  {
+    label: "Tips meja kerja biar fokus",
+    topic: "Cara merapikan meja kerja dan tab browser dalam 3 menit biar kerjaan cepat beres",
+    goal: "Tips & Tutorial Cepat",
   },
   {
     label: "Kebiasaan pagi biar tenang",
-    topic: "3 kebiasaan pagi 10 menit sebelum buka HP agar pikiran lebih jernih seharian",
+    topic: "Kebiasaan pagi 10 menit sebelum buka HP agar pikiran lebih jernih seharian",
     goal: "Motivasi & Refleksi",
   },
 ];
 
-const IDEA_ACCENTS = ["#00f0ff", "#22ff88", "#ff2e93", "#facc15"];
+const IDEA_ACCENTS = ["#00f0ff", "#22ff88", "#ff2e93", "#facc15", "#a855f7"];
 
 export function StepTopicIdeas({
   project,
@@ -83,6 +85,7 @@ export function StepTopicIdeas({
     project.ideas.length > 0 ? "pilih" : "atur"
   );
   const [showRelay, setShowRelay] = useState(false);
+  const [stylePickerOpen, setStylePickerOpen] = useState(false);
   const [copiedQuick, setCopiedQuick] = useState(false);
   const [customDurationMode, setCustomDurationMode] = useState(
     !DURATION_PRESETS.some((d) => d.label === project.durationPreset)
@@ -96,7 +99,7 @@ export function StepTopicIdeas({
   const [isLoadingIdeas, setIsLoadingIdeas] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const ideasPrompt = useMemo(() => buildIdeasPrompt(project), [project]);
+  const ideasPrompt = useMemo(() => buildIdeasPrompt(project, activeStyle), [project, activeStyle]);
 
   const handleGenerateIdeas = async () => {
     setError(null);
@@ -109,6 +112,9 @@ export function StepTopicIdeas({
         closingNote: project.closingNote,
         sceneCount: project.sceneCount,
         photoCount: project.photos.length,
+        aspectRatio: project.aspectRatio,
+        styleName: activeStyle.name,
+        styleTagline: activeStyle.tagline,
       });
       const ideas: VideoIdea[] = data.ideas || [];
       onUpdateProject({
@@ -354,7 +360,7 @@ export function StepTopicIdeas({
                       onChange={(e) => onUpdateProject({ goal: e.target.value })}
                       className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
                     >
-                      {GOALS.map((g) => (
+                      {GALORE_GOALS.map((g) => (
                         <option key={g} value={g}>
                           {g}
                         </option>
@@ -611,6 +617,84 @@ export function StepTopicIdeas({
                     Dipakai AI saat menulis ide dan naskah penutup.
                   </p>
                 </div>
+
+                {/* Gaya video (Art Director / Pilihan Gaya) */}
+                <div className="rounded-2xl border border-white/15 bg-[#070912] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#ff6a13]/40 bg-gradient-to-br from-[#FF6A13]/25 to-[#6366F1]/25 text-[#ffb085]">
+                        <Palette className="h-4 w-4" />
+                      </span>
+                      <div>
+                        <p className="text-xs font-extrabold text-[#f1f5f9]">Gaya video</p>
+                        <p className="text-[11px] font-semibold text-[#94a3b8]">
+                          {project.styleId === "art_director"
+                            ? project.artDirectorStyle?.name
+                              ? `${project.artDirectorStyle.name} · Rancangan Art Director`
+                              : "Otomatis (gaya baru) · Dirancang AI saat menulis naskah"
+                            : `${activeStyle.name} · ${activeStyle.tagline}`}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setStylePickerOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#141c31] px-3 py-1.5 text-xs font-extrabold text-[#f1f5f9] transition hover:border-[#00f0ff] hover:text-[#00f0ff] whitespace-nowrap shrink-0"
+                    >
+                      <span
+                        className="h-2.5 w-2.5 rounded-full border border-white/40"
+                        style={{
+                          background:
+                            project.styleId === "art_director"
+                              ? "linear-gradient(135deg, #FF6A13, #6366F1)"
+                              : activeStyle.accentColor,
+                        }}
+                      />
+                      {project.styleId === "art_director" ? "Otomatis (gaya baru)" : activeStyle.name}
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  {project.artDirectorStyle && (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5 text-[11px]">
+                      <span className="text-[#94a3b8]">
+                        Palet Art Director:{" "}
+                        <strong className="text-[#00f0ff]">{project.artDirectorStyle.name}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const ad = project.artDirectorStyle;
+                          if (!ad) return;
+                          const pal = ad.palette || [];
+                          const saved: VisualStyle = {
+                            id: `custom-ad-${Date.now()}`,
+                            name: ad.name,
+                            tagline: ad.description.slice(0, 90) || "Gaya rancangan Art Director",
+                            bgColor: pal[0] || (ad.isDark ? "#0f172a" : "#FAF8F4"),
+                            surfaceColor: ad.isDark ? "#18233c" : "#FFFFFF",
+                            inkColor: ad.isDark ? "#F8FAFC" : "#0F172A",
+                            mutedColor: ad.isDark ? "#94A3B8" : "#64748B",
+                            accentColor: pal[1] || "#38BDF8",
+                            secondaryColor: pal[2] || "#10B981",
+                            pattern: ad.isDark ? "glass_aurora" : "modern_3d_soft",
+                            strokeStyle: "cutout_shadow",
+                            isDark: Boolean(ad.isDark),
+                            isCustom: true,
+                          };
+                          onUpdateProject({
+                            customStyles: [saved, ...project.customStyles],
+                            styleId: saved.id,
+                          });
+                        }}
+                        className="font-extrabold text-[#22ff88] hover:underline"
+                      >
+                        + Simpan ke Gaya sendiri
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* Product Photo Upload Panel */}
@@ -750,7 +834,7 @@ export function StepTopicIdeas({
           <div className="space-y-5">
             {isLoadingIdeas ? (
               <div className="grid gap-5 md:grid-cols-2">
-                {[0, 1, 2, 3].map((idx) => (
+                {[0, 1, 2, 3, 4].map((idx) => (
                   <div key={idx} className="h-52 animate-pulse rounded-[20px] border border-white/10 bg-[#141c31]" />
                 ))}
               </div>
@@ -873,6 +957,12 @@ export function StepTopicIdeas({
 
                         <p className="text-sm leading-relaxed text-[#94a3b8]">{idea.outline}</p>
 
+                        {idea.visualStyle && (
+                          <p className="text-xs leading-relaxed text-[#7cf6ff]/85">
+                            Visual: {idea.visualStyle}
+                          </p>
+                        )}
+
                         <div className="mt-auto flex flex-wrap items-center gap-2 pt-1 text-xs font-semibold text-[#94a3b8]">
                           <span>{idea.angle}</span>
                           <span aria-hidden="true">·</span>
@@ -887,6 +977,39 @@ export function StepTopicIdeas({
           </div>
         )}
       </section>
+
+      <StylePickerModal
+        open={stylePickerOpen}
+        selectedStyleId={project.styleId}
+        customStyles={project.customStyles}
+        artDirectorStyle={project.artDirectorStyle}
+        onSelectStyle={(id) => onUpdateProject({ styleId: id })}
+        onSaveArtDirectorToCustom={() => {
+          const ad = project.artDirectorStyle;
+          if (!ad) return;
+          const pal = ad.palette || [];
+          const saved: VisualStyle = {
+            id: `custom-ad-${Date.now()}`,
+            name: ad.name,
+            tagline: ad.description.slice(0, 90) || "Gaya rancangan Art Director",
+            bgColor: pal[0] || (ad.isDark ? "#0f172a" : "#FAF8F4"),
+            surfaceColor: ad.isDark ? "#18233c" : "#FFFFFF",
+            inkColor: ad.isDark ? "#F8FAFC" : "#0F172A",
+            mutedColor: ad.isDark ? "#94A3B8" : "#64748B",
+            accentColor: pal[1] || "#38BDF8",
+            secondaryColor: pal[2] || "#10B981",
+            pattern: ad.isDark ? "glass_aurora" : "modern_3d_soft",
+            strokeStyle: "cutout_shadow",
+            isDark: Boolean(ad.isDark),
+            isCustom: true,
+          };
+          onUpdateProject({
+            customStyles: [saved, ...project.customStyles],
+            styleId: saved.id,
+          });
+        }}
+        onClose={() => setStylePickerOpen(false)}
+      />
     </div>
   );
 }

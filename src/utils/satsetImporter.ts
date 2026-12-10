@@ -4,6 +4,7 @@ import { inferIllustration2d, isCustomCodeSafe } from "../engine/illustration2d"
 import { extractSfxCuesFromCode } from "../engine/sfxEngine";
 import {
   AspectRatio,
+  CameraMotion,
   MoodBgSpec,
   MotionProject,
   PatternType,
@@ -37,6 +38,8 @@ const VALID_PATTERNS: Set<PatternType> = new Set([
   "paper_lightbox",
   "notebook_sketch",
   "docu_noir",
+  "modern_3d_soft",
+  "popart_sunburst",
 ]);
 
 const VALID_STROKES: Set<StrokeStyle> = new Set([
@@ -75,6 +78,8 @@ function normalizePattern(val: unknown, artHint = ""): PatternType {
   if (raw.includes("editorial") || raw.includes("magazine")) return "editorial_lines";
   if (raw.includes("glass") || raw.includes("aurora")) return "glass_aurora";
   if (raw.includes("brutal")) return "brutalist_grid";
+  if (raw.includes("modern") || raw.includes("3d")) return "modern_3d_soft";
+  if (raw.includes("popart") || raw.includes("sunburst")) return "popart_sunburst";
   return "washi_sobekan";
 }
 
@@ -169,6 +174,26 @@ function normalizeSceneMood(val: unknown): SceneMood {
   const m = String(val || "").toLowerCase();
   if (m === "paper" || m === "dusk" || m === "night") return m;
   return "auto";
+}
+
+const VALID_CAMERAS = new Set<CameraMotion>([
+  "auto",
+  "push",
+  "pull",
+  "pan-left",
+  "pan-right",
+  "tilt-up",
+  "tilt-down",
+  "roll",
+  "orbit",
+  "crash",
+  "handheld",
+  "shake",
+]);
+
+function normalizeCameraMotion(val: unknown): CameraMotion {
+  const c = String(val || "auto").toLowerCase().trim() as CameraMotion;
+  return VALID_CAMERAS.has(c) ? c : "auto";
 }
 
 function parseAspectRatioFromScenes(scenes: Record<string, unknown>[], projectObj: Record<string, unknown>): AspectRatio {
@@ -310,6 +335,8 @@ export async function parseImportedMotionJson(
       bullets: Array.isArray(sc.bullets) ? sc.bullets.map((b) => String(b)) : [],
       photoIndex: typeof sc.photoIndex === "number" ? sc.photoIndex : -1,
       durationSec,
+      camera: normalizeCameraMotion(sc.camera),
+      emphasis: typeof sc.emphasis === "string" ? sc.emphasis.trim() : undefined,
       sceneMood: normalizeSceneMood(sc.sceneMood || sc.theme),
       sfxCues,
       customCode: safeCode,

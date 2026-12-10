@@ -50,6 +50,34 @@ const DEMO_SCENES: Record<string, SceneItem> = {
     photoIndex: -1,
     durationSec: 4,
   },
+  modern3d: {
+    id: "demo-modern3d",
+    headline: "Naik Satu Anak Tangga",
+    narasi: "Satu langkah kecil hari ini tetap bikin kamu lebih tinggi.",
+    visualCue: "",
+    motionPreset: "stat_counter",
+    illustration2d: "chart_growth",
+    sceneMood: "paper",
+    statValue: "+1 Lv",
+    statLabel: "Mulai dari satu langkah",
+    bullets: [],
+    photoIndex: -1,
+    durationSec: 4,
+  },
+  popart: {
+    id: "demo-popart",
+    headline: "Wajib Berani Beda!",
+    narasi: "Warna pop kontras tinggi langsung mencuri perhatian dalam tiga detik.",
+    visualCue: "",
+    motionPreset: "kinetic_type",
+    illustration2d: "megaphone_cta",
+    sceneMood: "paper",
+    statValue: "",
+    statLabel: "",
+    bullets: [],
+    photoIndex: -1,
+    durationSec: 4,
+  },
   scribble3d: {
     id: "demo-scribble",
     headline: "Mulai dari langkah kecil",
@@ -345,6 +373,17 @@ function LiveDemoCanvas({ style, phaseOffset = 0 }: { style: VisualStyle; phaseO
     const start = performance.now();
     let lastDraw = 0;
 
+    const demoSub =
+      style.id === "sobekan"
+        ? "stiker_kertas"
+        : style.id === "modern3d" ||
+            style.id === "popart" ||
+            style.id === "crayon" ||
+            style.id === "scribble3d" ||
+            style.id === "futuristik"
+          ? "kapsul_melayang"
+          : "handwritten";
+
     const renderFrame = (elapsedSec: number) => {
       const t = elapsedSec + phaseOffset;
       const progress = (t % 4) / 4;
@@ -357,7 +396,7 @@ function LiveDemoCanvas({ style, phaseOffset = 0 }: { style: VisualStyle; phaseO
         style,
         accentColor: style.accentColor,
         brandName: "@galoremotion",
-        subtitleStyle: style.id === "sobekan" ? "stiker_kertas" : "handwritten",
+        subtitleStyle: demoSub,
         illustration2dEnabled: true,
         loadedImages: new Map(),
         photoUrls: [],
@@ -517,8 +556,8 @@ const CAPABILITIES = [
   },
   {
     icon: Palette,
-    title: "12 gaya animasi",
-    desc: "Dari coretan tangan, neo brutal, sampai neon futuristik.",
+    title: "25 gaya animasi",
+    desc: "Dari Modern 3D, Pop Art Sunburst, Krayon, Wayang, sampai Futuristik.",
   },
   {
     icon: Scissors,
@@ -992,7 +1031,7 @@ export function LandingPage({
                 </li>
                 <li className="flex items-start gap-2">
                   <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#22ff88]" />
-                  <span>Semua 12 gaya animasi bawaan</span>
+                  <span>Semua 25 gaya animasi bawaan</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#22ff88]" />

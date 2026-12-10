@@ -1,11 +1,12 @@
 import { ChangeEvent, useEffect, useRef, useState } from "react";
-import { ArrowRight, Check, FileUp, Loader2, Sparkles, Volume2 } from "lucide-react";
+import { ArrowRight, Check, FileUp, Loader2, Sparkles, Volume2, Wand2 } from "lucide-react";
 import { BUILTIN_STYLES, MUSIC_OPTIONS } from "../data/presets";
 import { renderMotionFrame } from "../engine/canvasRenderer";
 import { MotionProject, MusicMood, SubtitleStyle, VisualStyle } from "../types/motion";
 import { postJson } from "../utils/apiClient";
 import { parseImportedMotionJson } from "../utils/satsetImporter";
 import { MotionPreviewPlayer } from "./MotionPreviewPlayer";
+import { getStyleCategories, STYLE_CATEGORIES, StyleCategory } from "./StylePickerModal";
 
 interface StepStyleBrandProps {
   project: MotionProject;
@@ -27,8 +28,9 @@ const ACCENT_SWATCHES = [
 ];
 
 const SUBTITLE_OPTIONS: { id: SubtitleStyle; label: string }[] = [
+  { id: "kapsul_melayang", label: "Kapsul Melayang — Teks Bersih + Pil Kata Aktif" },
   { id: "stiker_kertas", label: "Stiker Kertas — Kotak Tempel Sobekan" },
-  { id: "karaoke_pop", label: "Karaoke Sorot Kata — Gaya TikTok & Reels" },
+  { id: "karaoke_pop", label: "Karaoke Sorot Kata — Kotak Gelap TikTok & Reels" },
   { id: "handwritten", label: "Tulis Tangan — Hangat & Organik" },
   { id: "boxed", label: "Kotak Kontras — Tebal & Rapi" },
   { id: "neon_pill", label: "Pil Neon Glow — Futuristik Bersinar" },
@@ -58,23 +60,38 @@ function StyleMiniThumb({ style }: { style: VisualStyle }) {
     const thumbIllu =
       style.id === "sobekan"
         ? "cat_box"
-        : style.id === "watercolor"
-          ? "heart_care"
-          : style.id === "pixelrpg" || style.id === "celanime"
-            ? "rocket_boost"
-            : style.id === "ukiyoe" || style.id === "wayang"
-              ? "book_story"
-              : style.id === "rubberhose"
-                ? "clock_timer"
-                : style.id === "crayon"
-                  ? "food_promo"
-                  : style.id === "lightbox"
-                    ? "cozy_bed"
-                    : style.id === "sketchnote"
-                      ? "money_save"
-                      : style.id === "minidoc"
-                        ? "chart_growth"
-                        : "lightbulb_idea";
+        : style.id === "modern3d"
+          ? "chart_growth"
+          : style.id === "popart"
+            ? "megaphone_cta"
+            : style.id === "watercolor"
+              ? "heart_care"
+              : style.id === "pixelrpg" || style.id === "celanime"
+                ? "rocket_boost"
+                : style.id === "ukiyoe" || style.id === "wayang"
+                  ? "book_story"
+                  : style.id === "rubberhose"
+                    ? "clock_timer"
+                    : style.id === "crayon"
+                      ? "food_promo"
+                      : style.id === "lightbox"
+                        ? "cozy_bed"
+                        : style.id === "sketchnote"
+                          ? "money_save"
+                          : style.id === "minidoc"
+                            ? "chart_growth"
+                            : "lightbulb_idea";
+
+    const thumbSubtitle: SubtitleStyle =
+      style.id === "sobekan"
+        ? "stiker_kertas"
+        : style.id === "modern3d" ||
+            style.id === "popart" ||
+            style.id === "crayon" ||
+            style.id === "scribble3d" ||
+            style.id === "futuristik"
+          ? "kapsul_melayang"
+          : "handwritten";
 
     renderMotionFrame(ctx, 180, 260, {
       scene: {
@@ -98,7 +115,7 @@ function StyleMiniThumb({ style }: { style: VisualStyle }) {
       style,
       accentColor: style.accentColor,
       brandName: "@galore",
-      subtitleStyle: style.id === "sobekan" ? "stiker_kertas" : "handwritten",
+      subtitleStyle: thumbSubtitle,
       illustration2dEnabled: true,
       loadedImages: new Map(),
       photoUrls: [],
@@ -130,8 +147,15 @@ export function StepStyleBrand({
   const [isImportingJson, setIsImportingJson] = useState(false);
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [pendingImportedProject, setPendingImportedProject] = useState<MotionProject | null>(null);
+  const [styleCategory, setStyleCategory] = useState<StyleCategory>("Semua");
 
   const allStyles = [...BUILTIN_STYLES, ...project.customStyles];
+  const filteredStyles =
+    styleCategory === "Semua"
+      ? allStyles
+      : styleCategory === "Buatan Sendiri"
+        ? project.customStyles
+        : allStyles.filter((s) => getStyleCategories(s).includes(styleCategory));
 
   const handleCreateCustomStyle = async () => {
     if (!customPrompt.trim()) {
@@ -269,8 +293,64 @@ export function StepStyleBrand({
             </div>
           )}
 
-          <div className="mt-5 grid gap-3.5 sm:grid-cols-2">
-            {allStyles.map((st) => {
+          <div className="mt-4 flex flex-wrap gap-1.5">
+            {STYLE_CATEGORIES.map((cat) => {
+              const active = styleCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setStyleCategory(cat)}
+                  className={`rounded-xl border px-3 py-1 text-xs font-extrabold transition ${
+                    active
+                      ? "border-[#00f0ff] bg-[#00f0ff] text-[#060913]"
+                      : "border-white/15 bg-[#0a0f1e] text-[#cbd5e1] hover:border-white/35"
+                  }`}
+                >
+                  {cat}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-4 grid gap-3.5 sm:grid-cols-2">
+            {styleCategory === "Semua" && (
+              <button
+                type="button"
+                onClick={() => onUpdateProject({ styleId: "art_director" })}
+                className={`relative flex items-center gap-3.5 rounded-2xl border p-3 text-left transition ${
+                  project.styleId === "art_director"
+                    ? "border-[#ff6a13] bg-[#ff6a13]/15 shadow-[0_0_20px_rgba(255,106,19,0.28)] -translate-y-0.5"
+                    : "border-white/15 bg-[#0a0f1e] hover:border-[#ff6a13]/60 hover:-translate-y-0.5"
+                }`}
+              >
+                <div className="flex h-28 w-20 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#FF6A13] via-[#FF2E93] to-[#6366F1] text-white">
+                  <Wand2 className="h-7 w-7" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-[var(--font-display)] text-base font-extrabold text-[#f1f5f9]">
+                      Otomatis (gaya baru)
+                    </span>
+                    {project.styleId === "art_director" && (
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#22ff88] text-[#060913]">
+                        <Check className="h-3 w-3 stroke-[3]" />
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-[#94a3b8]">
+                    {project.artDirectorStyle?.name
+                      ? `Aktif: "${project.artDirectorStyle.name}" · diracik AI Art Director`
+                      : "AI Art Director meracik gaya & palet unik baru sesuai ide video."}
+                  </p>
+                  <span className="mt-2 inline-block rounded-md bg-[#ff6a13]/20 px-2 py-0.5 text-[10px] font-extrabold text-[#ffb085]">
+                    ART DIRECTOR AI
+                  </span>
+                </div>
+              </button>
+            )}
+
+            {filteredStyles.map((st) => {
               const selected = st.id === project.styleId;
               return (
                 <button
@@ -462,6 +542,31 @@ export function StepStyleBrand({
                   </option>
                 ))}
               </select>
+              <div className="mt-2.5 flex items-center gap-1.5">
+                <span className="text-[11px] font-bold text-[#94a3b8]">Ukuran:</span>
+                {[
+                  { label: "Kecil", val: 0.85 },
+                  { label: "Normal", val: 1 },
+                  { label: "Besar", val: 1.2 },
+                ].map((sz) => {
+                  const cur = project.subtitleScale ?? 1;
+                  const active = Math.abs(cur - sz.val) < 0.06;
+                  return (
+                    <button
+                      key={sz.label}
+                      type="button"
+                      onClick={() => onUpdateProject({ subtitleScale: sz.val })}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
+                        active
+                          ? "border-[#00f0ff] bg-[#00f0ff] text-[#060913]"
+                          : "border-white/15 bg-[#070912] text-[#cbd5e1] hover:border-white/35"
+                      }`}
+                    >
+                      {sz.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div>

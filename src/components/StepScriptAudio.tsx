@@ -36,6 +36,7 @@ import {
 } from "../engine/audioEngine";
 import { ILLUSTRATION_2D_OPTIONS, inferIllustration2d } from "../engine/illustration2d";
 import {
+  CameraMotion,
   ChatterboxPresetId,
   Illustration2dId,
   MotionPreset,
@@ -45,15 +46,17 @@ import {
   SfxCue,
   TtsEngineMode,
   VideoIdea,
+  VisualStyle,
   VoiceName,
 } from "../types/motion";
-import { buildScriptPrompt, parseScriptResponse } from "../utils/aiRelay";
+import { buildScriptPrompt, parseScriptBundleResponse } from "../utils/aiRelay";
 import { postJson } from "../utils/apiClient";
 import { AiRelayPanel } from "./AiRelayPanel";
 
 interface StepScriptAudioProps {
   project: MotionProject;
   activeStyleName?: string;
+  activeStyle?: VisualStyle;
   onUpdateProject: (patch: Partial<MotionProject>) => void;
   onGenerateScriptFromIdea: (idea: VideoIdea | null) => Promise<void>;
   onClearScriptError: () => void;
@@ -87,9 +90,25 @@ const SCENE_MOODS: { id: SceneMood; label: string }[] = [
   { id: "night", label: "Malam Kontras" },
 ];
 
+const CAMERA_MOTIONS: { id: CameraMotion; label: string }[] = [
+  { id: "auto", label: "Kamera: Otomatis" },
+  { id: "push", label: "Dorong Masuk (Push)" },
+  { id: "pull", label: "Tarik Mundur (Pull)" },
+  { id: "pan-right", label: "Geser Kanan (Pan R)" },
+  { id: "pan-left", label: "Geser Kiri (Pan L)" },
+  { id: "tilt-up", label: "Naik (Tilt Up)" },
+  { id: "tilt-down", label: "Turun (Tilt Down)" },
+  { id: "orbit", label: "Orbit Halus" },
+  { id: "crash", label: "Crash Zoom (Kejut)" },
+  { id: "roll", label: "Putar Miring (Roll)" },
+  { id: "handheld", label: "Handheld Alami" },
+  { id: "shake", label: "Getar Hentak (Shake)" },
+];
+
 export function StepScriptAudio({
   project,
   activeStyleName = "Sobekan Kertas",
+  activeStyle,
   onUpdateProject,
   onGenerateScriptFromIdea,
   onClearScriptError,
@@ -102,6 +121,7 @@ export function StepScriptAudio({
   const [generatingSceneId, setGeneratingSceneId] = useState<string | null>(null);
   const [drawing2dSceneId, setDrawing2dSceneId] = useState<string | null>(null);
   const [isBatchGenerating, setIsBatchGenerating] = useState(false);
+  const [isBatchDrawing2d, setIsBatchDrawing2d] = useState(false);
 
   // Per-scene quick recording
   const [recordingSceneId, setRecordingSceneId] = useState<string | null>(null);
@@ -147,13 +167,17 @@ export function StepScriptAudio({
   );
 
   const scriptPrompt = useMemo(
-    () => buildScriptPrompt(project, selectedIdea),
-    [project, selectedIdea]
+    () => buildScriptPrompt(project, selectedIdea, activeStyle),
+    [project, selectedIdea, activeStyle]
   );
 
   const handleApplyRelayScript = (rawText: string) => {
-    const parsedScenes = parseScriptResponse(rawText);
-    onUpdateProject({ scenes: parsedScenes });
+    const { scenes: parsedScenes, seo, artDirectorStyle } = parseScriptBundleResponse(rawText);
+    onUpdateProject({
+      scenes: parsedScenes,
+      ...(seo ? { seo } : {}),
+      ...(artDirectorStyle ? { artDirectorStyle } : {}),
+    });
     onClearScriptError();
     setShowScriptRelay(false);
   };
@@ -167,12 +191,14 @@ export function StepScriptAudio({
   const addBlankScene = () => {
     if (project.scenes.length >= MAX_SCENES) return;
     const moods: SceneMood[] = ["paper", "dusk", "night"];
+    const cameras: CameraMotion[] = ["push", "pan-right", "pull", "tilt-up", "orbit", "pan-left"];
     const newScene: SceneItem = {
       id: `sc-${Date.now()}`,
       headline: "Poin Tambahan",
       narasi: "Tulis kalimat narasi untuk scene ini.",
       visualCue: "",
-      motionPreset: "kinetic_type",
+      motionPreset: project.scenes.length % 2 === 1 ? "quote_callout" : "kinetic_type",
+      camera: cameras[project.scenes.length % cameras.length],
       illustration2d: "auto",
       sceneMood: moods[project.scenes.length % moods.length],
       statValue: "",
@@ -198,6 +224,7 @@ export function StepScriptAudio({
     }
 
     const moods: SceneMood[] = ["paper", "dusk", "night"];
+    const cameras: CameraMotion[] = ["push", "pan-right", "pull", "tilt-up", "crash", "pan-left", "orbit", "tilt-down"];
     const startIdx = project.scenes.length;
     const added: SceneItem[] = lines.slice(0, remaining).map((line, idx) => {
       const words = line.replace(/[.,!?;:"'()]+/g, " ").trim().split(/\s+/).filter(Boolean);
@@ -208,6 +235,7 @@ export function StepScriptAudio({
         narasi: line,
         visualCue: "",
         motionPreset: idx % 3 === 1 ? "quote_callout" : "kinetic_type",
+        camera: cameras[(startIdx + idx) % cameras.length],
         illustration2d: "auto",
         sceneMood: moods[(startIdx + idx) % moods.length],
         statValue: "",
@@ -348,10 +376,17 @@ export function StepScriptAudio({
     setAudioError(null);
     setVoiceNotice(null);
     setDrawing2dSceneId(scene.id);
+    const sceneIndex = Math.max(0, project.scenes.findIndex((s) => s.id === scene.id));
     try {
       const data = await postJson<{ code?: string; sfxCues?: SfxCue[] }>("/api/gemini/draw-2d", {
+        project,
+        activeStyle,
         headline: scene.headline,
         narasi: scene.narasi,
+        visualAction: scene.visualAction || "",
+        emphasis: scene.emphasis || "",
+        camera: scene.camera || "auto",
+        sceneIndex,
         styleName: activeStyleName,
         durationSec: scene.durationSec,
       });
@@ -363,11 +398,69 @@ export function StepScriptAudio({
         customCodeRatio: "9:16",
         sfxCues: Array.isArray(data.sfxCues) ? data.sfxCues : scene.sfxCues,
       });
-      setVoiceNotice(`Ilustrasi 2D AI + SFX berhasil digambar untuk "${scene.headline || "Scene"}".`);
+      setVoiceNotice(`Animasi @advanced + SFX berhasil digambar untuk "${scene.headline || "Scene"}".`);
     } catch (err) {
       setAudioError(err instanceof Error ? err.message : "Gagal menggambar animasi 2D AI.");
     } finally {
       setDrawing2dSceneId(null);
+    }
+  };
+
+  const handleGenerateAll2d = async () => {
+    if (project.scenes.length === 0 || isBatchDrawing2d) return;
+    setAudioError(null);
+    setVoiceNotice(null);
+    setIsBatchDrawing2d(true);
+
+    const chunkSize = Math.max(1, Math.min(6, project.sceneBatchSize || 3));
+    const updatedScenes = [...project.scenes];
+    let doneCount = 0;
+
+    try {
+      for (let startIdx = 0; startIdx < updatedScenes.length; startIdx += chunkSize) {
+        const count = Math.min(chunkSize, updatedScenes.length - startIdx);
+        setDrawing2dSceneId(updatedScenes[startIdx].id);
+        setVoiceNotice(
+          `Menggambar batch Scene ${startIdx + 1}–${startIdx + count} (${doneCount}/${updatedScenes.length} selesai)...`
+        );
+        try {
+          const data = await postJson<{
+            results?: { sceneIndex: number; code: string; sfxCues: SfxCue[] }[];
+          }>("/api/gemini/draw-batch", {
+            project: { ...project, scenes: updatedScenes },
+            activeStyle,
+            sceneStartIndex: startIdx,
+            batchSize: count,
+          });
+          if (data.results && data.results.length > 0) {
+            for (const item of data.results) {
+              if (updatedScenes[item.sceneIndex]) {
+                updatedScenes[item.sceneIndex] = {
+                  ...updatedScenes[item.sceneIndex],
+                  customCode: item.code,
+                  customCodeRatio: "9:16",
+                  sfxCues: item.sfxCues,
+                };
+                doneCount++;
+              }
+            }
+            onUpdateProject({ scenes: [...updatedScenes] });
+          }
+        } catch {
+          // Continue animating next batch even if one fails
+        }
+      }
+
+      if (doneCount > 0) {
+        setVoiceNotice(
+          `Selesai! ${doneCount} scene mendapat animasi @advanced penuh + efek suara sinkron.`
+        );
+      } else {
+        setAudioError("Belum ada scene 2D yang berhasil dibuat. Silakan coba lagi.");
+      }
+    } finally {
+      setDrawing2dSceneId(null);
+      setIsBatchDrawing2d(false);
     }
   };
 
@@ -907,6 +1000,20 @@ export function StepScriptAudio({
 
             <button
               type="button"
+              onClick={handleGenerateAll2d}
+              disabled={isBatchDrawing2d || project.scenes.length === 0}
+              className="galore-btn inline-flex items-center gap-2 rounded-xl border-[#22ff88]/55 bg-[#0d241b] px-4 py-2.5 text-xs font-extrabold text-[#bbf7d0] hover:bg-[#22ff88] hover:text-[#060913] disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              {isBatchDrawing2d ? <Loader2 className="h-4 w-4 animate-spin" /> : <Brush className="h-4 w-4" />}
+              {isBatchDrawing2d
+                ? "Menggambar 2D..."
+                : project.scenes.some((s) => !s.customCode)
+                  ? "Animasikan Semua Scene 2D (AI)"
+                  : "Gambar Ulang Semua 2D (AI)"}
+            </button>
+
+            <button
+              type="button"
               onClick={handleGenerateAllVoices}
               disabled={isBatchGenerating || project.scenes.length === 0}
               className="galore-btn inline-flex items-center gap-2 rounded-xl border-[#00f0ff]/70 bg-[#00f0ff] px-5 py-2.5 text-sm font-extrabold text-[#060913] shadow-[0_0_20px_rgba(0,240,255,0.4)] disabled:opacity-50 whitespace-nowrap shrink-0"
@@ -1181,7 +1288,7 @@ export function StepScriptAudio({
         <AiRelayPanel
           title="Salin Prompt Naskah & Tempel Jawaban AI"
           promptText={scriptPrompt}
-          placeholder='Tempel JSON naskah { "scenes": [...] } dari Gemini, ChatGPT, atau Claude di sini...'
+          placeholder='Tempel JSON naskah { "seo": {...}, "scenes": [...] } dari Gemini, ChatGPT, atau Claude di sini...'
           onApplyResponse={handleApplyRelayScript}
           onClose={() => setShowScriptRelay(false)}
         />
@@ -1359,8 +1466,8 @@ export function StepScriptAudio({
                     </div>
                   )}
 
-                  {/* 2D Vector Illustration & Mood Controls */}
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  {/* 2D Vector Illustration, Camera & Mood Controls */}
+                  <div className="grid gap-2 sm:grid-cols-3">
                     <div>
                       <label className="mb-1 block text-xs font-extrabold text-[#cbd5e1]">
                         Ilustrasi 2D & Karakter
@@ -1378,6 +1485,23 @@ export function StepScriptAudio({
                         {ILLUSTRATION_2D_OPTIONS.map((opt) => (
                           <option key={opt.id} value={opt.id}>
                             {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-extrabold text-[#cbd5e1]">
+                        Gerakan Kamera
+                      </label>
+                      <select
+                        value={scene.camera || "auto"}
+                        onChange={(e) => updateScene(scene.id, { camera: e.target.value as CameraMotion })}
+                        className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-2 text-xs font-bold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                      >
+                        {CAMERA_MOTIONS.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.label}
                           </option>
                         ))}
                       </select>
@@ -1441,14 +1565,34 @@ export function StepScriptAudio({
                 {/* Script & Audio Controls */}
                 <div className="flex flex-col justify-between space-y-3">
                   <div>
-                    <label className="mb-1 block text-xs font-extrabold text-[#cbd5e1]">
-                      Naskah Narasi & Subtitle Otomatis
-                    </label>
+                    <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs font-extrabold text-[#cbd5e1]">
+                        Naskah Narasi & Subtitle Otomatis
+                      </label>
+                      {scene.emphasis && (
+                        <span className="text-[11px] font-bold text-[#facc15]">
+                          Kata sorot: {scene.emphasis}
+                        </span>
+                      )}
+                    </div>
                     <textarea
                       rows={2}
                       value={scene.narasi}
                       onChange={(e) => updateScene(scene.id, { narasi: e.target.value })}
                       className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 font-[var(--font-hand)] text-xl leading-snug text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-extrabold text-[#cbd5e1]">
+                      Arahan Visual 2D AI (Opsional, Faceless)
+                    </label>
+                    <input
+                      type="text"
+                      value={scene.visualAction || ""}
+                      onChange={(e) => updateScene(scene.id, { visualAction: e.target.value })}
+                      placeholder="Mis. koin jatuh masuk celengan atau kartu checklist dicentang"
+                      className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-2 text-xs text-[#cbd5e1] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
                     />
                   </div>
 

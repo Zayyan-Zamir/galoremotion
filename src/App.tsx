@@ -13,7 +13,7 @@ import { StepTopicIdeas } from "./components/StepTopicIdeas";
 import { BUILTIN_STYLES, createBlankProject } from "./data/presets";
 import { TrialExpiredView } from "./components/TrialExpiredView";
 import { MemberSession, MembershipPlanId } from "./types/membership";
-import { MotionProject, SceneItem, VideoIdea } from "./types/motion";
+import { ArtDirectorSpec, MotionProject, SceneItem, VideoIdea, VideoSeoMetadata, VisualStyle } from "./types/motion";
 import { getJson, postJson } from "./utils/apiClient";
 
 const STORAGE_KEY = "galore_motion_projects_v1";
@@ -30,7 +30,7 @@ const STEPS: { id: StudioStep; label: string }[] = [
   { id: 1, label: "Topik & Ide" },
   { id: 2, label: "Naskah & Suara" },
   { id: 3, label: "Gaya & Visual" },
-  { id: 4, label: "Preview & Export" },
+  { id: 4, label: "Animasi & Export" },
 ];
 
 const LANDING_LINKS: { href: string; label: string }[] = [
@@ -259,7 +259,26 @@ export default function App() {
     [projects, activeProjectId]
   );
 
-  const activeStyle = useMemo(() => {
+  const activeStyle = useMemo<VisualStyle>(() => {
+    if (activeProject?.styleId === "art_director") {
+      const ad = activeProject.artDirectorStyle;
+      const pal = ad?.palette || [];
+      return {
+        id: "art_director",
+        name: ad?.name || "Otomatis (gaya baru)",
+        tagline: ad?.description || "Dirancang khusus oleh AI Art Director saat menulis naskah",
+        bgColor: pal[0] || (ad?.isDark ? "#0F172A" : "#FAF8F4"),
+        surfaceColor: ad?.isDark ? "#18233C" : "#FFFFFF",
+        inkColor: ad?.isDark ? "#F8FAFC" : "#0F172A",
+        mutedColor: ad?.isDark ? "#94A3B8" : "#64748B",
+        accentColor: pal[1] || "#FF6A13",
+        secondaryColor: pal[2] || "#38BDF8",
+        pattern: ad?.isDark ? "glass_aurora" : "modern_3d_soft",
+        strokeStyle: "cutout_shadow",
+        isDark: ad ? Boolean(ad.isDark) : true,
+        isCustom: true,
+      };
+    }
     const all = [...BUILTIN_STYLES, ...(activeProject?.customStyles || [])];
     return all.find((s) => s.id === activeProject?.styleId) || BUILTIN_STYLES[0];
   }, [activeProject]);
@@ -358,16 +377,25 @@ export default function App() {
     setScriptError(null);
     setIsGeneratingScript(true);
     try {
-      const data = await postJson<{ scenes?: SceneItem[] }>("/api/gemini/script", {
+      const data = await postJson<{
+        scenes?: SceneItem[];
+        seo?: VideoSeoMetadata;
+        artDirectorStyle?: ArtDirectorSpec;
+      }>("/api/gemini/script", {
         topic: activeProject.topic,
         ideaTitle: idea?.title || activeProject.topic,
         ideaHook: idea?.hook || "",
         ideaOutline: idea?.outline || "",
+        ideaVisualStyle: idea?.visualStyle || "",
         goal: activeProject.goal,
         durationPreset: activeProject.durationPreset,
         closingNote: activeProject.closingNote,
         sceneCount: activeProject.sceneCount,
         photoCount: activeProject.photos.length,
+        aspectRatio: activeProject.aspectRatio,
+        styleId: activeProject.styleId,
+        styleName: activeStyle.name,
+        styleTagline: activeStyle.tagline,
       });
       const scenes: SceneItem[] = (data.scenes || []).map((sc: SceneItem, idx: number) => ({
         ...sc,
@@ -377,6 +405,8 @@ export default function App() {
       }));
       updateActiveProject({
         scenes,
+        ...(data.seo ? { seo: data.seo } : {}),
+        ...(data.artDirectorStyle ? { artDirectorStyle: data.artDirectorStyle } : {}),
         title: idea?.title || activeProject.title,
       });
       setStep(2);
@@ -749,6 +779,7 @@ export default function App() {
               <StepScriptAudio
                 project={activeProject}
                 activeStyleName={activeStyle.name}
+                activeStyle={activeStyle}
                 onUpdateProject={updateActiveProject}
                 onGenerateScriptFromIdea={handleGenerateScriptFromIdea}
                 onClearScriptError={() => setScriptError(null)}
@@ -775,6 +806,8 @@ export default function App() {
                 project={activeProject}
                 activeStyle={activeStyle}
                 onBack={() => goToStep(3)}
+                onGoToStep={goToStep}
+                onUpdateProject={updateActiveProject}
                 onDuplicateProject={handleDuplicateProject}
                 tier={tier}
                 trialExportsUsed={trialExportsUsed}

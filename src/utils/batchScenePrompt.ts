@@ -1,0 +1,376 @@
+import type {
+  ArtDirectorSpec,
+  MotionProject,
+  SceneItem,
+  SceneMood,
+  SceneWordTiming,
+  SfxCue,
+  VisualStyle,
+} from "../types/motion.ts";
+
+const FORBIDDEN_PATTERN =
+  /\b(window|document|globalThis|self|top|parent|frames|fetch|XMLHttpRequest|WebSocket|EventSource|localStorage|sessionStorage|indexedDB|cookie|eval|Function|constructor|__proto__|prototype|import|export|require|process|navigator|location|history|alert|confirm|prompt|open|Worker|SharedWorker|ServiceWorker|setTimeout|setInterval|requestAnimationFrame|Audio|Image|HTMLElement)\b/;
+
+export function resolveEffectiveMoodKey(mood?: SceneMood, sceneIndex = 0): "paper" | "dusk" | "night" {
+  if (mood === "paper" || mood === "dusk" || mood === "night") return mood;
+  const cycle: ("paper" | "dusk" | "night")[] = ["paper", "dusk", "night"];
+  return cycle[sceneIndex % cycle.length];
+}
+
+export function resolveMoodLabel(mood?: SceneMood, sceneIndex = 0): string {
+  const key = resolveEffectiveMoodKey(mood, sceneIndex);
+  if (key === "night") return "GELAP: latar keseluruhan gelap (subtitle ditulis terang)";
+  if (key === "dusk") return "MENENGAH: latar berwarna dengan kecerahan sedang (subtitle ditulis terang dengan outline)";
+  return "TERANG: latar keseluruhan terang/pastel (subtitle ditulis gelap)";
+}
+
+function cleanWordToken(w: string): string {
+  return w.toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/gi, "");
+}
+
+export function computeWordTimingsForPrompt(scene: SceneItem): SceneWordTiming[] {
+  if (Array.isArray(scene.wordTimings) && scene.wordTimings.length > 0) {
+    return scene.wordTimings.map((wt) => ({
+      text: wt.text,
+      at: Number(wt.at),
+      end: Number(wt.end),
+      key: Boolean(wt.key),
+    }));
+  }
+
+  const dur = Math.max(1.2, Number(scene.durationSec) || 4);
+  const rawText = (scene.narasi || scene.headline || "").trim();
+  if (!rawText) return [];
+
+  const tokens = rawText.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return [];
+
+  const emphSet = new Set(
+    (scene.emphasis || "")
+      .split(/\s+/)
+      .map(cleanWordToken)
+      .filter(Boolean)
+  );
+
+  const weights = tokens.map((tok) => {
+    const base = Math.max(2, tok.replace(/[^a-zA-Z0-9\u0600-\u06ff]/g, "").length);
+    const pause = /[,;:]/.test(tok) ? 1.8 : /[.!?]/.test(tok) ? 2.4 : 0;
+    return base * 0.45 + 1.1 + pause;
+  });
+  const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
+  const startOffset = Math.min(0.18, dur * 0.04);
+  const endLimit = Math.max(startOffset + 0.5, dur - Math.min(0.28, dur * 0.07));
+  const usableSpan = endLimit - startOffset;
+
+  let cursor = startOffset;
+  return tokens.map((text, idx) => {
+    const share = (weights[idx] / totalWeight) * usableSpan;
+    const at = Number(cursor.toFixed(2));
+    cursor += share;
+    const end = Number(Math.min(dur, cursor).toFixed(2));
+    const clean = cleanWordToken(text);
+    const key = clean.length > 0 && emphSet.has(clean);
+    return { text, at, end, key };
+  });
+}
+
+export function formatWordTimingsLine(scene: SceneItem): string {
+  const list = computeWordTimingsForPrompt(scene);
+  if (list.length === 0) return "-";
+  return list.map((w) => `${w.text} ${w.at.toFixed(1).replace(/\.0$/, "")}`).join(" · ");
+}
+
+function buildStyleDirectiveBlock(
+  project: Pick<MotionProject, "styleId" | "artDirectorStyle" | "brandAccentOverride">,
+  activeStyle?: VisualStyle
+): string {
+  const customDir: ArtDirectorSpec | undefined = project.artDirectorStyle;
+  if (customDir && (project.styleId === "art_director" || customDir.name)) {
+    const pal = Array.isArray(customDir.palette) && customDir.palette.length > 0
+      ? customDir.palette.join(", ")
+      : "#0f172a, #38bdf8, #10b981";
+    return `## Gaya video ini: "${customDir.name}" (rancangan art director, WAJIB diikuti di SEMUA scene)
+${customDir.description}
+Palet utama: ${pal}.
+Ini gaya khas video ini, bukan gaya template standar. Jaga konsistensi palet, jenis garis, pencahayaan, desain subtitle, dan efek transisi di seluruh scene.`;
+  }
+
+  if (project.styleId === "art_director") {
+    const accent = project.brandAccentOverride || activeStyle?.accentColor || "#FF6A13";
+    return `## Gaya video ini: Art Director Otomatis (rancang satu gaya kuat & WAJIB ikuti di SEMUA scene)
+Pilih gaya visual berkarakter premium yang paling cocok dengan isi narasi (bisa panel kaca neon, editorial kolase realistis, 3D halus berlapis, diorama kertas bertekstur, atau HUD presisi — JANGAN jatuh ke kartun polos yang membosankan).
+Palet utama patokan: ${activeStyle?.bgColor || "#0F172A"}, ${accent}, ${activeStyle?.secondaryColor || "#38BDF8"}.
+Jaga palet, tekstur, desain subtitle, dan gaya transisi pembuka/penutup tetap seragam sepanjang video.`;
+  }
+
+  const name = activeStyle?.name || "Galore Signature";
+  const tagline = activeStyle?.tagline || "Motion graphics modern penuh kedalaman";
+  const bg = activeStyle?.bgColor || "#F3EBD8";
+  const accent = project.brandAccentOverride || activeStyle?.accentColor || "#E07A3F";
+  const secondary = activeStyle?.secondaryColor || "#2D4468";
+  return `## Gaya video ini: "${name}" (WAJIB diikuti dengan kualitas studio di SEMUA scene)
+Arahan visual gaya: ${tagline}.
+Palet utama: ${bg}, ${accent}, ${secondary} (sesuaikan variasi terang/menengah/gelap per scene mengikuti "Tema latar" masing-masing).
+Terapkan bahasa bentuk, pencahayaan, kedalaman bayangan, partikel atmosfer, dan gaya subtitle yang selaras dengan identitas "${name}" secara konsisten di semua scene.`;
+}
+
+export interface BuildBatchPromptOptions {
+  project: Pick<
+    MotionProject,
+    "styleId" | "artDirectorStyle" | "brandAccentOverride" | "aspectRatio" | "scenes" | "subtitleStyle" | "subtitleScale"
+  >;
+  activeStyle?: VisualStyle;
+  sceneStartIndex: number;
+  batchSize: number;
+  revisionInstruction?: string;
+}
+
+export function buildBatchScenePrompt(opts: BuildBatchPromptOptions): string {
+  const { project, activeStyle, sceneStartIndex, batchSize, revisionInstruction } = opts;
+  const scenes = project.scenes || [];
+  const start = Math.max(0, Math.min(scenes.length - 1, sceneStartIndex));
+  const targetScenes = scenes.slice(start, start + Math.max(1, batchSize));
+  const prevScene = start > 0 ? scenes[start - 1] : null;
+  const prevDesc = prevScene
+    ? (prevScene.visualAction || prevScene.headline || prevScene.narasi || "").trim()
+    : "";
+
+  const styleBlock = buildStyleDirectiveBlock(project, activeStyle);
+
+  const taskHeader =
+    targetScenes.length === 1
+      ? `Tulis ulang kode untuk SCENE ${start + 1} berikut agar tampil luar biasa memukau dan sesuai narasi.`
+      : `Tulis kode untuk ${targetScenes.length} scene berikut. Setiap scene berdiri sendiri (hanya melihat \`s\` dan \`ctx\`). Variasikan komposisi dan gerakan antar scene secara kreatif (jangan monoton!), tapi jaga palet dan bahasa visual tetap satu video.`;
+
+  const sceneTasks = targetScenes
+    .map((sc, idx) => {
+      const num = start + idx + 1;
+      const dur = Number((Math.max(1.5, Number(sc.durationSec) || 4)).toFixed(2));
+      const visualIdea = (sc.visualAction || sc.headline || sc.narasi || "").trim();
+      const moodLabel = resolveMoodLabel(sc.sceneMood, start + idx);
+      const timingLine = formatWordTimingsLine(sc);
+      const revLine =
+        revisionInstruction && revisionInstruction.trim()
+          ? `\n- Catatan revisi kreator (WAJIB diterapkan): ${revisionInstruction.trim()}`
+          : "";
+      return `### SCENE ${num}
+- Teks narasi (diucapkan & tampil sebagai subtitle): "${(sc.narasi || sc.headline || "").trim()}"
+- Ide visual: ${visualIdea}
+- Kata kunci sorot (emphasis): ${sc.emphasis || "(pilih kata terpenting di kalimat)"}
+- Tema latar: ${moodLabel}
+- Durasi: ${dur} detik (gerakan mengisi seluruh durasi ini)
+- Waktu kata diucapkan (detik dari awal scene): ${timingLine}${revLine}`;
+    })
+    .join("\n\n");
+
+  const markerExample = targetScenes
+    .map((_, idx) => {
+      const num = start + idx + 1;
+      return `// ===== SCENE ${num} =====
+// @advanced
+// ...kode scene ini...`;
+    })
+    .join("\n\n");
+
+  return `(Perintah ini panjang dan diakhiri baris "=== AKHIR PERINTAH ===". Kalau baris itu TIDAK ada di bagian paling akhir, berarti perintahnya terpotong saat ditempel: jangan kerjakan apa pun, jawab hanya dengan kalimat "PERINTAH TERPOTONG".)
+
+Kamu senior motion designer dan creative coder. Kamu menulis kode JavaScript HTML5 Canvas 2D untuk scene video pendek vertikal 9:16 yang terlihat PREMIUM, sinematik, dan realistis: kualitas motion graphics profesional, bukan demo coding dan bukan gambar kartun polos yang monoton.
+
+Kamu art director-nya: pilih pendekatan komposisi, pencahayaan, kedalaman panggung, sudut kamera, dan tempo yang paling kuat untuk isi tiap scene. Jangan bertanya, ambil keputusan kreatif yang berani. Jaga supaya semua scene terasa satu video (palet dan bahasa visual selaras).
+
+${styleBlock}
+
+## Gaya = CARA menggambar, bukan ISI gambar
+- Dari arahan gaya ambil TEKNIKNYA saja: garis, isian, tekstur, palet, cahaya, kedalaman, tipografi, cara gerak, dan larangannya. Jangan mengulang komposisi yang sama antar scene.
+- ISI gambar (benda, tempat, metafora) SELALU dari narasi scene ini; benda/pemandangan di arahan gaya hanya contoh rasa, digambar hanya kalau narasinya butuh.
+
+## Kontrak (wajib)
+- Tulis isi body fungsi \`function (s, ctx) { ... }\`. Baris PERTAMA kode tiap scene WAJIB persis: \`// @advanced\`
+- Fungsi dipanggil setiap frame (30fps). \`ctx\` = CanvasRenderingContext2D asli; kanvas 720 x 1280, origin kiri atas, koordinat LAYAR penuh. Jangan mengubah ukuran kanvas, jangan pakai devicePixelRatio. Boleh \`ctx.save/restore/translate/rotate/scale\` (selalu kembalikan dengan restore; jangan setTransform/resetTransform).
+- Waktu: \`s.t\` detik sejak scene mulai, \`s.dur\` durasi scene, \`s.p\` = s.t / s.dur (0..1).
+- Kode harus FUNGSI MURNI dari waktu: \`s.t\` yang sama selalu menghasilkan gambar yang sama. Tidak ada variabel menumpuk antar frame. Hitung semua posisi langsung dari \`s.t\`/\`s.p\`.
+- Acak: JANGAN \`Math.random()\`. Pakai \`s.rand(i)\` (0..1, deterministik per angka i).
+- Dilarang: requestAnimationFrame, setTimeout, setInterval, Date, performance, window, document, DOM, gambar/foto eksternal, font eksternal, fetch, getImageData, putImageData.
+- Lukis SELURUH latar di awal setiap frame (fillRect seluas kanvas dengan gradasi), lalu lapisan tengah dan depan. Engine TIDAK menggambar latar, kamera, atau objek apa pun untukmu.
+- Engine TIDAK membuat transisi dan TIDAK menulis subtitle pada mode \`// @advanced\`: scene langsung bersambung, dan subtitle kamu gambar sendiri dari \`s.caption\`. Gerak kamera (zoom, geser, parallax) juga kamu buat sendiri.
+- Transisi kamu yang buat, sama gayanya di semua scene: ~0,35 detik pertama scene = masuk, ~0,35 detik terakhir = keluar menuju warna/bentuk yang senada, supaya sambungan antar scene mulus seperti satu video.
+
+## Subtitle (kamu yang merancang dan menggambar)
+- Desain subtitle-nya sesuai gaya video ini (font sistem, warna, panel/tanpa panel, cara kata muncul, sorotan kata kunci) dan SAMA di semua scene. Font sistem saja: Arial, 'Arial Black', 'Segoe UI', Impact, Georgia, Verdana, 'Trebuchet MS', 'Courier New' (akhiri dengan sans-serif/serif/monospace).
+- Data narasi dari engine: \`s.caption.text\` = kalimat utuh, \`s.caption.words\` = [{ text, at, end, key }]. Munculkan kata sesuai \`s.t >= w.at\` supaya subtitle selalu pas dengan suara.
+- Ukuran & lebar diatur kreator: ukuran huruf = \`s.caption.size\` px (sekitar 29-34px), lebar baris maks = \`s.caption.maxWidth\` px (jika \`s.caption.size <= 0\`, jangan gambar subtitle).
+- Tata letak: ukur lebar kata dengan \`ctx.measureText\`, bungkus jadi MAKSIMAL 2 BARIS selebar paling banyak \`s.caption.maxWidth\`, rata tengah, di area aman (tidak menempel tepi, tidak tertutup tombol di 154px paling bawah dan 102px paling atas). Kalimat panjang tampilkan per potongan (4-7 kata) berganti mengikuti \`at\`.
+- WAJIB terbaca jelas di atas gambar apa pun (kontras kuat lewat panel, bayangan, atau outline). Kecerahan latar mengikuti "Tema latar" tiap scene.
+- Selain subtitle, JANGAN menulis ulang kalimat narasi di gambar. Teks di dalam panggung hanya jika konsepnya butuh (angka besar, 1 kata kunci, label pendek).
+
+## Kualitas visual & Performa
+- Kedalaman: latar belakang bergradasi kaya, lapisan tengah, lapisan depan, drop shadow realistis, volume objek dengan cahaya & highlight tepi.
+- Gerak: easing halus, stagger, aksi utama jelas, isi seluruh durasi scene, komposisi mengisi kanvas 720 x 1280 seimbang.
+- Hindari \`ctx.filter\`. \`shadowBlur\` maks ~15 objek utama per frame.
+- Orang/tokoh (WAJIB FACELESS): tanpa mata, alis, hidung, mulut. Wujudkan lewat pose, siluet, bayangan, tangan, atau ikon benda.
+
+## Efek suara
+\`s.sfx(name, time, gain = 1, pitch)\` = panggil di level atas kode (tanpa \`if\` waktu). Pilih 1-4 efek sesuai kejadian visual dari daftar:
+- Gerak: pop, tick, click, tap, thud, boing, swish, whoosh, boom, rise, ding, sparkle.
+- Benda: coin, cash, type, shutter, heart, tock, rocket, notify, drop, paper, chalk, beep, blip, laser, step, pageflip, bubble, snap, clap.
+- Hentakan: impact, kick, braam, swipe, whip, glitch, stamp, slide, scratch, buzzer, correct, tada, magic.
+- Suasana/Kejadian nyata: hujan, hujan_deras, angin, keramaian, ombak, api, petir, pintu, ketuk, alarm, kaca_pecah, ketik, ledakan.
+
+## Helper dari engine
+\`s.rand(i)\`, \`s.spring(startSec, "smooth"|"snappy"|"bouncy"|"heavy")\`, \`s.keys([[detik, nilai], ...], mode)\`, \`s.ease.in/out/inOut/back/elastic/outExpo(x)\`, \`s.lerp(a, b, k)\`, \`s.clamp(x, a, b)\`, \`s.wave(freq, amp, phase)\`, \`s.palette\`.
+
+## Tugas
+${taskHeader}${prevDesc ? `\nScene sebelum ini: ${prevDesc} (sambung suasananya secara halus, jangan diulang persis).` : ""}
+
+${sceneTasks}
+
+## Format jawaban (penting)
+Tulis SEMUA scene di dalam SATU blok kode \`\`\`js, dipisah baris penanda persis seperti ini:
+
+\`\`\`js
+${markerExample}
+\`\`\`
+
+Sebelum menjawab, cek: tidak ada Math.random, tidak ada state antar frame, latar dilukis penuh, subtitle digambar dari s.caption.words dan terbaca jelas, gaya konsisten di semua scene, WAJIB FACELESS, tidak ada bentuk terpotong aneh. Jangan tambahkan penjelasan di luar blok kode \`\`\`js.
+
+=== AKHIR PERINTAH ===`;
+}
+
+export function extractSfxCuesFromSceneCode(code: string, durationSec = 4): SfxCue[] {
+  const cues: SfxCue[] = [];
+  if (!code || typeof code !== "string") return cues;
+  const regex = /\bs\.sfx\(\s*["'`]([a-zA-Z0-9_-]+)["'`]\s*,\s*([0-9.]+)(?:\s*,\s*([0-9.]+))?(?:\s*,\s*([0-9.]+))?\s*\)/g;
+  let match: RegExpExecArray | null;
+  const recentCounts = new Map<string, number>();
+  const lastAt = new Map<string, number>();
+
+  while ((match = regex.exec(code)) !== null) {
+    const name = match[1].toLowerCase().trim();
+    const rawSec = Number(match[2]);
+    const atSec = Math.max(0.02, Math.min(Math.max(0.5, durationSec - 0.1), Number.isFinite(rawSec) ? rawSec : 0.25));
+    const volume = match[3] ? Math.max(0.08, Math.min(1, Number(match[3]))) : 0.55;
+    let pitch = match[4] ? Math.max(0.4, Math.min(2.4, Number(match[4]))) : 1;
+
+    const prevTime = lastAt.get(name);
+    if (prevTime !== undefined && Math.abs(atSec - prevTime) <= 0.65) {
+      const streak = (recentCounts.get(name) || 0) + 1;
+      recentCounts.set(name, streak);
+      pitch = Math.min(2.2, Number((pitch * Math.pow(1.09, streak)).toFixed(2)));
+    } else {
+      recentCounts.set(name, 0);
+    }
+    lastAt.set(name, atSec);
+
+    cues.push({ name, atSec, volume, pitch });
+  }
+  return cues.slice(0, 12);
+}
+
+export function validateSceneJsBlock(rawCode: string): string | null {
+  let code = rawCode.trim();
+  if (!code || code.length > 48000) return null;
+  if (FORBIDDEN_PATTERN.test(code)) return null;
+
+  if (!/^\s*\/\/\s*@advanced\b/m.test(code)) {
+    code = `// @advanced\n${code}`;
+  }
+
+  // Unwrap optional function(s, ctx) { ... } wrapper for syntax compilation test
+  const lines = code.split(/\r?\n/);
+  let idx = 0;
+  while (idx < lines.length && (/^\s*$/.test(lines[idx]) || /^\s*\/\//.test(lines[idx]))) {
+    idx++;
+  }
+  const rest = lines.slice(idx).join("\n").trim();
+  const fnMatch = rest.match(
+    /^(?:function(?:\s+[a-zA-Z0-9_$]+)?\s*\(\s*s\s*(?:,\s*ctx\s*)?\)\s*\{|\(\s*s\s*(?:,\s*ctx\s*)?\)\s*=>\s*\{)([\s\S]*)\}\s*;?\s*$/
+  );
+  const body = fnMatch ? fnMatch[1] : code;
+
+  try {
+    // eslint-disable-next-line no-new-func
+    new Function("ctx", "s", "W", "H", "PALETTE", `"use strict";\n${body}`);
+    return code;
+  } catch {
+    return null;
+  }
+}
+
+export interface ParsedBatchSceneItem {
+  sceneNumber: number;
+  sceneIndex: number;
+  code: string;
+  sfxCues: SfxCue[];
+}
+
+export function parseBatchSceneJsResponse(
+  rawText: string,
+  scenes: SceneItem[],
+  startIndex: number,
+  expectedCount: number
+): ParsedBatchSceneItem[] {
+  const trimmed = rawText.trim();
+  if (!trimmed) throw new Error("Jawaban kode animasi masih kosong.");
+  if (/^PERINTAH TERPOTONG/i.test(trimmed)) {
+    throw new Error('AI mendeteksi perintah terpotong saat ditempel. Klik "Salin prompt" lagi lalu tempel seluruhnya.');
+  }
+
+  // Extract fenced JS block if wrapped
+  const fenceMatch = trimmed.match(/```(?:javascript|js|ts)?\s*([\s\S]*?)```/i);
+  const source = fenceMatch ? fenceMatch[1].trim() : trimmed;
+
+  const markerRegex = /^\s*\/\/\s*=+\s*SCENE\s+(\d+)\s*=*\s*$/gim;
+  const markers: { sceneNumber: number; headerEnd: number; headerStart: number }[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = markerRegex.exec(source)) !== null) {
+    markers.push({
+      sceneNumber: Number(m[1]),
+      headerStart: m.index,
+      headerEnd: m.index + m[0].length,
+    });
+  }
+
+  const results: ParsedBatchSceneItem[] = [];
+
+  if (markers.length > 0) {
+    for (let i = 0; i < markers.length; i++) {
+      const cur = markers[i];
+      const next = markers[i + 1];
+      const blockBody = source.slice(cur.headerEnd, next ? next.headerStart : source.length).trim();
+      const targetIdx = cur.sceneNumber - 1;
+      if (targetIdx < 0 || targetIdx >= scenes.length) continue;
+      const validCode = validateSceneJsBlock(blockBody);
+      if (!validCode) {
+        throw new Error(`Kode Scene ${cur.sceneNumber} tidak valid atau mengandung API terlarang.`);
+      }
+      const dur = scenes[targetIdx]?.durationSec || 4;
+      results.push({
+        sceneNumber: cur.sceneNumber,
+        sceneIndex: targetIdx,
+        code: validCode,
+        sfxCues: extractSfxCuesFromSceneCode(validCode, dur),
+      });
+    }
+  } else if (expectedCount === 1 || /\/\/\s*@advanced\b/.test(source)) {
+    const validCode = validateSceneJsBlock(source);
+    if (!validCode) {
+      throw new Error("Kode animasi JS belum valid secara sintaks atau mengandung API terlarang.");
+    }
+    const targetIdx = Math.max(0, Math.min(scenes.length - 1, startIndex));
+    const dur = scenes[targetIdx]?.durationSec || 4;
+    results.push({
+      sceneNumber: targetIdx + 1,
+      sceneIndex: targetIdx,
+      code: validCode,
+      sfxCues: extractSfxCuesFromSceneCode(validCode, dur),
+    });
+  }
+
+  if (results.length === 0) {
+    throw new Error(
+      "Penanda // ===== SCENE N ===== tidak ditemukan. Pastikan menyalin seluruh blok kode ```js dari AI."
+    );
+  }
+
+  return results;
+}

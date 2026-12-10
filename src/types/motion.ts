@@ -31,7 +31,9 @@ export type PatternType =
   | "crayon_pastel"
   | "paper_lightbox"
   | "notebook_sketch"
-  | "docu_noir";
+  | "docu_noir"
+  | "modern_3d_soft"
+  | "popart_sunburst";
 
 export type StrokeStyle =
   | "hand_drawn"
@@ -47,17 +49,69 @@ export type StrokeStyle =
   | "pixel_box"
   | "woodblock_frame";
 
-export type SfxName =
-  | "whoosh"
+export type KnownSfxName =
   | "pop"
-  | "pageflip"
-  | "sparkle"
   | "tick"
   | "click"
-  | "tada"
-  | "ding"
+  | "tap"
   | "thud"
+  | "boing"
+  | "swish"
+  | "whoosh"
+  | "boom"
+  | "rise"
+  | "ding"
+  | "sparkle"
+  | "coin"
+  | "cash"
+  | "type"
+  | "shutter"
+  | "heart"
+  | "tock"
+  | "rocket"
+  | "notify"
+  | "drop"
+  | "paper"
+  | "chalk"
+  | "beep"
+  | "blip"
+  | "laser"
+  | "step"
+  | "pageflip"
+  | "bubble"
+  | "snap"
+  | "clap"
+  | "impact"
+  | "kick"
+  | "braam"
+  | "swipe"
+  | "whip"
+  | "glitch"
+  | "stamp"
+  | "slide"
+  | "scratch"
+  | "buzzer"
+  | "correct"
+  | "tada"
+  | "magic"
+  | "hujan"
+  | "hujan_deras"
+  | "angin"
+  | "petir"
+  | "pintu"
+  | "ketuk"
+  | "langkah"
+  | "jantung"
+  | "alarm"
+  | "ketik"
+  | "koin"
+  | "kaca_pecah"
+  | "bel"
+  | "kertas"
+  | "ledakan"
   | "kucing";
+
+export type SfxName = KnownSfxName | (string & {});
 
 export interface SfxCue {
   name: SfxName;
@@ -66,7 +120,28 @@ export interface SfxCue {
   pitch?: number;
 }
 
+export interface SceneWordTiming {
+  text: string;
+  at: number;
+  end: number;
+  key?: boolean;
+}
+
 export type SceneMood = "auto" | "paper" | "dusk" | "night";
+
+export type CameraMotion =
+  | "auto"
+  | "push"
+  | "pull"
+  | "pan-left"
+  | "pan-right"
+  | "tilt-up"
+  | "tilt-down"
+  | "roll"
+  | "orbit"
+  | "crash"
+  | "handheld"
+  | "shake";
 
 export type Illustration2dId =
   | "auto"
@@ -115,6 +190,13 @@ export interface VisualStyle {
   bgSpec?: MoodBgSpec;
 }
 
+export interface ArtDirectorSpec {
+  name: string;
+  description: string;
+  palette: string[];
+  isDark?: boolean;
+}
+
 export interface VideoIdea {
   id: string;
   title: string;
@@ -122,6 +204,15 @@ export interface VideoIdea {
   angle: string;
   emotion: string;
   outline: string;
+  visualStyle?: string;
+}
+
+export interface VideoSeoMetadata {
+  title: string;
+  description: string;
+  short: string;
+  tags: string[];
+  hashtags: string[];
 }
 
 export interface SceneItem {
@@ -129,6 +220,9 @@ export interface SceneItem {
   headline: string;
   narasi: string;
   visualCue: string;
+  visualAction?: string;
+  emphasis?: string;
+  camera?: CameraMotion;
   motionPreset: MotionPreset;
   statValue: string;
   statLabel: string;
@@ -140,6 +234,7 @@ export interface SceneItem {
   illustration2d?: Illustration2dId;
   sceneMood?: SceneMood;
   sfxCues?: SfxCue[];
+  wordTimings?: SceneWordTiming[];
   customCode?: string;
   customCodeRatio?: AspectRatio;
 }
@@ -160,6 +255,7 @@ export type SubtitleStyle =
   | "outline_bold"
   | "glass_blur"
   | "typewriter"
+  | "kapsul_melayang"
   | "minimal"
   | "off";
 
@@ -183,9 +279,11 @@ export interface MotionProject {
   scenes: SceneItem[];
   styleId: string;
   customStyles: VisualStyle[];
+  artDirectorStyle?: ArtDirectorSpec;
   brandName: string;
   brandAccentOverride: string;
   subtitleStyle: SubtitleStyle;
+  subtitleScale?: number;
   voiceName: VoiceName;
   speakingStyle: string;
   ttsEngine?: TtsEngineMode;
@@ -196,6 +294,8 @@ export interface MotionProject {
   sfxEnabled?: boolean;
   sfxVolume?: number;
   illustration2dEnabled?: boolean;
+  sceneBatchSize?: number;
   photos: ProjectPhoto[];
+  seo?: VideoSeoMetadata;
   updatedAt: number;
 }

@@ -486,6 +486,7 @@ export async function exportProjectToVideo(
         accentColor,
         brandName: project.brandName,
         subtitleStyle: project.subtitleStyle,
+        subtitleScale: project.subtitleScale,
         illustration2dEnabled: project.illustration2dEnabled,
         loadedImages,
         photoUrls,
