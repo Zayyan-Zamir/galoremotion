@@ -405,6 +405,264 @@ function drawBackground(
     ctx.lineTo(w - pad, h * 0.935);
     ctx.stroke();
     ctx.restore();
+  } else if (style.pattern === "watercolor_wash") {
+    ctx.save();
+    const washes = [
+      { x: w * 0.22, y: h * 0.2, r: w * 0.55, col: `${accent}26` },
+      { x: w * 0.82, y: h * 0.36, r: w * 0.48, col: `${style.secondaryColor}24` },
+      { x: w * 0.32, y: h * 0.82, r: w * 0.52, col: `${accent}1E` },
+    ];
+    washes.forEach((b, idx) => {
+      const dx = Math.sin(t * 0.45 + idx * 1.4) * (w * 0.02);
+      const dy = Math.cos(t * 0.35 + idx) * (h * 0.015);
+      const grad = ctx.createRadialGradient(b.x + dx, b.y + dy, b.r * 0.08, b.x + dx, b.y + dy, b.r);
+      grad.addColorStop(0, b.col);
+      grad.addColorStop(0.7, b.col);
+      grad.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(b.x + dx, b.y + dy, b.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    // Subtle paper speckles
+    ctx.fillStyle = "rgba(95, 82, 62, 0.06)";
+    for (let i = 0; i < 24; i++) {
+      const fx = ((i * 89 + 17) % 94 + 3) * (w / 100);
+      const fy = ((i * 143 + 31) % 92 + 4) * (h / 100);
+      ctx.fillRect(fx, fy, 3, 2);
+    }
+    ctx.restore();
+  } else if (style.pattern === "pixel_arcade") {
+    ctx.save();
+    const cell = Math.max(16, Math.round(w * 0.06));
+    ctx.strokeStyle = "rgba(165, 180, 252, 0.08)";
+    ctx.lineWidth = 1;
+    for (let x = 0; x < w; x += cell) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+    for (let y = 0; y < h; y += cell) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+    // Twinkling retro pixel stars
+    const pxSize = Math.max(4, Math.round(w * 0.014));
+    for (let i = 0; i < 14; i++) {
+      const sx = Math.floor(((i * 67 + 13) % 90 + 5) * (w / 100) / pxSize) * pxSize;
+      const sy = Math.floor(((i * 123 + 23) % 86 + 7) * (h / 100) / pxSize) * pxSize;
+      const blink = Math.sin(t * 3.5 + i * 1.1) > 0 ? 0.8 : 0.25;
+      ctx.fillStyle = i % 3 === 0 ? accent : i % 3 === 1 ? style.secondaryColor : "#FFFFFF";
+      ctx.globalAlpha = blink * 0.65;
+      ctx.fillRect(sx, sy, pxSize, pxSize);
+    }
+    ctx.restore();
+  } else if (style.pattern === "cel_speedlines") {
+    ctx.save();
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, "#161B33");
+    sky.addColorStop(0.55, "#26234F");
+    sky.addColorStop(1, "#121528");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle radial anime action rays from top-right focus
+    const cx = w * 0.85;
+    const cy = h * 0.16;
+    ctx.strokeStyle = `${style.secondaryColor}24`;
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 18; i++) {
+      const ang = (i / 18) * Math.PI * 0.85 + Math.PI * 0.55 + Math.sin(t * 0.8 + i) * 0.01;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(ang) * (w * 0.12), cy + Math.sin(ang) * (w * 0.12));
+      ctx.lineTo(cx + Math.cos(ang) * (h * 1.25), cy + Math.sin(ang) * (h * 1.25));
+      ctx.stroke();
+    }
+    // Floating cel sparkle motes
+    for (let i = 0; i < 8; i++) {
+      const mx = ((i * 91 + 19) % 88 + 6) * (w / 100);
+      const my = (((i * 137 + t * 24) % 92) + 4) * (h / 100);
+      ctx.fillStyle = i % 2 === 0 ? accent : style.secondaryColor;
+      ctx.globalAlpha = 0.45;
+      ctx.beginPath();
+      ctx.arc(mx, my, 4 + (i % 3), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  } else if (style.pattern === "ukiyoe_scroll") {
+    ctx.save();
+    // Bokashi indigo sky gradient at top of scroll
+    const bokashi = ctx.createLinearGradient(0, 0, 0, h * 0.34);
+    bokashi.addColorStop(0, `${style.secondaryColor}45`);
+    bokashi.addColorStop(1, "rgba(239, 229, 207, 0)");
+    ctx.fillStyle = bokashi;
+    ctx.fillRect(0, 0, w, h * 0.34);
+
+    // Classic Mt. / Wave woodblock arcs at bottom
+    ctx.strokeStyle = `${style.secondaryColor}3A`;
+    ctx.lineWidth = Math.max(2, w * 0.006);
+    for (let row = 0; row < 3; row++) {
+      ctx.beginPath();
+      const baseY = h * (0.83 + row * 0.045);
+      for (let x = 0; x <= w; x += 14) {
+        const y = baseY - Math.abs(Math.sin(x * 0.025 + row + t * 0.6)) * (h * 0.022);
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    // Crimson Hanko seal block in corner
+    const seal = Math.max(18, Math.round(w * 0.048));
+    ctx.fillStyle = `${accent}AA`;
+    ctx.fillRect(w * 0.87, h * 0.11, seal, seal);
+    ctx.restore();
+  } else if (style.pattern === "wayang_siluet") {
+    ctx.save();
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, "#1D0C08");
+    bg.addColorStop(0.55, "#3E1B10");
+    bg.addColorStop(1, "#180A06");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Warm blencong lantern glow behind center
+    const glow = ctx.createRadialGradient(w * 0.5, h * 0.44, 10, w * 0.5, h * 0.44, w * 0.72);
+    glow.addColorStop(0, `${accent}3D`);
+    glow.addColorStop(1, "rgba(24, 10, 6, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+
+    // Layered gunungan silhouette at bottom
+    ctx.fillStyle = "rgba(18, 7, 4, 0.75)";
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    ctx.lineTo(0, h * 0.85);
+    ctx.quadraticCurveTo(w * 0.25, h * 0.78, w * 0.5, h * 0.72);
+    ctx.quadraticCurveTo(w * 0.75, h * 0.78, w, h * 0.85);
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = `${accent}66`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  } else if (style.pattern === "vintage_film") {
+    ctx.save();
+    // Vignette radial darkening
+    const vig = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.28, w * 0.5, h * 0.5, Math.max(w, h) * 0.75);
+    vig.addColorStop(0, "rgba(239, 228, 206, 0)");
+    vig.addColorStop(1, "rgba(30, 27, 24, 0.26)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle film sprocket edges on left & right
+    const sprW = Math.max(8, Math.round(w * 0.025));
+    const sprH = Math.max(10, Math.round(h * 0.018));
+    ctx.fillStyle = "rgba(30, 27, 24, 0.22)";
+    for (let y = sprH; y < h; y += sprH * 2.4) {
+      ctx.fillRect(w * 0.016, y, sprW, sprH);
+      ctx.fillRect(w - w * 0.016 - sprW, y, sprW, sprH);
+    }
+    // Subtle vertical scratch line flicker
+    const scratchX = w * (0.2 + ((Math.floor(t * 6) * 37) % 60) / 100);
+    ctx.strokeStyle = "rgba(30, 27, 24, 0.09)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(scratchX, 0);
+    ctx.lineTo(scratchX + 2, h);
+    ctx.stroke();
+    ctx.restore();
+  } else if (style.pattern === "crayon_pastel") {
+    ctx.save();
+    // Playful wax crayon loops & arcs
+    ctx.lineCap = "round";
+    ctx.lineWidth = Math.max(8, w * 0.028);
+    ctx.strokeStyle = `${style.secondaryColor}2E`;
+    ctx.beginPath();
+    ctx.arc(w * 0.12, h * 0.16, w * 0.18, 0.1, Math.PI * 1.15);
+    ctx.stroke();
+
+    ctx.strokeStyle = `${accent}30`;
+    ctx.beginPath();
+    ctx.arc(w * 0.9, h * 0.84, w * 0.2, Math.PI * 0.9, Math.PI * 1.9);
+    ctx.stroke();
+
+    ctx.fillStyle = "rgba(74, 222, 128, 0.22)";
+    ctx.beginPath();
+    ctx.arc(w * 0.86, h * 0.14, w * 0.055, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  } else if (style.pattern === "paper_lightbox") {
+    ctx.save();
+    // Backlit concentric glowing depth paper arches
+    const cx = w * 0.5;
+    const cy = h * 0.46;
+    const layers = [
+      { r: Math.max(w, h) * 0.56, col: "#14273D" },
+      { r: Math.max(w, h) * 0.44, col: "#1C3552" },
+      { r: Math.max(w, h) * 0.32, col: "#25466B" },
+    ];
+    layers.forEach((ly, idx) => {
+      ctx.shadowColor = "rgba(0,0,0,0.45)";
+      ctx.shadowBlur = 24;
+      ctx.fillStyle = ly.col;
+      ctx.beginPath();
+      ctx.arc(cx, cy + idx * 12, ly.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.shadowColor = "transparent";
+    const core = ctx.createRadialGradient(cx, cy, 8, cx, cy, w * 0.46);
+    core.addColorStop(0, `${accent}48`);
+    core.addColorStop(1, "rgba(253, 230, 138, 0)");
+    ctx.fillStyle = core;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  } else if (style.pattern === "notebook_sketch") {
+    ctx.save();
+    // Ruled notebook lines
+    const gap = Math.max(20, Math.round(h * 0.042));
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.24)";
+    ctx.lineWidth = 1;
+    for (let y = gap * 2; y < h; y += gap) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+    // Red left margin rule
+    ctx.strokeStyle = "rgba(239, 68, 68, 0.35)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.11, 0);
+    ctx.lineTo(w * 0.11, h);
+    ctx.stroke();
+
+    // Soft highlighter marker swipe
+    ctx.fillStyle = `${style.secondaryColor}2E`;
+    ctx.fillRect(w * 0.15, h * 0.13, w * 0.34, gap * 0.65);
+    ctx.restore();
+  } else if (style.pattern === "docu_noir") {
+    ctx.save();
+    // Subtle dark editorial crosshairs & cinematic letterbox tick marks
+    ctx.strokeStyle = "rgba(244, 244, 245, 0.06)";
+    ctx.lineWidth = 1;
+    const step = Math.round(w * 0.12);
+    for (let x = step; x < w; x += step) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+    // Red/amber documentary accent bar at top edge
+    ctx.fillStyle = accent;
+    ctx.fillRect(w * 0.06, h * 0.032, w * 0.12, Math.max(3, h * 0.004));
+    ctx.strokeStyle = "rgba(245, 158, 11, 0.28)";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(w * 0.035, h * 0.025, w * 0.93, h * 0.95);
+    ctx.restore();
   }
 }
 
@@ -508,6 +766,32 @@ function drawStyledCard(
     ctx.setLineDash([10, 6]);
     ctx.stroke();
     ctx.setLineDash([]);
+  } else if (style.strokeStyle === "pixel_box") {
+    const px = Math.max(4, Math.round(w * 0.014));
+    ctx.fillStyle = "#080614";
+    ctx.fillRect(x + px, y + px, w, h);
+    ctx.fillStyle = style.surfaceColor;
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = style.inkColor;
+    ctx.lineWidth = Math.max(3, px * 0.6);
+    ctx.strokeRect(x, y, w, h);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = Math.max(2, px * 0.35);
+    ctx.strokeRect(x + px * 1.4, y + px * 1.4, w - px * 2.8, h - px * 2.8);
+  } else if (style.strokeStyle === "woodblock_frame") {
+    ctx.shadowColor = "rgba(0, 0, 0, 0.16)";
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 6;
+    ctx.fillStyle = style.surfaceColor;
+    ctx.fillRect(x, y, w, h);
+    ctx.shadowColor = "transparent";
+    ctx.strokeStyle = style.inkColor;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x, y, w, h);
+    const inset = Math.max(6, Math.round(w * 0.018));
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(x + inset, y + inset, w - inset * 2, h - inset * 2);
   } else {
     ctx.shadowColor = "rgba(15, 23, 42, 0.08)";
     ctx.shadowBlur = 20;

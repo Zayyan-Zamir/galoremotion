@@ -21,7 +21,17 @@ export type PatternType =
   | "chalkboard_dust"
   | "comic_halftone"
   | "editorial_lines"
-  | "washi_sobekan";
+  | "washi_sobekan"
+  | "watercolor_wash"
+  | "pixel_arcade"
+  | "cel_speedlines"
+  | "ukiyoe_scroll"
+  | "wayang_siluet"
+  | "vintage_film"
+  | "crayon_pastel"
+  | "paper_lightbox"
+  | "notebook_sketch"
+  | "docu_noir";
 
 export type StrokeStyle =
   | "hand_drawn"
@@ -33,7 +43,9 @@ export type StrokeStyle =
   | "brutalist_hard"
   | "glass_frost"
   | "chalk_sketch"
-  | "ripped_paper";
+  | "ripped_paper"
+  | "pixel_box"
+  | "woodblock_frame";
 
 export type SfxName =
   | "whoosh"

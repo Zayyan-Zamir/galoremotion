@@ -55,6 +55,27 @@ function StyleMiniThumb({ style }: { style: VisualStyle }) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    const thumbIllu =
+      style.id === "sobekan"
+        ? "cat_box"
+        : style.id === "watercolor"
+          ? "heart_care"
+          : style.id === "pixelrpg" || style.id === "celanime"
+            ? "rocket_boost"
+            : style.id === "ukiyoe" || style.id === "wayang"
+              ? "book_story"
+              : style.id === "rubberhose"
+                ? "clock_timer"
+                : style.id === "crayon"
+                  ? "food_promo"
+                  : style.id === "lightbox"
+                    ? "cozy_bed"
+                    : style.id === "sketchnote"
+                      ? "money_save"
+                      : style.id === "minidoc"
+                        ? "chart_growth"
+                        : "lightbulb_idea";
+
     renderMotionFrame(ctx, 180, 260, {
       scene: {
         id: "thumb",
@@ -62,7 +83,7 @@ function StyleMiniThumb({ style }: { style: VisualStyle }) {
         narasi: "Contoh subtitle bergaya",
         visualCue: "",
         motionPreset: "kinetic_type",
-        illustration2d: style.id === "sobekan" ? "cat_box" : "lightbulb_idea",
+        illustration2d: thumbIllu,
         sceneMood: "paper",
         statValue: "",
         statLabel: "",

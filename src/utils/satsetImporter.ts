@@ -27,6 +27,16 @@ const VALID_PATTERNS: Set<PatternType> = new Set([
   "comic_halftone",
   "editorial_lines",
   "washi_sobekan",
+  "watercolor_wash",
+  "pixel_arcade",
+  "cel_speedlines",
+  "ukiyoe_scroll",
+  "wayang_siluet",
+  "vintage_film",
+  "crayon_pastel",
+  "paper_lightbox",
+  "notebook_sketch",
+  "docu_noir",
 ]);
 
 const VALID_STROKES: Set<StrokeStyle> = new Set([
@@ -40,6 +50,8 @@ const VALID_STROKES: Set<StrokeStyle> = new Set([
   "glass_frost",
   "chalk_sketch",
   "ripped_paper",
+  "pixel_box",
+  "woodblock_frame",
 ]);
 
 function normalizeHex(val: unknown, fallback: string): string {
