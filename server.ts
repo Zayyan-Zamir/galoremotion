@@ -342,8 +342,30 @@ function decodeDataUrlBytes(dataUrl: string): { buffer: Buffer; mimeType: string
       ? "mp3"
       : mimeType.includes("ogg")
         ? "ogg"
-        : "wav";
+        : mimeType.includes("mp4") || mimeType.includes("m4a") || mimeType.includes("aac")
+          ? "m4a"
+          : mimeType.includes("webm")
+            ? "webm"
+            : mimeType.includes("flac")
+              ? "flac"
+              : "wav";
   return { buffer, mimeType, ext };
+}
+
+function getChatterboxServerConfig() {
+  const baseUrl = (
+    process.env.CHATTERBOX_TTS_URL?.trim() || "https://abdasis-chatterbox-indonesian-grandhigh.hf.space"
+  ).replace(/\/+$/, "");
+  const apiKey =
+    process.env.CHATTERBOX_API_KEY?.trim() ||
+    process.env.HF_TOKEN?.trim() ||
+    process.env.HUGGINGFACE_TOKEN?.trim() ||
+    "";
+  const isGradio =
+    baseUrl.includes(".hf.space") ||
+    baseUrl.includes(":7860") ||
+    process.env.CHATTERBOX_API_TYPE?.toLowerCase() === "gradio";
+  return { baseUrl, apiKey, isGradio };
 }
 
 async function synthesizeChatterboxIndonesianTts(params: {
@@ -352,14 +374,7 @@ async function synthesizeChatterboxIndonesianTts(params: {
   chatterboxPreset?: string;
   referenceAudioDataUrl?: string;
 }): Promise<{ audioBase64: string; mimeType: string }> {
-  const baseUrl = (
-    process.env.CHATTERBOX_TTS_URL?.trim() || "https://abdasis-chatterbox-indonesian-grandhigh.hf.space"
-  ).replace(/\/+$/, "");
-  const apiKey = process.env.CHATTERBOX_API_KEY?.trim() || "";
-  const isGradio =
-    baseUrl.includes(".hf.space") ||
-    baseUrl.includes(":7860") ||
-    process.env.CHATTERBOX_API_TYPE?.toLowerCase() === "gradio";
+  const { baseUrl, apiKey, isGradio } = getChatterboxServerConfig();
 
   const chunks = splitTtsChunks(params.text.slice(0, 1800), 260);
   if (chunks.length === 0) {
@@ -368,7 +383,11 @@ async function synthesizeChatterboxIndonesianTts(params: {
 
   const tuning = getChatterboxTuning(params.chatterboxPreset || "default", params.speakingStyle);
   const authHeaders: Record<string, string> = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
-  const decodedSample = params.referenceAudioDataUrl ? decodeDataUrlBytes(params.referenceAudioDataUrl) : null;
+  const hasRefInput = Boolean(typeof params.referenceAudioDataUrl === "string" && params.referenceAudioDataUrl.trim());
+  const decodedSample = hasRefInput ? decodeDataUrlBytes(params.referenceAudioDataUrl!) : null;
+  if (hasRefInput && !decodedSample) {
+    throw new Error("Format sampel suara kloning tidak valid atau terlalu pendek.");
+  }
 
   if (!isGradio) {
     // Self-hosted FastAPI Chatterbox Indonesia worker (workers/chatterbox-indonesia/app.py)
@@ -389,7 +408,7 @@ async function synthesizeChatterboxIndonesianTts(params: {
           referenceAudioBase64: decodedSample ? decodedSample.buffer.toString("base64") : undefined,
           referenceMimeType: decodedSample?.mimeType,
         }),
-        signal: AbortSignal.timeout(35000),
+        signal: AbortSignal.timeout(45000),
       });
       if (!resp.ok) {
         throw new Error(`Chatterbox worker HTTP ${resp.status}`);
@@ -408,71 +427,150 @@ async function synthesizeChatterboxIndonesianTts(params: {
   }
 
   // Gradio 5 API (e.g. abdasis-chatterbox-indonesian-grandhigh.hf.space or private Gradio space)
-  let promptFileData: { path: string; meta: { _type: "gradio.FileData" } } | null = null;
+  let promptFileData: Record<string, unknown> | null = null;
   if (decodedSample) {
     const form = new FormData();
     const blob = new Blob([new Uint8Array(decodedSample.buffer)], { type: decodedSample.mimeType });
-    form.append("files", blob, `ref_voice.${decodedSample.ext}`);
+    const refFileName = `ref_voice.${decodedSample.ext}`;
+    form.append("files", blob, refFileName);
     const upRes = await fetch(`${baseUrl}/gradio_api/upload`, {
       method: "POST",
       headers: authHeaders,
       body: form,
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(25000),
     });
-    if (upRes.ok) {
-      const uploadedPaths = (await upRes.json()) as unknown;
-      if (Array.isArray(uploadedPaths) && typeof uploadedPaths[0] === "string") {
-        promptFileData = {
-          path: uploadedPaths[0],
-          meta: { _type: "gradio.FileData" },
-        };
-      }
+    if (!upRes.ok) {
+      throw new Error(`Gagal mengunggah sampel suara ke Chatterbox (HTTP ${upRes.status}).`);
     }
+    const uploadedPaths = (await upRes.json()) as unknown;
+    const uploadedPath = Array.isArray(uploadedPaths) && typeof uploadedPaths[0] === "string" ? uploadedPaths[0] : "";
+    if (!uploadedPath) {
+      throw new Error("Server Chatterbox tidak mengembalikan path sampel suara.");
+    }
+    promptFileData = {
+      path: uploadedPath,
+      url: `${baseUrl}/gradio_api/file=${uploadedPath}`,
+      orig_name: refFileName,
+      mime_type: decodedSample.mimeType,
+      size: decodedSample.buffer.length,
+      is_stream: false,
+      meta: { _type: "gradio.FileData" },
+    };
   }
 
   const wavBuffers: Buffer[] = [];
   for (const chunk of chunks) {
-    const callRes = await fetch(`${baseUrl}/gradio_api/call/predict`, {
+    const payloadData = [chunk, promptFileData, tuning.exaggeration, tuning.temperature, 0, tuning.cfgWeight];
+    const sessionHash = `srv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    let audioUrl = "";
+
+    // Prefer /gradio_api/queue/join + /queue/data because it exposes exact ZeroGPU/worker error details
+    const joinRes = await fetch(`${baseUrl}/gradio_api/queue/join`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         ...authHeaders,
       },
       body: JSON.stringify({
-        data: [chunk, promptFileData, tuning.exaggeration, tuning.temperature, 0, tuning.cfgWeight],
+        data: payloadData,
+        fn_index: 1,
+        session_hash: sessionHash,
+        trigger_id: 12,
       }),
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(15000),
     });
-    if (!callRes.ok) {
-      throw new Error(`Chatterbox Gradio HTTP ${callRes.status}`);
-    }
-    const callJson = (await callRes.json()) as { event_id?: string };
-    if (!callJson.event_id) {
-      throw new Error("Chatterbox Gradio tidak mengembalikan event_id.");
+
+    if (joinRes.ok) {
+      const sseRes = await fetch(
+        `${baseUrl}/gradio_api/queue/data?session_hash=${encodeURIComponent(sessionHash)}`,
+        {
+          headers: authHeaders,
+          signal: AbortSignal.timeout(60000),
+        }
+      );
+      if (!sseRes.ok) {
+        throw new Error(`Chatterbox Gradio queue stream HTTP ${sseRes.status}`);
+      }
+      const sseText = await sseRes.text();
+      let serverErr = "";
+      for (const line of sseText.split(/\r?\n/)) {
+        if (!line.startsWith("data:")) continue;
+        const jsonStr = line.slice(5).trim();
+        if (!jsonStr) continue;
+        try {
+          const msg = JSON.parse(jsonStr) as {
+            msg?: string;
+            success?: boolean;
+            title?: string;
+            output?: {
+              error?: string;
+              data?: Array<{ url?: string; path?: string } | null>;
+            };
+          };
+          if (msg.msg === "process_completed") {
+            if (msg.success === false || msg.output?.error) {
+              serverErr = msg.output?.error || msg.title || "Gagal memproses di Chatterbox GPU.";
+              break;
+            }
+            const outFile = msg.output?.data?.[0];
+            if (outFile?.url) {
+              audioUrl = outFile.url;
+            } else if (outFile?.path) {
+              audioUrl = `${baseUrl}/gradio_api/file=${outFile.path}`;
+            }
+          }
+        } catch {
+          // Ignore malformed SSE lines
+        }
+      }
+      if (serverErr) {
+        throw new Error(serverErr);
+      }
+    } else if (joinRes.status === 404 || joinRes.status === 405) {
+      // Fallback for Gradio servers exposing /call/predict only
+      const callRes = await fetch(`${baseUrl}/gradio_api/call/predict`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...authHeaders,
+        },
+        body: JSON.stringify({ data: payloadData }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!callRes.ok) {
+        throw new Error(`Chatterbox Gradio HTTP ${callRes.status}`);
+      }
+      const callJson = (await callRes.json()) as { event_id?: string };
+      if (!callJson.event_id) {
+        throw new Error("Chatterbox Gradio tidak mengembalikan event_id.");
+      }
+
+      const sseRes = await fetch(`${baseUrl}/gradio_api/call/predict/${callJson.event_id}`, {
+        headers: authHeaders,
+        signal: AbortSignal.timeout(55000),
+      });
+      if (!sseRes.ok) {
+        throw new Error(`Chatterbox Gradio stream HTTP ${sseRes.status}`);
+      }
+      const sseText = await sseRes.text();
+      const completeMatch = sseText.match(/event:\s*complete[\s\S]*?data:\s*(\[[\s\S]*?\])(?:\r?\n|$)/);
+      if (!completeMatch) {
+        throw new Error("Chatterbox Gradio gagal atau melampaui batas waktu GPU.");
+      }
+      const outputs = JSON.parse(completeMatch[1]) as { url?: string; path?: string }[];
+      const fileInfo = outputs?.[0];
+      audioUrl = fileInfo?.url || (fileInfo?.path ? `${baseUrl}/gradio_api/file=${fileInfo.path}` : "");
+    } else {
+      throw new Error(`Chatterbox Gradio HTTP ${joinRes.status}`);
     }
 
-    const sseRes = await fetch(`${baseUrl}/gradio_api/call/predict/${callJson.event_id}`, {
-      headers: authHeaders,
-      signal: AbortSignal.timeout(38000),
-    });
-    if (!sseRes.ok) {
-      throw new Error(`Chatterbox Gradio stream HTTP ${sseRes.status}`);
-    }
-    const sseText = await sseRes.text();
-    const completeMatch = sseText.match(/event:\s*complete[\s\S]*?data:\s*(\[[\s\S]*?\])(?:\r?\n|$)/);
-    if (!completeMatch) {
-      throw new Error("Chatterbox Gradio belum selesai merender suara.");
-    }
-    const outputs = JSON.parse(completeMatch[1]) as { url?: string; path?: string }[];
-    const fileInfo = outputs?.[0];
-    const audioUrl = fileInfo?.url || (fileInfo?.path ? `${baseUrl}/gradio_api/file=${fileInfo.path}` : "");
     if (!audioUrl) {
       throw new Error("Chatterbox Gradio tidak mengembalikan file audio.");
     }
 
     const wavRes = await fetch(audioUrl, {
       headers: authHeaders,
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(20000),
     });
     if (!wavRes.ok) {
       throw new Error(`Gagal mengunduh file audio Chatterbox (${wavRes.status}).`);
@@ -1659,12 +1757,13 @@ async function createServer() {
             ? "free"
             : "auto";
       const cleanPreset = typeof chatterboxPreset === "string" ? chatterboxPreset : "default";
-      const refSig =
-        typeof referenceAudioDataUrl === "string" && referenceAudioDataUrl.startsWith("data:")
-          ? `${referenceAudioDataUrl.length}:${referenceAudioDataUrl.slice(-32)}`
-          : "";
+      const hasReferenceSample =
+        typeof referenceAudioDataUrl === "string" && referenceAudioDataUrl.startsWith("data:");
+      const refSig = hasReferenceSample
+        ? crypto.createHash("sha1").update(referenceAudioDataUrl).digest("hex").slice(0, 16)
+        : "";
 
-      // Check exact cache first (0 quota consumed)
+      // Check exact cache first (0 quota consumed; never serve poisoned Edge entry for Chatterbox)
       const exactKey = getTtsCacheKey(
         normalizedMode,
         chosenVoice,
@@ -1673,7 +1772,7 @@ async function createServer() {
         normalizedMode === "chatterbox" ? `${cleanPreset}:${refSig}` : ""
       );
       const cachedExact = TTS_CACHE.get(exactKey);
-      if (cachedExact) {
+      if (cachedExact && (normalizedMode !== "chatterbox" || cachedExact.engine === "chatterbox")) {
         res.json({
           audioBase64: cachedExact.audioBase64,
           mimeType: cachedExact.mimeType,
@@ -1691,7 +1790,7 @@ async function createServer() {
             text: trimmedText,
             speakingStyle,
             chatterboxPreset: cleanPreset,
-            referenceAudioDataUrl: typeof referenceAudioDataUrl === "string" ? referenceAudioDataUrl : undefined,
+            referenceAudioDataUrl: hasReferenceSample ? referenceAudioDataUrl : undefined,
           });
           const entry: CachedTtsEntry = { ...cbRes, engine: "chatterbox" };
           setTtsCache(exactKey, entry);
@@ -1703,13 +1802,23 @@ async function createServer() {
           });
           return;
         } catch (cbErr) {
-          console.warn(
-            "Chatterbox Indonesia fallback triggered:",
-            cbErr instanceof Error ? cbErr.message : cbErr
-          );
+          const cbErrMsg = cbErr instanceof Error ? cbErr.message : String(cbErr);
+          const { baseUrl, isGradio } = getChatterboxServerConfig();
+          console.warn("Chatterbox Indonesia gagal:", cbErrMsg);
+
+          // CRITICAL: When user provided a voice sample to clone, NEVER silently fall back to Edge TTS
+          // or cache Edge TTS under Chatterbox's key. Allow client browser Gradio fallback when applicable.
+          if (hasReferenceSample) {
+            res.status(503).json({
+              error: cbErrMsg,
+              code: "CHATTERBOX_CLONE_FAILED",
+              canTryBrowserGradio: isGradio,
+              gradioBaseUrl: isGradio ? baseUrl : undefined,
+            });
+            return;
+          }
+
           const freeRes = await synthesizeFreeIndonesianTts(trimmedText, speakingStyle);
-          const entry: CachedTtsEntry = { ...freeRes, engine: "free" };
-          setTtsCache(exactKey, entry);
           res.json({
             ...freeRes,
             engine: "free",

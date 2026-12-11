@@ -30,6 +30,7 @@ import {
 import {
   base64ToBlob,
   decodeMediaBlobToAudioBuffer,
+  encodeCloneReferenceWavDataUrl,
   findSilenceCutSec,
   getAudioDurationSec,
   sliceAudioBufferToWavDataUrl,
@@ -51,10 +52,12 @@ import {
 } from "../types/motion";
 import { buildScriptPrompt, parseScriptBundleResponse } from "../utils/aiRelay";
 import { postJson } from "../utils/apiClient";
+import { synthesizeChatterboxViaBrowserGradio } from "../utils/chatterboxClient";
 import { AiRelayPanel } from "./AiRelayPanel";
 
 interface StepScriptAudioProps {
   project: MotionProject;
+  viewMode?: "naskah" | "suara" | "all";
   activeStyleName?: string;
   activeStyle?: VisualStyle;
   onUpdateProject: (patch: Partial<MotionProject>) => void;
@@ -107,6 +110,7 @@ const CAMERA_MOTIONS: { id: CameraMotion; label: string }[] = [
 
 export function StepScriptAudio({
   project,
+  viewMode = "all",
   activeStyleName = "Sobekan Kertas",
   activeStyle,
   onUpdateProject,
@@ -116,6 +120,8 @@ export function StepScriptAudio({
   onBack,
   onNext,
 }: StepScriptAudioProps) {
+  const showNaskahSection = viewMode !== "suara";
+  const showSuaraSection = viewMode !== "naskah";
   const [showScriptRelay, setShowScriptRelay] = useState(project.scenes.length === 0);
   const [showApiInfo, setShowApiInfo] = useState(false);
   const [generatingSceneId, setGeneratingSceneId] = useState<string | null>(null);
@@ -140,12 +146,14 @@ export function StepScriptAudio({
   const [bulkSceneText, setBulkSceneText] = useState("");
   const [isRecordingCloneSample, setIsRecordingCloneSample] = useState(false);
   const [isProcessingCloneSample, setIsProcessingCloneSample] = useState(false);
+  const [isPlayingCloneSample, setIsPlayingCloneSample] = useState(false);
 
   const ttsMode: TtsEngineMode = project.ttsEngine || "auto";
   const chatterboxPreset: ChatterboxPresetId = project.chatterboxPreset || "default";
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const cloneSampleRecorderRef = useRef<MediaRecorder | null>(null);
+  const cloneSamplePreviewRef = useRef<HTMLAudioElement | null>(null);
   const studioRecorderRef = useRef<MediaRecorder | null>(null);
   const studioTimerRef = useRef<number | null>(null);
   const studioLevelRafRef = useRef<number | null>(null);
@@ -158,6 +166,7 @@ export function StepScriptAudio({
       if (studioLevelRafRef.current) cancelAnimationFrame(studioLevelRafRef.current);
       studioAudioCtxRef.current?.close().catch(() => {});
       audioPreviewRef.current?.pause();
+      cloneSamplePreviewRef.current?.pause();
     };
   }, []);
 
@@ -267,6 +276,10 @@ export function StepScriptAudio({
     engine?: "gemini" | "chatterbox" | "free" | "edge";
     cached?: boolean;
     fallbackUsed?: boolean;
+    error?: string;
+    code?: string;
+    canTryBrowserGradio?: boolean;
+    gradioBaseUrl?: string;
   }
 
   const formatEngineNotice = (res: TtsApiResponse, count: number): string => {
@@ -284,23 +297,59 @@ export function StepScriptAudio({
     return `Suara untuk ${count} scene siap via ${engineLabel}${cacheTag}.`;
   };
 
+  const hasAudibleSignal = (buffer: AudioBuffer): boolean => {
+    for (let c = 0; c < buffer.numberOfChannels; c++) {
+      const ch = buffer.getChannelData(c);
+      for (let i = 0; i < ch.length; i += 8) {
+        if (Math.abs(ch[i]) >= 0.005) return true;
+      }
+    }
+    return false;
+  };
+
+  const togglePlayCloneSample = () => {
+    if (!project.voiceSampleDataUrl) return;
+    if (isPlayingCloneSample) {
+      cloneSamplePreviewRef.current?.pause();
+      setIsPlayingCloneSample(false);
+      return;
+    }
+    cloneSamplePreviewRef.current?.pause();
+    const audio = new Audio(project.voiceSampleDataUrl);
+    audio.onended = () => setIsPlayingCloneSample(false);
+    audio.onerror = () => setIsPlayingCloneSample(false);
+    audio.play().catch(() => setIsPlayingCloneSample(false));
+    cloneSamplePreviewRef.current = audio;
+    setIsPlayingCloneSample(true);
+  };
+
   const handleCloneSampleUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
     setAudioError(null);
     setIsProcessingCloneSample(true);
+    cloneSamplePreviewRef.current?.pause();
+    setIsPlayingCloneSample(false);
     try {
       const audioBuffer = await decodeMediaBlobToAudioBuffer(file);
-      const clipEnd = Math.min(audioBuffer.duration, 12);
-      const { dataUrl, durationSec } = await sliceAudioBufferToWavDataUrl(audioBuffer, 0, clipEnd);
+      if (audioBuffer.duration < 0.6 || !hasAudibleSignal(audioBuffer)) {
+        throw new Error("File audio terlalu pendek atau tidak berisi suara bicara yang jelas.");
+      }
+      const { dataUrl, durationSec } = await encodeCloneReferenceWavDataUrl(audioBuffer, 9);
       onUpdateProject({
         voiceSampleDataUrl: dataUrl,
-        voiceSampleName: `${file.name} (${durationSec.toFixed(1)} dtk)`,
+        voiceSampleName: `${file.name} (${durationSec.toFixed(1)} dtk · Mono 24kHz)`,
       });
-      setVoiceNotice(`Sampel suara "${file.name}" siap untuk kloning narator Chatterbox Indonesia.`);
-    } catch {
-      setAudioError("Gagal membaca file sampel suara. Gunakan file WAV, MP3, M4A, atau OGG.");
+      setVoiceNotice(
+        `Sampel suara "${file.name}" siap untuk kloning narator Chatterbox Indonesia. Klik Generate untuk membuat suara kloning.`
+      );
+    } catch (err) {
+      setAudioError(
+        err instanceof Error
+          ? err.message
+          : "Gagal membaca file sampel suara. Gunakan file WAV, MP3, M4A, OGG, atau MP4."
+      );
     } finally {
       setIsProcessingCloneSample(false);
     }
@@ -314,6 +363,8 @@ export function StepScriptAudio({
     }
     try {
       setAudioError(null);
+      cloneSamplePreviewRef.current?.pause();
+      setIsPlayingCloneSample(false);
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorder = new MediaRecorder(stream);
       const chunks: BlobPart[] = [];
@@ -324,17 +375,19 @@ export function StepScriptAudio({
         stream.getTracks().forEach((t) => t.stop());
         setIsProcessingCloneSample(true);
         try {
-          const blob = new Blob(chunks, { type: "audio/webm" });
+          const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
           const audioBuffer = await decodeMediaBlobToAudioBuffer(blob);
-          const clipEnd = Math.min(audioBuffer.duration, 12);
-          const { dataUrl, durationSec } = await sliceAudioBufferToWavDataUrl(audioBuffer, 0, clipEnd);
+          if (audioBuffer.duration < 0.6 || !hasAudibleSignal(audioBuffer)) {
+            throw new Error("Rekaman terlalu pendek atau tidak terdengar suara.");
+          }
+          const { dataUrl, durationSec } = await encodeCloneReferenceWavDataUrl(audioBuffer, 9);
           onUpdateProject({
             voiceSampleDataUrl: dataUrl,
-            voiceSampleName: `Rekaman Mikrofon (${durationSec.toFixed(1)} dtk)`,
+            voiceSampleName: `Rekaman Mikrofon (${durationSec.toFixed(1)} dtk · Mono 24kHz)`,
           });
           setVoiceNotice("Sampel suara rekaman mikrofon siap untuk kloning narator Chatterbox Indonesia.");
-        } catch {
-          setAudioError("Rekaman terlalu pendek atau gagal diproses.");
+        } catch (err) {
+          setAudioError(err instanceof Error ? err.message : "Rekaman terlalu pendek atau gagal diproses.");
         } finally {
           setIsProcessingCloneSample(false);
         }
@@ -347,8 +400,82 @@ export function StepScriptAudio({
     }
   };
 
+  const requestTtsWithCloneSupport = async (payload: {
+    text: string;
+    voiceName: VoiceName;
+    speakingStyle: string;
+    ttsMode: TtsEngineMode;
+    chatterboxPreset: ChatterboxPresetId;
+    referenceAudioDataUrl?: string;
+  }): Promise<TtsApiResponse> => {
+    const isCloning = payload.ttsMode === "chatterbox" && Boolean(payload.referenceAudioDataUrl);
+    let serverData: TtsApiResponse = {};
+    let resOk = false;
+    let resStatus = 500;
+
+    try {
+      const res = await fetch("/api/gemini/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      resOk = res.ok;
+      resStatus = res.status;
+      const rawText = await res.text();
+      const trimmed = rawText.trim();
+      if (trimmed && !trimmed.startsWith("<")) {
+        serverData = JSON.parse(trimmed) as TtsApiResponse;
+      }
+    } catch {
+      if (!isCloning) {
+        throw new Error("Gagal terhubung ke server. Periksa koneksi internet lalu coba lagi.");
+      }
+    }
+
+    if (resOk && serverData.audioBase64 && (!isCloning || serverData.engine === "chatterbox")) {
+      return serverData;
+    }
+
+    // If Chatterbox voice cloning is active and server failed (e.g. ZeroGPU IP limit) or tried returning Edge,
+    // NEVER accept Edge TTS — run Gradio directly from the browser using the user's own session/IP.
+    if (isCloning) {
+      if (serverData.canTryBrowserGradio || !resOk || serverData.engine !== "chatterbox") {
+        setVoiceNotice("Menghubungkan kloning suara langsung ke server Chatterbox GPU...");
+        try {
+          const directRes = await synthesizeChatterboxViaBrowserGradio({
+            text: payload.text,
+            speakingStyle: payload.speakingStyle,
+            chatterboxPreset: payload.chatterboxPreset,
+            referenceAudioDataUrl: payload.referenceAudioDataUrl,
+            gradioBaseUrl: serverData.gradioBaseUrl,
+          });
+          return {
+            audioBase64: directRes.audioBase64,
+            mimeType: directRes.mimeType,
+            engine: "chatterbox",
+            cached: false,
+            fallbackUsed: false,
+          };
+        } catch (browserErr) {
+          const detail = browserErr instanceof Error ? browserErr.message : String(browserErr);
+          throw new Error(
+            `Gagal mengkloning contoh suara di Chatterbox: ${detail}. Sistem tidak mengalihkan ke suara Edge agar hasil tetap memakai contoh suara Anda.`
+          );
+        }
+      }
+      throw new Error(
+        serverData.error || `Gagal mengkloning contoh suara di Chatterbox (HTTP ${resStatus}).`
+      );
+    }
+
+    if (!resOk) {
+      throw new Error(serverData.error || `Gagal membuat suara (${resStatus}).`);
+    }
+    return serverData;
+  };
+
   const generateVoiceForScene = async (scene: SceneItem): Promise<{ scene: SceneItem; res: TtsApiResponse }> => {
-    const data = await postJson<TtsApiResponse>("/api/gemini/tts", {
+    const data = await requestTtsWithCloneSupport({
       text: scene.narasi,
       voiceName: project.voiceName,
       speakingStyle: project.speakingStyle,
@@ -535,7 +662,7 @@ export function StepScriptAudio({
         }
 
         const combinedText = chunk.map((s) => s.narasi.trim()).join(" ... ");
-        const res = await postJson<TtsApiResponse>("/api/gemini/tts", {
+        const res = await requestTtsWithCloneSupport({
           text: combinedText,
           voiceName: project.voiceName,
           speakingStyle: project.speakingStyle,
@@ -853,7 +980,7 @@ export function StepScriptAudio({
   return (
     <div className="space-y-6">
       {/* Selected Idea & Script Action Banner */}
-      {(selectedIdea || project.scenes.length === 0) && (
+      {showNaskahSection && (
         <section className="galore-card flex flex-col gap-4 bg-[#0e1529] p-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 flex-1">
             <p className="text-xs font-extrabold text-[#00f0ff]">Konsep aktif untuk naskah</p>
@@ -866,6 +993,15 @@ export function StepScriptAudio({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowScriptRelay((v) => !v)}
+              className="galore-btn inline-flex items-center gap-2 rounded-xl border-white/20 bg-[#141c31] px-4 py-2.5 text-xs font-extrabold text-[#f1f5f9] hover:border-[#ff2e93] whitespace-nowrap shrink-0"
+            >
+              <ClipboardPaste className="h-4 w-4 text-[#ff2e93]" />
+              {showScriptRelay ? "Tutup Relay Naskah" : "Salin / Tempel Naskah AI"}
+            </button>
+
             <button
               type="button"
               disabled={isGeneratingScript}
@@ -884,6 +1020,8 @@ export function StepScriptAudio({
       )}
 
       {/* Voice Narrator AI Card + API Key Server Info */}
+      {showSuaraSection && (
+      <>
       <section className="galore-card p-6">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-4">
           <div>
@@ -989,28 +1127,32 @@ export function StepScriptAudio({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setShowScriptRelay((v) => !v)}
-              className="galore-btn inline-flex items-center gap-2 rounded-xl border-white/20 bg-[#141c31] px-4 py-2.5 text-xs font-extrabold text-[#f1f5f9] hover:border-[#ff2e93] whitespace-nowrap shrink-0"
-            >
-              <ClipboardPaste className="h-4 w-4 text-[#ff2e93]" />
-              {showScriptRelay ? "Tutup Relay Naskah" : "Salin / Tempel Naskah AI"}
-            </button>
+            {viewMode === "all" && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowScriptRelay((v) => !v)}
+                  className="galore-btn inline-flex items-center gap-2 rounded-xl border-white/20 bg-[#141c31] px-4 py-2.5 text-xs font-extrabold text-[#f1f5f9] hover:border-[#ff2e93] whitespace-nowrap shrink-0"
+                >
+                  <ClipboardPaste className="h-4 w-4 text-[#ff2e93]" />
+                  {showScriptRelay ? "Tutup Relay Naskah" : "Salin / Tempel Naskah AI"}
+                </button>
 
-            <button
-              type="button"
-              onClick={handleGenerateAll2d}
-              disabled={isBatchDrawing2d || project.scenes.length === 0}
-              className="galore-btn inline-flex items-center gap-2 rounded-xl border-[#22ff88]/55 bg-[#0d241b] px-4 py-2.5 text-xs font-extrabold text-[#bbf7d0] hover:bg-[#22ff88] hover:text-[#060913] disabled:opacity-50 whitespace-nowrap shrink-0"
-            >
-              {isBatchDrawing2d ? <Loader2 className="h-4 w-4 animate-spin" /> : <Brush className="h-4 w-4" />}
-              {isBatchDrawing2d
-                ? "Menggambar 2D..."
-                : project.scenes.some((s) => !s.customCode)
-                  ? "Animasikan Semua Scene 2D (AI)"
-                  : "Gambar Ulang Semua 2D (AI)"}
-            </button>
+                <button
+                  type="button"
+                  onClick={handleGenerateAll2d}
+                  disabled={isBatchDrawing2d || project.scenes.length === 0}
+                  className="galore-btn inline-flex items-center gap-2 rounded-xl border-[#22ff88]/55 bg-[#0d241b] px-4 py-2.5 text-xs font-extrabold text-[#bbf7d0] hover:bg-[#22ff88] hover:text-[#060913] disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  {isBatchDrawing2d ? <Loader2 className="h-4 w-4 animate-spin" /> : <Brush className="h-4 w-4" />}
+                  {isBatchDrawing2d
+                    ? "Menggambar 2D..."
+                    : project.scenes.some((s) => !s.customCode)
+                      ? "Animasikan Semua Scene 2D (AI)"
+                      : "Gambar Ulang Semua 2D (AI)"}
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -1053,7 +1195,7 @@ export function StepScriptAudio({
                   Unggah Contoh Suara
                   <input
                     type="file"
-                    accept="audio/*,.wav,.mp3,.m4a,.ogg"
+                    accept="audio/*,video/mp4,video/webm,video/quicktime,.wav,.mp3,.m4a,.ogg,.aac,.flac"
                     onChange={handleCloneSampleUpload}
                     disabled={isProcessingCloneSample}
                     className="hidden"
@@ -1085,14 +1227,32 @@ export function StepScriptAudio({
                 <span className="font-bold text-[#22ff88]">
                   Sampel aktif: {project.voiceSampleName || "Contoh Suara Kustom"}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => onUpdateProject({ voiceSampleDataUrl: undefined, voiceSampleName: undefined })}
-                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-[#ff8ac2] hover:bg-[#ff2e93]/15"
-                >
-                  <X className="h-3 w-3" />
-                  Pakai Suara Default
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={togglePlayCloneSample}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#22ff88]/45 bg-[#0d2822] px-2.5 py-1 text-[11px] font-bold text-[#bbf7d0] hover:bg-[#22ff88] hover:text-[#060913]"
+                  >
+                    {isPlayingCloneSample ? (
+                      <Square className="h-3 w-3 fill-current" />
+                    ) : (
+                      <Play className="h-3 w-3 fill-current" />
+                    )}
+                    {isPlayingCloneSample ? "Stop Contoh" : "Putar Contoh"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      cloneSamplePreviewRef.current?.pause();
+                      setIsPlayingCloneSample(false);
+                      onUpdateProject({ voiceSampleDataUrl: undefined, voiceSampleName: undefined });
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-[#ff8ac2] hover:bg-[#ff2e93]/15"
+                  >
+                    <X className="h-3 w-3" />
+                    Pakai Suara Default
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -1283,8 +1443,10 @@ export function StepScriptAudio({
           <strong className="text-[#f1f5f9]">WhatsApp</strong>. Video MP4 juga bisa, suaranya diambil otomatis.
         </p>
       </section>
+      </>
+      )}
 
-      {showScriptRelay && (
+      {showNaskahSection && showScriptRelay && (
         <AiRelayPanel
           title="Salin Prompt Naskah & Tempel Jawaban AI"
           promptText={scriptPrompt}
@@ -1295,6 +1457,7 @@ export function StepScriptAudio({
       )}
 
       {/* Multi-line Bulk Scene Adder (1 baris = 1 scene) */}
+      {showNaskahSection && (
       <section className="galore-card-sm p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-[var(--font-display)] text-base font-extrabold text-[#f1f5f9]">
@@ -1328,6 +1491,7 @@ export function StepScriptAudio({
           </button>
         </div>
       </section>
+      )}
 
       {/* Scene Cards */}
       <section className="space-y-4">
@@ -1335,6 +1499,118 @@ export function StepScriptAudio({
           const isGen = generatingSceneId === scene.id;
           const isRec = recordingSceneId === scene.id;
           const isPlay = playingSceneId === scene.id;
+
+          if (viewMode === "suara") {
+            return (
+              <article key={scene.id} className="galore-card-sm p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#00f0ff] font-[var(--font-display)] text-xs font-extrabold text-[#060913] tabular-nums shadow-[0_0_12px_rgba(0,240,255,0.4)]">
+                      {String(idx + 1).padStart(2, "0")}
+                    </span>
+                    <span className="truncate font-[var(--font-display)] text-sm font-extrabold text-[#f1f5f9]">
+                      {scene.headline || `Scene ${idx + 1}`}
+                    </span>
+                  </div>
+                  <label className="flex items-center gap-1.5 text-xs font-bold text-[#94a3b8]">
+                    Durasi
+                    <input
+                      type="number"
+                      min={1.5}
+                      max={15}
+                      step={0.25}
+                      value={scene.durationSec}
+                      onChange={(e) =>
+                        updateScene(scene.id, {
+                          durationSec: Math.max(1.5, Number(e.target.value) || DEFAULT_SEC_PER_SCENE),
+                        })
+                      }
+                      className="w-16 rounded-lg border border-white/15 bg-[#070912] px-2 py-1 text-center font-mono text-xs font-bold text-[#00f0ff] tabular-nums focus:border-[#00f0ff] focus:outline-none"
+                    />
+                    dtk
+                  </label>
+                </div>
+
+                <div className="mt-3 space-y-3">
+                  <textarea
+                    rows={2}
+                    value={scene.narasi}
+                    onChange={(e) => updateScene(scene.id, { narasi: e.target.value })}
+                    className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2 font-[var(--font-hand)] text-lg leading-snug text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                  />
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleGenerateSingleVoice(scene)}
+                        disabled={isGen || isBatchGenerating}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#facc15]/45 bg-[#facc15]/15 px-3 py-1.5 text-xs font-extrabold text-[#fde047] transition hover:bg-[#facc15] hover:text-[#060913] disabled:opacity-50 whitespace-nowrap shrink-0"
+                      >
+                        {isGen ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Volume2 className="h-3.5 w-3.5" />}
+                        {isGen ? "Membuat..." : scene.audioSource === "ai" ? "Buat Ulang Suara AI" : "Buat Suara AI"}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => toggleRecording(scene)}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition whitespace-nowrap shrink-0 ${
+                          isRec
+                            ? "border-[#ff2e93] bg-[#ff2e93] text-white shadow-[0_0_14px_rgba(255,46,147,0.5)]"
+                            : "border-white/20 bg-[#141c31] text-[#f1f5f9] hover:border-[#ff2e93]/70"
+                        }`}
+                      >
+                        {isRec ? <Square className="h-3.5 w-3.5 fill-current" /> : <Mic className="h-3.5 w-3.5 text-[#ff2e93]" />}
+                        {isRec ? "Stop Rekam" : "Rekam Suara"}
+                      </button>
+
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/20 bg-[#141c31] px-3 py-1.5 text-xs font-extrabold text-[#f1f5f9] transition hover:border-[#00f0ff] whitespace-nowrap shrink-0">
+                        <Upload className="h-3.5 w-3.5 text-[#00f0ff]" />
+                        Upload Audio
+                        <input
+                          type="file"
+                          accept="audio/*,video/mp4,video/webm,.mp3,.wav,.m4a,.ogg"
+                          onChange={(e) => handleOwnFileInput(e, scene.id)}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+
+                    {scene.audioDataUrl && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => togglePlaySceneAudio(scene)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#22ff88]/50 bg-[#22ff88] px-3 py-1.5 text-xs font-extrabold text-[#060913] transition hover:brightness-110 whitespace-nowrap shrink-0"
+                        >
+                          {isPlay ? <Square className="h-3 w-3 fill-current" /> : <Play className="h-3 w-3 fill-current" />}
+                          {isPlay
+                            ? "Stop"
+                            : `Putar (${
+                                scene.audioSource === "mic"
+                                  ? "Rekaman"
+                                  : scene.audioSource === "upload"
+                                    ? "Upload"
+                                    : "AI"
+                              })`}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateScene(scene.id, { audioDataUrl: undefined, audioSource: undefined })
+                          }
+                          aria-label={`Hapus suara scene ${idx + 1}`}
+                          className="rounded-lg p-1.5 text-[#94a3b8] hover:bg-[#ff2e93]/15 hover:text-[#ff62ae]"
+                        >
+                          <VolumeX className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </article>
+            );
+          }
 
           return (
             <article key={scene.id} className="galore-card-sm p-5">
@@ -1596,74 +1872,76 @@ export function StepScriptAudio({
                     />
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleGenerateSingleVoice(scene)}
-                        disabled={isGen || isBatchGenerating}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#facc15]/45 bg-[#facc15]/15 px-3 py-1.5 text-xs font-extrabold text-[#fde047] transition hover:bg-[#facc15] hover:text-[#060913] disabled:opacity-50 whitespace-nowrap shrink-0"
-                      >
-                        {isGen ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Volume2 className="h-3.5 w-3.5" />}
-                        {isGen ? "Membuat..." : scene.audioSource === "ai" ? "Buat Ulang Suara AI" : "Buat Suara AI"}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => toggleRecording(scene)}
-                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition whitespace-nowrap shrink-0 ${
-                          isRec
-                            ? "border-[#ff2e93] bg-[#ff2e93] text-white shadow-[0_0_14px_rgba(255,46,147,0.5)]"
-                            : "border-white/20 bg-[#141c31] text-[#f1f5f9] hover:border-[#ff2e93]/70"
-                        }`}
-                      >
-                        {isRec ? <Square className="h-3.5 w-3.5 fill-current" /> : <Mic className="h-3.5 w-3.5 text-[#ff2e93]" />}
-                        {isRec ? "Stop Rekam" : "Rekam Suara"}
-                      </button>
-
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/20 bg-[#141c31] px-3 py-1.5 text-xs font-extrabold text-[#f1f5f9] transition hover:border-[#00f0ff] whitespace-nowrap shrink-0">
-                        <Upload className="h-3.5 w-3.5 text-[#00f0ff]" />
-                        Upload Audio
-                        <input
-                          type="file"
-                          accept="audio/*,video/mp4,video/webm,.mp3,.wav,.m4a,.ogg"
-                          onChange={(e) => handleOwnFileInput(e, scene.id)}
-                          className="hidden"
-                        />
-                      </label>
-                    </div>
-
-                    {scene.audioDataUrl && (
-                      <div className="flex items-center gap-1.5">
+                  {viewMode === "all" && (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => togglePlaySceneAudio(scene)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#22ff88]/50 bg-[#22ff88] px-3 py-1.5 text-xs font-extrabold text-[#060913] transition hover:brightness-110 whitespace-nowrap shrink-0"
+                          onClick={() => handleGenerateSingleVoice(scene)}
+                          disabled={isGen || isBatchGenerating}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#facc15]/45 bg-[#facc15]/15 px-3 py-1.5 text-xs font-extrabold text-[#fde047] transition hover:bg-[#facc15] hover:text-[#060913] disabled:opacity-50 whitespace-nowrap shrink-0"
                         >
-                          {isPlay ? <Square className="h-3 w-3 fill-current" /> : <Play className="h-3 w-3 fill-current" />}
-                          {isPlay
-                            ? "Stop"
-                            : `Putar (${
-                                scene.audioSource === "mic"
-                                  ? "Rekaman"
-                                  : scene.audioSource === "upload"
-                                    ? "Upload"
-                                    : "AI"
-                              })`}
+                          {isGen ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Volume2 className="h-3.5 w-3.5" />}
+                          {isGen ? "Membuat..." : scene.audioSource === "ai" ? "Buat Ulang Suara AI" : "Buat Suara AI"}
                         </button>
+
                         <button
                           type="button"
-                          onClick={() =>
-                            updateScene(scene.id, { audioDataUrl: undefined, audioSource: undefined })
-                          }
-                          aria-label={`Hapus suara scene ${idx + 1}`}
-                          className="rounded-lg p-1.5 text-[#94a3b8] hover:bg-[#ff2e93]/15 hover:text-[#ff62ae]"
+                          onClick={() => toggleRecording(scene)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition whitespace-nowrap shrink-0 ${
+                            isRec
+                              ? "border-[#ff2e93] bg-[#ff2e93] text-white shadow-[0_0_14px_rgba(255,46,147,0.5)]"
+                              : "border-white/20 bg-[#141c31] text-[#f1f5f9] hover:border-[#ff2e93]/70"
+                          }`}
                         >
-                          <VolumeX className="h-3.5 w-3.5" />
+                          {isRec ? <Square className="h-3.5 w-3.5 fill-current" /> : <Mic className="h-3.5 w-3.5 text-[#ff2e93]" />}
+                          {isRec ? "Stop Rekam" : "Rekam Suara"}
                         </button>
+
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/20 bg-[#141c31] px-3 py-1.5 text-xs font-extrabold text-[#f1f5f9] transition hover:border-[#00f0ff] whitespace-nowrap shrink-0">
+                          <Upload className="h-3.5 w-3.5 text-[#00f0ff]" />
+                          Upload Audio
+                          <input
+                            type="file"
+                            accept="audio/*,video/mp4,video/webm,.mp3,.wav,.m4a,.ogg"
+                            onChange={(e) => handleOwnFileInput(e, scene.id)}
+                            className="hidden"
+                          />
+                        </label>
                       </div>
-                    )}
-                  </div>
+
+                      {scene.audioDataUrl && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => togglePlaySceneAudio(scene)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-[#22ff88]/50 bg-[#22ff88] px-3 py-1.5 text-xs font-extrabold text-[#060913] transition hover:brightness-110 whitespace-nowrap shrink-0"
+                          >
+                            {isPlay ? <Square className="h-3 w-3 fill-current" /> : <Play className="h-3 w-3 fill-current" />}
+                            {isPlay
+                              ? "Stop"
+                              : `Putar (${
+                                  scene.audioSource === "mic"
+                                    ? "Rekaman"
+                                    : scene.audioSource === "upload"
+                                      ? "Upload"
+                                      : "AI"
+                                })`}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateScene(scene.id, { audioDataUrl: undefined, audioSource: undefined })
+                            }
+                            aria-label={`Hapus suara scene ${idx + 1}`}
+                            className="rounded-lg p-1.5 text-[#94a3b8] hover:bg-[#ff2e93]/15 hover:text-[#ff62ae]"
+                          >
+                            <VolumeX className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </article>
@@ -1671,15 +1949,19 @@ export function StepScriptAudio({
         })}
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-          <button
-            type="button"
-            onClick={addBlankScene}
-            disabled={project.scenes.length >= MAX_SCENES}
-            className="galore-btn inline-flex items-center gap-2 rounded-xl border-white/20 bg-[#141c31] px-4 py-2.5 text-sm font-extrabold text-[#f1f5f9] hover:border-[#00f0ff] disabled:opacity-45"
-          >
-            <Plus className="h-4 w-4 text-[#00f0ff]" />
-            Tambah Scene Baru
-          </button>
+          {showNaskahSection ? (
+            <button
+              type="button"
+              onClick={addBlankScene}
+              disabled={project.scenes.length >= MAX_SCENES}
+              className="galore-btn inline-flex items-center gap-2 rounded-xl border-white/20 bg-[#141c31] px-4 py-2.5 text-sm font-extrabold text-[#f1f5f9] hover:border-[#00f0ff] disabled:opacity-45"
+            >
+              <Plus className="h-4 w-4 text-[#00f0ff]" />
+              Tambah Scene Baru
+            </button>
+          ) : (
+            <div />
+          )}
 
           <div className="flex items-center gap-3">
             <button
@@ -1687,7 +1969,7 @@ export function StepScriptAudio({
               onClick={onBack}
               className="galore-btn rounded-xl border-white/20 bg-[#141c31] px-4 py-2.5 text-sm font-extrabold text-[#f1f5f9]"
             >
-              Kembali
+              {viewMode === "suara" ? "Kembali ke Naskah" : "Kembali ke Ide"}
             </button>
             <button
               type="button"
@@ -1695,7 +1977,7 @@ export function StepScriptAudio({
               onClick={onNext}
               className="galore-btn inline-flex items-center gap-2 rounded-xl border-[#00f0ff]/70 bg-[#00f0ff] px-5 py-2.5 text-sm font-extrabold text-[#060913] shadow-[0_0_20px_rgba(0,240,255,0.4)] disabled:opacity-50"
             >
-              Pilih Gaya Visual
+              {viewMode === "naskah" ? "Lanjut ke Suara" : "Lanjut ke Animasi & Export"}
               <ArrowRight className="h-4 w-4" />
             </button>
           </div>

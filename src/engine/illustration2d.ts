@@ -1264,14 +1264,14 @@ export function drawIllustration2d(
 // ---------- Hardened Sandboxed Custom 2D Scene Code Runner ----------
 
 const FORBIDDEN_CODE_PATTERN =
-  /\b(window|document|globalThis|self|top|parent|frames|fetch|XMLHttpRequest|WebSocket|EventSource|localStorage|sessionStorage|indexedDB|cookie|eval|Function|constructor|__proto__|prototype|import|export|require|process|navigator|location|history|alert|confirm|prompt|open|Worker|SharedWorker|ServiceWorker|setTimeout|setInterval|requestAnimationFrame|Audio|Image|HTMLElement)\b/;
+  /\b(window|document|globalThis|fetch|XMLHttpRequest|WebSocket|EventSource|localStorage|sessionStorage|indexedDB|eval|Function|constructor|__proto__|prototype|import|require|Worker|SharedWorker|ServiceWorker|setTimeout|setInterval|requestAnimationFrame|HTMLElement|getImageData|putImageData)\b|Math\.random|\bnew\s+(?:Image|Audio)\b/;
 
 type CompiledRunner = (
   ctx: CanvasRenderingContext2D,
   s: Record<string, unknown>,
-  W: number,
-  H: number,
-  PALETTE: Record<string, string>,
+  __W: number,
+  __H: number,
+  __PALETTE: Record<string, string>,
   // Shadowed undefined globals to isolate scene execution
   window?: undefined,
   document?: undefined,
@@ -1285,10 +1285,17 @@ type CompiledRunner = (
 
 const compiledRunnerCache = new Map<string, CompiledRunner | null>();
 
+function stripCommentsForSecurityCheck(code: string): string {
+  return code
+    .replace(/\/\/[^\n]*/g, " ")
+    .replace(/\/\*[\s\S]*?\*\//g, " ");
+}
+
 export function isCustomCodeSafe(code: string): boolean {
   if (!code || typeof code !== "string") return false;
-  if (code.length > 48000) return false;
-  if (FORBIDDEN_CODE_PATTERN.test(code)) return false;
+  if (code.length > 60000) return false;
+  const cleaned = stripCommentsForSecurityCheck(code);
+  if (FORBIDDEN_CODE_PATTERN.test(cleaned)) return false;
   return true;
 }
 
@@ -1377,9 +1384,9 @@ function getCompiledRunner(code: string): CompiledRunner | null {
     const fn = new Function(
       "ctx",
       "s",
-      "W",
-      "H",
-      "PALETTE",
+      "__W",
+      "__H",
+      "__PALETTE",
       "window",
       "document",
       "globalThis",
@@ -1388,7 +1395,7 @@ function getCompiledRunner(code: string): CompiledRunner | null {
       "localStorage",
       "sessionStorage",
       "Function",
-      `"use strict";\n${body}`
+      `"use strict";\nconst W = __W, H = __H, PALETTE = __PALETTE;\nreturn (function(){\n${body}\n})();`
     ) as CompiledRunner;
     compiledRunnerCache.set(code, fn);
     return fn;

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Crown, FolderOpen, LogOut, Play, Sparkles, X } from "lucide-react";
+import { onAuthStateChanged, User } from "firebase/auth";
+import { ArrowLeft, Crown, FolderOpen, Loader2, LogOut, Play, Sparkles, X } from "lucide-react";
 import { AdminOrdersPage } from "./components/AdminOrdersPage";
 import { ConfirmationPage, ConfirmationPrefill } from "./components/ConfirmationPage";
 import { LandingPage, MembershipTier } from "./components/LandingPage";
@@ -8,10 +9,18 @@ import { ProjectsDrawer } from "./components/ProjectsDrawer";
 import { PromoVideoPage } from "./components/PromoVideoPage";
 import { StepPreviewExport } from "./components/StepPreviewExport";
 import { StepScriptAudio } from "./components/StepScriptAudio";
-import { StepStyleBrand } from "./components/StepStyleBrand";
 import { StepTopicIdeas } from "./components/StepTopicIdeas";
-import { BUILTIN_STYLES, createBlankProject } from "./data/presets";
 import { TrialExpiredView } from "./components/TrialExpiredView";
+import { TrialLoginView } from "./components/TrialLoginView";
+import { BUILTIN_STYLES, createBlankProject } from "./data/presets";
+import {
+  auth,
+  ensureUserTrialRecord,
+  recordTrialExportInFirestore,
+  signInWithEmailTrial,
+  signInWithGoogleTrial,
+  signOutFirebase,
+} from "./firebase";
 import { MemberSession, MembershipPlanId } from "./types/membership";
 import { ArtDirectorSpec, MotionProject, SceneItem, VideoIdea, VideoSeoMetadata, VisualStyle } from "./types/motion";
 import { getJson, postJson } from "./utils/apiClient";
@@ -23,13 +32,38 @@ const TRIAL_EXPORTS_STORAGE_KEY = "galore_motion_trial_exports_v1";
 const TRIAL_STARTED_STORAGE_KEY = "galore_motion_trial_started_v1";
 const TRIAL_DURATION_MS = 3 * 24 * 60 * 60 * 1000;
 
+function mapFirebaseAuthError(err: unknown): string {
+  const code = (err as { code?: string })?.code || "";
+  const msg = err instanceof Error ? err.message : String(err);
+  if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+    return "Jendela login Google ditutup sebelum selesai.";
+  }
+  if (code === "auth/popup-blocked") {
+    return "Popup login Google diblokir browser. Izinkan popup lalu coba lagi.";
+  }
+  if (code === "auth/operation-not-allowed") {
+    return 'Login Email/Password belum diaktifkan. Klik "Lanjut dengan Google" untuk masuk cepat.';
+  }
+  if (
+    code === "auth/invalid-credential" ||
+    code === "auth/user-not-found" ||
+    code === "auth/wrong-password"
+  ) {
+    return 'Email atau password salah. Belum punya akun? Klik "Lanjut dengan Google" untuk trial gratis.';
+  }
+  if (code === "auth/too-many-requests") {
+    return "Terlalu banyak percobaan masuk. Tunggu beberapa menit lalu coba lagi.";
+  }
+  return msg || "Gagal masuk ke akun.";
+}
+
 type AppView = "beranda" | "studio" | "konfirmasi" | "admin" | "promo";
 type StudioStep = 1 | 2 | 3 | 4;
 
 const STEPS: { id: StudioStep; label: string }[] = [
-  { id: 1, label: "Topik & Ide" },
-  { id: 2, label: "Naskah & Suara" },
-  { id: 3, label: "Gaya & Visual" },
+  { id: 1, label: "Ide" },
+  { id: 2, label: "Naskah" },
+  { id: 3, label: "Suara" },
   { id: 4, label: "Animasi & Export" },
 ];
 
@@ -119,6 +153,8 @@ export default function App() {
   });
 
   const [trialJustExportedThisVisit, setTrialJustExportedThisVisit] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [urlQuery, setUrlQuery] = useState(() =>
     typeof window !== "undefined" ? window.location.search : ""
   );
@@ -132,6 +168,51 @@ export default function App() {
   const [confirmationPrefill, setConfirmationPrefill] = useState<ConfirmationPrefill | null>(null);
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
   const [scriptError, setScriptError] = useState<string | null>(null);
+
+  const syncSignedInUser = async (user: User) => {
+    try {
+      const rec = await ensureUserTrialRecord(user);
+      setTrialStartedAt(rec.trialStartedAtMs);
+      setTrialExportsUsed(rec.trialExportsUsed);
+      try {
+        localStorage.setItem(TRIAL_STARTED_STORAGE_KEY, String(rec.trialStartedAtMs));
+        localStorage.setItem(TRIAL_EXPORTS_STORAGE_KEY, String(rec.trialExportsUsed));
+      } catch {
+        // ignore storage errors
+      }
+    } catch {
+      // handled cleanly without blocking sign-in if email unverified
+    }
+
+    if (user.email) {
+      try {
+        const actRes = await postJson<{ active: boolean; member: MemberSession }>(
+          "/api/membership/activate",
+          { email: user.email }
+        );
+        if (actRes.active && actRes.member) {
+          setMemberSession(actRes.member);
+          if (typeof window !== "undefined" && window.location.pathname === "/app") {
+            window.history.replaceState(null, "", "/app");
+            setUrlQuery("");
+          }
+        }
+      } catch {
+        // user is on 3-day free trial (not yet paid member)
+      }
+    }
+  };
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+      setAuthReady(true);
+      if (user) {
+        void syncSignedInUser(user);
+      }
+    });
+    return () => unsubscribe();
+  }, []);
 
   // Sync browser URL on back/forward navigation & deep-link checkout/login/gateway-return params
   useEffect(() => {
@@ -359,12 +440,39 @@ export default function App() {
 
   const handleLogoutMember = () => {
     setMemberSession(null);
+    void signOutFirebase().catch(() => {});
     openBerandaView();
+  };
+
+  const handleLogoutTrial = async () => {
+    await signOutFirebase().catch(() => {});
+    setFirebaseUser(null);
+    setTrialJustExportedThisVisit(false);
+  };
+
+  const handleTrialGoogleLogin = async () => {
+    try {
+      const user = await signInWithGoogleTrial();
+      setFirebaseUser(user);
+      await syncSignedInUser(user);
+    } catch (err) {
+      throw new Error(mapFirebaseAuthError(err));
+    }
+  };
+
+  const handleTrialEmailLogin = async (email: string, password: string) => {
+    try {
+      const user = await signInWithEmailTrial(email, password);
+      setFirebaseUser(user);
+      await syncSignedInUser(user);
+    } catch (err) {
+      throw new Error(mapFirebaseAuthError(err));
+    }
   };
 
   const handleSelectDemoStyle = (styleId: string) => {
     updateActiveProject({ styleId });
-    openStudioView((activeProject?.scenes.length ?? 0) > 0 ? 3 : 1);
+    openStudioView((activeProject?.scenes.length ?? 0) > 0 ? 4 : 1);
   };
 
   const goToStep = (nextStep: StudioStep) => {
@@ -490,8 +598,11 @@ export default function App() {
   const hasScenes = (activeProject?.scenes.length ?? 0) > 0;
   const trialParam = useMemo(() => new URLSearchParams(urlQuery).get("trial") || "", [urlQuery]);
   const isTrialTimeExpired = Date.now() - trialStartedAt >= TRIAL_DURATION_MS;
+  const trialDaysLeft = Math.max(0, Math.ceil((trialStartedAt + TRIAL_DURATION_MS - Date.now()) / (24 * 60 * 60 * 1000)));
+  const isTrialLoginRequired = view === "studio" && tier === "trial" && !firebaseUser;
   const isTrialExpired =
     tier === "trial" &&
+    Boolean(firebaseUser) &&
     (trialParam === "habis" ||
       trialParam === "expired" ||
       isTrialTimeExpired ||
@@ -501,7 +612,7 @@ export default function App() {
     typeof memberSession?.creditsRemaining === "number" &&
     memberSession.creditsRemaining < 2 &&
     !trialJustExportedThisVisit;
-  const showTrialExpiredScreen = view === "studio" && (isTrialExpired || isCreditExhausted);
+  const showTrialExpiredScreen = view === "studio" && !isTrialLoginRequired && (isTrialExpired || isCreditExhausted);
 
   return (
     <div className="flex min-h-screen flex-col overflow-x-clip text-[#f1f5f9]">
@@ -664,6 +775,25 @@ export default function App() {
           />
         )}
 
+        {view === "studio" && isTrialLoginRequired && !authReady && (
+          <div className="flex min-h-[65vh] flex-col items-center justify-center gap-3 text-center">
+            <Loader2 className="h-7 w-7 animate-spin text-[#00f0ff]" />
+            <p className="text-xs font-bold text-[#94a3b8]">Memeriksa sesi trial...</p>
+          </div>
+        )}
+
+        {view === "studio" && isTrialLoginRequired && authReady && (
+          <TrialLoginView
+            onGoogleLogin={handleTrialGoogleLogin}
+            onEmailLogin={handleTrialEmailLogin}
+            onOpenMemberLoginModal={() => {
+              setCheckoutTab("login");
+              setCheckoutOpen(true);
+            }}
+            onBackBeranda={openBerandaView}
+          />
+        )}
+
         {view === "studio" && showTrialExpiredScreen && (
           <TrialExpiredView
             onSelectPlan={(selectedPlan) => {
@@ -676,11 +806,14 @@ export default function App() {
               setCheckoutOpen(true);
             }}
             onGoConfirmation={() => openConfirmationView()}
-            onExitToHome={openBerandaView}
+            onExitToHome={() => {
+              void handleLogoutTrial();
+              openBerandaView();
+            }}
           />
         )}
 
-        {view === "studio" && !showTrialExpiredScreen && (
+        {view === "studio" && !isTrialLoginRequired && !showTrialExpiredScreen && (
           <>
             {/* Compact Studio Tier & Navigation Bar */}
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0c1120]/90 px-4 py-2.5 text-xs">
@@ -704,7 +837,8 @@ export default function App() {
                   </span>
                 ) : (
                   <span className="font-semibold text-[#cbd5e1]">
-                    Mode Trial Gratis ·{" "}
+                    Trial 3 Hari{firebaseUser?.email ? ` (${firebaseUser.email})` : ""} · Sisa{" "}
+                    <strong className="text-[#00f0ff] tabular-nums">{trialDaysLeft} hari</strong> ·{" "}
                     <strong className="text-[#facc15] tabular-nums">
                       {Math.max(0, 1 - trialExportsUsed)}/1 ekspor (720p)
                     </strong>
@@ -733,6 +867,16 @@ export default function App() {
                     <Crown className="h-3.5 w-3.5" />
                     Daftar Member
                   </button>
+                  {firebaseUser && (
+                    <button
+                      type="button"
+                      onClick={handleLogoutTrial}
+                      className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-[#141c31] px-2.5 py-1.5 font-bold text-[#94a3b8] transition hover:border-[#ff2e93] hover:text-[#ff8ac2]"
+                    >
+                      <LogOut className="h-3 w-3" />
+                      Keluar
+                    </button>
+                  )}
                 </div>
               ) : (
                 <button
@@ -768,6 +912,8 @@ export default function App() {
                 project={activeProject}
                 activeStyle={activeStyle}
                 onUpdateProject={updateActiveProject}
+                onImportProject={handleImportProject}
+                trialProjectLimitReached={trialProjectLimitReached}
                 onGoNext={() => goToStep(2)}
                 onJumpPreview={() => goToStep(4)}
                 onGenerateScriptFromIdea={handleGenerateScriptFromIdea}
@@ -777,6 +923,7 @@ export default function App() {
 
             {step === 2 && activeProject && (
               <StepScriptAudio
+                viewMode="naskah"
                 project={activeProject}
                 activeStyleName={activeStyle.name}
                 activeStyle={activeStyle}
@@ -790,12 +937,15 @@ export default function App() {
             )}
 
             {step === 3 && activeProject && (
-              <StepStyleBrand
+              <StepScriptAudio
+                viewMode="suara"
                 project={activeProject}
+                activeStyleName={activeStyle.name}
                 activeStyle={activeStyle}
                 onUpdateProject={updateActiveProject}
-                onImportProject={handleImportProject}
-                trialProjectLimitReached={trialProjectLimitReached}
+                onGenerateScriptFromIdea={handleGenerateScriptFromIdea}
+                onClearScriptError={() => setScriptError(null)}
+                isGeneratingScript={isGeneratingScript}
                 onBack={() => goToStep(2)}
                 onNext={() => goToStep(4)}
               />
@@ -808,6 +958,8 @@ export default function App() {
                 onBack={() => goToStep(3)}
                 onGoToStep={goToStep}
                 onUpdateProject={updateActiveProject}
+                onImportProject={handleImportProject}
+                trialProjectLimitReached={trialProjectLimitReached}
                 onDuplicateProject={handleDuplicateProject}
                 tier={tier}
                 trialExportsUsed={trialExportsUsed}
@@ -815,6 +967,9 @@ export default function App() {
                   setTrialJustExportedThisVisit(true);
                   if (tier === "trial") {
                     setTrialExportsUsed((n) => n + 1);
+                    if (firebaseUser) {
+                      void recordTrialExportInFirestore(firebaseUser).catch(() => {});
+                    }
                   } else if (memberSession && typeof memberSession.creditsRemaining === "number") {
                     postJson<{ ok: boolean; creditsRemaining?: number }>(
                       "/api/membership/consume-credit",

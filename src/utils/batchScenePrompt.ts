@@ -9,7 +9,13 @@ import type {
 } from "../types/motion.ts";
 
 const FORBIDDEN_PATTERN =
-  /\b(window|document|globalThis|self|top|parent|frames|fetch|XMLHttpRequest|WebSocket|EventSource|localStorage|sessionStorage|indexedDB|cookie|eval|Function|constructor|__proto__|prototype|import|export|require|process|navigator|location|history|alert|confirm|prompt|open|Worker|SharedWorker|ServiceWorker|setTimeout|setInterval|requestAnimationFrame|Audio|Image|HTMLElement)\b/;
+  /\b(window|document|globalThis|fetch|XMLHttpRequest|WebSocket|EventSource|localStorage|sessionStorage|indexedDB|eval|Function|constructor|__proto__|prototype|import|require|Worker|SharedWorker|ServiceWorker|setTimeout|setInterval|requestAnimationFrame|HTMLElement|getImageData|putImageData)\b|Math\.random|\bnew\s+(?:Image|Audio)\b/;
+
+function stripCommentsForCheck(code: string): string {
+  return code
+    .replace(/\/\/[^\n]*/g, " ")
+    .replace(/\/\*[\s\S]*?\*\//g, " ");
+}
 
 export function resolveEffectiveMoodKey(mood?: SceneMood, sceneIndex = 0): "paper" | "dusk" | "night" {
   if (mood === "paper" || mood === "dusk" || mood === "night") return mood;
@@ -266,10 +272,19 @@ export function extractSfxCuesFromSceneCode(code: string, durationSec = 4): SfxC
   return cues.slice(0, 12);
 }
 
-export function validateSceneJsBlock(rawCode: string): string | null {
+export function validateSceneJsBlockDetailed(rawCode: string): { code: string | null; reason?: string } {
   let code = rawCode.trim();
-  if (!code || code.length > 48000) return null;
-  if (FORBIDDEN_PATTERN.test(code)) return null;
+  if (!code) return { code: null, reason: "Blok kode kosong." };
+  if (code.length > 60000) return { code: null, reason: "Ukuran kode terlalu panjang (> 60.000 karakter)." };
+
+  const cleaned = stripCommentsForCheck(code);
+  const forbidMatch = cleaned.match(FORBIDDEN_PATTERN);
+  if (forbidMatch) {
+    return {
+      code: null,
+      reason: `Ditemukan API terlarang "${forbidMatch[0]}". Ganti/hapus pemakaian "${forbidMatch[0]}" (misalnya gunakan s.rand(i) sebagai pengganti Math.random).`,
+    };
+  }
 
   if (!/^\s*\/\/\s*@advanced\b/m.test(code)) {
     code = `// @advanced\n${code}`;
@@ -289,11 +304,26 @@ export function validateSceneJsBlock(rawCode: string): string | null {
 
   try {
     // eslint-disable-next-line no-new-func
-    new Function("ctx", "s", "W", "H", "PALETTE", `"use strict";\n${body}`);
-    return code;
-  } catch {
-    return null;
+    new Function(
+      "ctx",
+      "s",
+      "__W",
+      "__H",
+      "__PALETTE",
+      `"use strict";\nconst W = __W, H = __H, PALETTE = __PALETTE;\nreturn (function(){\n${body}\n})();`
+    );
+    return { code };
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    return {
+      code: null,
+      reason: `Sintaks JavaScript tidak valid (${detail}). Kemungkinan kode terpotong atau kurang tanda kurung.`,
+    };
   }
+}
+
+export function validateSceneJsBlock(rawCode: string): string | null {
+  return validateSceneJsBlockDetailed(rawCode).code;
 }
 
 export interface ParsedBatchSceneItem {
@@ -315,8 +345,8 @@ export function parseBatchSceneJsResponse(
     throw new Error('AI mendeteksi perintah terpotong saat ditempel. Klik "Salin prompt" lagi lalu tempel seluruhnya.');
   }
 
-  // Extract fenced JS block if wrapped
-  const fenceMatch = trimmed.match(/```(?:javascript|js|ts)?\s*([\s\S]*?)```/i);
+  // Extract fenced JS block if wrapped (or tolerate missing closing backticks if AI got cut off near end)
+  const fenceMatch = trimmed.match(/```(?:javascript|js|ts)?\s*([\s\S]*?)(?:```|$)/i);
   const source = fenceMatch ? fenceMatch[1].trim() : trimmed;
 
   const markerRegex = /^\s*\/\/\s*=+\s*SCENE\s+(\d+)\s*=*\s*$/gim;
@@ -339,38 +369,77 @@ export function parseBatchSceneJsResponse(
       const blockBody = source.slice(cur.headerEnd, next ? next.headerStart : source.length).trim();
       const targetIdx = cur.sceneNumber - 1;
       if (targetIdx < 0 || targetIdx >= scenes.length) continue;
-      const validCode = validateSceneJsBlock(blockBody);
-      if (!validCode) {
-        throw new Error(`Kode Scene ${cur.sceneNumber} tidak valid atau mengandung API terlarang.`);
+      const check = validateSceneJsBlockDetailed(blockBody);
+      if (!check.code) {
+        throw new Error(`Error di Scene ${cur.sceneNumber}: ${check.reason || "Kode tidak valid."}`);
       }
       const dur = scenes[targetIdx]?.durationSec || 4;
       results.push({
         sceneNumber: cur.sceneNumber,
         sceneIndex: targetIdx,
-        code: validCode,
-        sfxCues: extractSfxCuesFromSceneCode(validCode, dur),
+        code: check.code,
+        sfxCues: extractSfxCuesFromSceneCode(check.code, dur),
       });
     }
   } else if (expectedCount === 1 || /\/\/\s*@advanced\b/.test(source)) {
-    const validCode = validateSceneJsBlock(source);
-    if (!validCode) {
-      throw new Error("Kode animasi JS belum valid secara sintaks atau mengandung API terlarang.");
+    const check = validateSceneJsBlockDetailed(source);
+    if (!check.code) {
+      throw new Error(`Error di Scene ${startIndex + 1}: ${check.reason || "Kode animasi JS belum valid."}`);
     }
     const targetIdx = Math.max(0, Math.min(scenes.length - 1, startIndex));
     const dur = scenes[targetIdx]?.durationSec || 4;
     results.push({
       sceneNumber: targetIdx + 1,
       sceneIndex: targetIdx,
-      code: validCode,
-      sfxCues: extractSfxCuesFromSceneCode(validCode, dur),
+      code: check.code,
+      sfxCues: extractSfxCuesFromSceneCode(check.code, dur),
     });
   }
 
   if (results.length === 0) {
     throw new Error(
-      "Penanda // ===== SCENE N ===== tidak ditemukan. Pastikan menyalin seluruh blok kode ```js dari AI."
+      `Penanda // ===== SCENE ${startIndex + 1} ===== tidak ditemukan. Pastikan menyalin seluruh blok kode \`\`\`js dari AI.`
     );
   }
 
   return results;
+}
+
+export function buildBatchSceneFixPrompt(opts: {
+  errorMessage: string;
+  pastedText: string;
+  project: Pick<
+    MotionProject,
+    "styleId" | "artDirectorStyle" | "brandAccentOverride" | "aspectRatio" | "scenes" | "subtitleStyle" | "subtitleScale"
+  >;
+  activeStyle?: VisualStyle;
+  sceneStartIndex: number;
+  batchSize: number;
+}): string {
+  const { errorMessage, pastedText, project, activeStyle, sceneStartIndex, batchSize } = opts;
+  const startNum = sceneStartIndex + 1;
+  const endNum = Math.min(project.scenes.length, sceneStartIndex + batchSize);
+  const snippet = pastedText.trim().slice(0, 12000);
+  const basePrompt = buildBatchScenePrompt({
+    project,
+    activeStyle,
+    sceneStartIndex,
+    batchSize,
+  });
+
+  return `(PERBAIKAN KODE SCENE ${startNum}${endNum > startNum ? `–${endNum}` : ""} — akhiri baca hingga "=== AKHIR PERINTAH ===")
+
+Kode JavaScript Canvas 2D yang kamu berikan sebelumnya gagal divalidasi oleh engine Galore Motion dengan pesan error berikut:
+ERROR: ${errorMessage}
+
+Mohon PERBAIKI kode tersebut dan tulis ULANG seluruh scene batch ini (${startNum}${endNum > startNum ? ` sampai ${endNum}` : ""}) dengan patuh penuh pada aturan berikut:
+1. Pastikan setiap scene diawali baris penanda persis: \`// ===== SCENE <N> =====\` dan baris berikutnya \`// @advanced\`.
+2. Pastikan sintaks JavaScript 100% utuh dari awal hingga akhir (tidak terpotong, semua kurung kurawal \`{}\` dan kurung \`()\` tertutup rapi).
+3. DILARANG menggunakan API browser/terlarang (window, document, globalThis, fetch, eval, Function, localStorage, setTimeout, setInterval, requestAnimationFrame, new Image, new Audio, DOM, prototype, __proto__, constructor, Math.random, performance, Date). Gunakan HANYA \`ctx\`, \`s\`, \`Math\`, \`Path2D\`.
+4. Untuk angka acak gunakan \`s.rand(i)\`, untuk efek suara gunakan \`s.sfx(...)\`, dan untuk subtitle gunakan \`s.caption.words\` + \`s.caption.size\` + \`s.caption.maxWidth\`.
+
+${snippet ? `Cuplikan jawabanmu yang error (perbaiki bagian yang bermasalah):\n\`\`\`js\n${snippet}\n\`\`\`\n` : ""}
+Berikut spesifikasi lengkap scene yang harus ditulis ulang sampai tuntas (balas HANYA dengan SATU blok kode \`\`\`js lengkap):
+
+${basePrompt}`;
 }

@@ -21,14 +21,52 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { ASPECT_RATIO_DIMENSIONS, getExportDimensions } from "../data/presets";
+import { ASPECT_RATIO_DIMENSIONS, MUSIC_OPTIONS, getExportDimensions } from "../data/presets";
 import { exportProjectToVideo, getAudioDurationSec } from "../engine/audioEngine";
 import { computeSceneWordTimings, isAdvancedSceneCode } from "../engine/illustration2d";
-import { ExportResolution, MotionProject, SceneItem, SceneMood, SfxCue, VisualStyle } from "../types/motion";
+import {
+  ExportResolution,
+  MotionProject,
+  MusicMood,
+  SceneItem,
+  SceneMood,
+  SfxCue,
+  SubtitleStyle,
+  VisualStyle,
+} from "../types/motion";
 import { postJson } from "../utils/apiClient";
-import { buildBatchScenePrompt, parseBatchSceneJsResponse } from "../utils/batchScenePrompt";
+import {
+  buildBatchSceneFixPrompt,
+  buildBatchScenePrompt,
+  parseBatchSceneJsResponse,
+} from "../utils/batchScenePrompt";
 import { MembershipTier } from "./LandingPage";
 import { MotionPreviewPlayer } from "./MotionPreviewPlayer";
+import { StylePickerModal } from "./StylePickerModal";
+
+const ACCENT_SWATCHES = [
+  { label: "Bawaan Gaya", value: "" },
+  { label: "Cyan Neon", value: "#00F0FF" },
+  { label: "Pink Neon", value: "#FF2E93" },
+  { label: "Hijau Neon", value: "#22FF88" },
+  { label: "Oranye Galore", value: "#FF6A13" },
+  { label: "Ungu Elektrik", value: "#A855F7" },
+];
+
+const SUBTITLE_OPTIONS: { id: SubtitleStyle; label: string }[] = [
+  { id: "kapsul_melayang", label: "Kapsul Melayang — Teks Bersih + Pil Kata Aktif" },
+  { id: "stiker_kertas", label: "Stiker Kertas — Kotak Tempel Sobekan" },
+  { id: "karaoke_pop", label: "Karaoke Sorot Kata — Kotak Gelap TikTok & Reels" },
+  { id: "handwritten", label: "Tulis Tangan — Hangat & Organik" },
+  { id: "boxed", label: "Kotak Kontras — Tebal & Rapi" },
+  { id: "neon_pill", label: "Pil Neon Glow — Futuristik Bersinar" },
+  { id: "yellow_cinema", label: "Kuning Sinema — Gaya Film & YouTube" },
+  { id: "outline_bold", label: "Tebal Outline — Pop Tanpa Kotak" },
+  { id: "glass_blur", label: "Kaca Transparan — Frosted Modern" },
+  { id: "typewriter", label: "Mesin Ketik Mono — Efek Ketik Bertahap" },
+  { id: "minimal", label: "Minimalis — Teks Bersih" },
+  { id: "off", label: "Tanpa Subtitle — Sembunyikan" },
+];
 
 interface StepPreviewExportProps {
   project: MotionProject;
@@ -36,6 +74,8 @@ interface StepPreviewExportProps {
   onBack: () => void;
   onGoToStep?: (step: 1 | 2 | 3 | 4) => void;
   onUpdateProject: (patch: Partial<MotionProject>) => void;
+  onImportProject?: (proj: MotionProject) => void;
+  trialProjectLimitReached?: boolean;
   onDuplicateProject: () => void;
   tier?: MembershipTier;
   trialExportsUsed?: number;
@@ -56,8 +96,10 @@ export function StepPreviewExport({
   project,
   activeStyle,
   onBack,
-  onGoToStep,
+  onGoToStep: _onGoToStep,
   onUpdateProject,
+  onImportProject,
+  trialProjectLimitReached = false,
   onDuplicateProject,
   tier = "member",
   trialExportsUsed = 0,
@@ -85,18 +127,21 @@ export function StepPreviewExport({
   const [isGeneratingAllBatches, setIsGeneratingAllBatches] = useState(false);
   const [batchStatusNotice, setBatchStatusNotice] = useState<string | null>(null);
   const [batchError, setBatchError] = useState<string | null>(null);
+  const [failedBatchCtx, setFailedBatchCtx] = useState<{ startIdx: number; count: number; error: string } | null>(null);
 
   // Manual Paste JS Modal state
   const [pasteModal, setPasteModal] = useState<{ startIdx: number; count: number; title: string } | null>(null);
   const [pasteText, setPasteText] = useState("");
   const [pasteError, setPasteError] = useState<string | null>(null);
 
-  // Scene revision & quick inline edits
+  // Scene revision & quick inline panels
   const [revisionNote, setRevisionNote] = useState("");
   const [isRevisingScene, setIsRevisingScene] = useState(false);
   const [isSyncingSubtitles, setIsSyncingSubtitles] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
+  const [activeQuickPanel, setActiveQuickPanel] = useState<"subtitle" | "logo" | null>(null);
+  const [stylePickerOpen, setStylePickerOpen] = useState(false);
 
   const safeSceneIdx = Math.max(0, Math.min(Math.max(0, project.scenes.length - 1), activeSceneIndex));
   const currentScene = project.scenes[safeSceneIdx] || null;
@@ -194,6 +239,7 @@ export function StepPreviewExport({
 
   const handleGenerateBatchAi = async (startIdx: number, count: number, batchIndex: number) => {
     setBatchError(null);
+    setFailedBatchCtx(null);
     setBatchStatusNotice(null);
     setRunningBatchIdx(batchIndex);
     try {
@@ -212,7 +258,9 @@ export function StepPreviewExport({
       jumpToScene(startIdx);
       setBatchStatusNotice(`Batch Scene ${startIdx + 1}–${startIdx + data.results.length} selesai dianimasikan!`);
     } catch (err) {
-      setBatchError(err instanceof Error ? err.message : "Gagal membuat animasi batch.");
+      const msg = err instanceof Error ? err.message : "Gagal membuat animasi batch.";
+      setBatchError(msg);
+      setFailedBatchCtx({ startIdx, count, error: msg });
     } finally {
       setRunningBatchIdx(null);
     }
@@ -221,12 +269,17 @@ export function StepPreviewExport({
   const handleGenerateAllBatchesAi = async () => {
     if (batches.length === 0) return;
     setBatchError(null);
+    setFailedBatchCtx(null);
     setBatchStatusNotice(null);
     setIsGeneratingAllBatches(true);
 
     let workingScenes = [...project.scenes];
+    let currentStart = 0;
+    let currentCount = batches[0]?.scenes.length || batchSize;
     try {
       for (const b of batches) {
+        currentStart = b.startIdx;
+        currentCount = b.scenes.length;
         setRunningBatchIdx(b.batchIndex);
         setBatchStatusNotice(`Merender AI untuk Scene ${b.startIdx + 1}–${b.endIdx + 1}...`);
         const data = await postJson<{
@@ -254,7 +307,9 @@ export function StepPreviewExport({
       }
       setBatchStatusNotice(`Semua ${workingScenes.length} scene selesai beranimasi @advanced!`);
     } catch (err) {
-      setBatchError(err instanceof Error ? err.message : "Proses animasi otomatis terhenti.");
+      const msg = err instanceof Error ? err.message : "Proses animasi otomatis terhenti.";
+      setBatchError(msg);
+      setFailedBatchCtx({ startIdx: currentStart, count: currentCount, error: msg });
     } finally {
       setRunningBatchIdx(null);
       setIsGeneratingAllBatches(false);
@@ -480,9 +535,37 @@ export function StepPreviewExport({
             {batchError && (
               <div
                 role="alert"
-                className="mt-3 rounded-xl border border-[#ff2e93]/55 bg-[#2a0c1d] p-2.5 text-[11px] font-bold text-[#ff8ac2]"
+                className="mt-3 space-y-2 rounded-xl border border-[#ff2e93]/55 bg-[#2a0c1d] p-3 text-[11px] font-bold text-[#ff8ac2]"
               >
-                {batchError}
+                <p>{batchError}</p>
+                {failedBatchCtx && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopyText(
+                        "fix-batch-err",
+                        buildBatchSceneFixPrompt({
+                          errorMessage: failedBatchCtx.error,
+                          pastedText: "",
+                          project,
+                          activeStyle,
+                          sceneStartIndex: failedBatchCtx.startIdx,
+                          batchSize: failedBatchCtx.count,
+                        })
+                      )
+                    }
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#facc15]/55 bg-[#facc15]/15 px-2.5 py-1.5 text-[11px] font-extrabold text-[#fde047] transition hover:bg-[#facc15] hover:text-[#060913]"
+                  >
+                    {copiedField === "fix-batch-err" ? (
+                      <Check className="h-3.5 w-3.5 text-[#22ff88]" />
+                    ) : (
+                      <ClipboardCopy className="h-3.5 w-3.5" />
+                    )}
+                    {copiedField === "fix-batch-err"
+                      ? "Prompt Revisi Tersalin! Kirim ke AI"
+                      : "Salin Prompt Revisi (Manual AI)"}
+                  </button>
+                )}
               </div>
             )}
 
@@ -667,7 +750,7 @@ export function StepPreviewExport({
                 onClick={onBack}
                 className="galore-btn rounded-xl border-white/20 bg-[#141c31] px-3 py-1.5 text-xs font-extrabold text-[#f1f5f9] hover:border-[#00f0ff]"
               >
-                Ubah Gaya
+                Kembali ke Suara
               </button>
             </div>
           </div>
@@ -690,15 +773,19 @@ export function StepPreviewExport({
           <div className="mt-5 grid grid-cols-4 gap-2 rounded-2xl border border-white/12 bg-[#070912] p-2 text-center">
             <button
               type="button"
-              onClick={() => (onGoToStep ? onGoToStep(3) : onBack())}
-              className="flex flex-col items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-extrabold text-[#cbd5e1] transition hover:bg-white/5 hover:text-[#00f0ff]"
+              onClick={() => setActiveQuickPanel((prev) => (prev === "subtitle" ? null : "subtitle"))}
+              className={`flex flex-col items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-extrabold transition ${
+                activeQuickPanel === "subtitle"
+                  ? "bg-[#00f0ff]/15 text-[#00f0ff]"
+                  : "text-[#cbd5e1] hover:bg-white/5 hover:text-[#00f0ff]"
+              }`}
             >
               <TypeIcon className="h-4 w-4 text-[#00f0ff]" />
               Subtitle
             </button>
             <button
               type="button"
-              onClick={() => (onGoToStep ? onGoToStep(3) : onBack())}
+              onClick={() => setStylePickerOpen(true)}
               className="flex flex-col items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-extrabold text-[#cbd5e1] transition hover:bg-white/5 hover:text-[#00f0ff]"
             >
               <Palette className="h-4 w-4 text-[#ff6a13]" />
@@ -706,8 +793,12 @@ export function StepPreviewExport({
             </button>
             <button
               type="button"
-              onClick={() => (onGoToStep ? onGoToStep(3) : onBack())}
-              className="flex flex-col items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-extrabold text-[#cbd5e1] transition hover:bg-white/5 hover:text-[#00f0ff]"
+              onClick={() => setActiveQuickPanel((prev) => (prev === "logo" ? null : "logo"))}
+              className={`flex flex-col items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-extrabold transition ${
+                activeQuickPanel === "logo"
+                  ? "bg-[#22ff88]/15 text-[#22ff88]"
+                  : "text-[#cbd5e1] hover:bg-white/5 hover:text-[#22ff88]"
+              }`}
             >
               <Sparkles className="h-4 w-4 text-[#22ff88]" />
               Logo
@@ -715,12 +806,121 @@ export function StepPreviewExport({
             <button
               type="button"
               onClick={() => setEditingTitle(true)}
-              className="flex flex-col items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-extrabold text-[#cbd5e1] transition hover:bg-white/5 hover:text-[#00f0ff]"
+              className="flex flex-col items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-extrabold text-[#cbd5e1] transition hover:bg-white/5 hover:text-[#facc15]"
             >
               <FileText className="h-4 w-4 text-[#facc15]" />
               Judul
             </button>
           </div>
+
+          {activeQuickPanel === "subtitle" && (
+            <div className="mt-3 rounded-2xl border border-[#00f0ff]/35 bg-[#0a0f1e] p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-[#00f0ff]">Pengaturan Subtitle</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveQuickPanel(null)}
+                  className="text-[11px] font-bold text-[#94a3b8] hover:text-white"
+                >
+                  Tutup
+                </button>
+              </div>
+              <div className="mt-2.5 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
+                <select
+                  aria-label="Gaya Subtitle"
+                  value={project.subtitleStyle}
+                  onChange={(e) => onUpdateProject({ subtitleStyle: e.target.value as SubtitleStyle })}
+                  className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-2 text-xs font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                >
+                  {SUBTITLE_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <div className="flex items-center gap-1.5">
+                  {[
+                    { label: "Kecil", val: 0.85 },
+                    { label: "Normal", val: 1 },
+                    { label: "Besar", val: 1.2 },
+                  ].map((sz) => {
+                    const cur = project.subtitleScale ?? 1;
+                    const active = Math.abs(cur - sz.val) < 0.06;
+                    return (
+                      <button
+                        key={sz.label}
+                        type="button"
+                        onClick={() => onUpdateProject({ subtitleScale: sz.val })}
+                        className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+                          active
+                            ? "border-[#00f0ff] bg-[#00f0ff] text-[#060913]"
+                            : "border-white/15 bg-[#070912] text-[#cbd5e1] hover:border-white/35"
+                        }`}
+                      >
+                        {sz.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeQuickPanel === "logo" && (
+            <div className="mt-3 rounded-2xl border border-[#22ff88]/35 bg-[#0a0f1e] p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-[#22ff88]">Watermark & Warna Aksen</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveQuickPanel(null)}
+                  className="text-[11px] font-bold text-[#94a3b8] hover:text-white"
+                >
+                  Tutup
+                </button>
+              </div>
+              <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-[#94a3b8]">Watermark / Nama Akun</label>
+                  <input
+                    type="text"
+                    value={project.brandName}
+                    onChange={(e) => onUpdateProject({ brandName: e.target.value })}
+                    placeholder="@galoremotion"
+                    className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-1.5 text-xs font-semibold text-[#f1f5f9] focus:border-[#22ff88] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <span className="mb-1 block text-[11px] font-bold text-[#94a3b8]">Warna Aksen</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ACCENT_SWATCHES.map((sw) => {
+                      const active = project.brandAccentOverride === sw.value;
+                      return (
+                        <button
+                          key={sw.label}
+                          type="button"
+                          onClick={() => onUpdateProject({ brandAccentOverride: sw.value })}
+                          className={`rounded-lg border px-2 py-1 text-[11px] font-extrabold transition ${
+                            active
+                              ? "border-[#00f0ff] bg-[#00f0ff] text-[#060913]"
+                              : "border-white/15 bg-[#141c31] text-[#f1f5f9] hover:border-white/35"
+                          }`}
+                        >
+                          {sw.value ? (
+                            <span className="inline-flex items-center gap-1">
+                              <span className="h-2.5 w-2.5 rounded-full border border-black/30" style={{ backgroundColor: sw.value }} />
+                              {sw.label.split(" ")[0]}
+                            </span>
+                          ) : (
+                            "Bawaan"
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Active Scene Inspector Card */}
           {currentScene && (
@@ -1047,29 +1247,49 @@ export function StepPreviewExport({
               Video dirender langsung di browser beserta animasi tiap scene, efek suara, subtitle, watermark, dan narator.
             </p>
 
-            {/* Quick SFX Slider Bar */}
-            <div className="mt-4 rounded-2xl border border-white/12 bg-[#070912] p-3.5">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => onUpdateProject({ sfxEnabled: !sfxEnabled })}
-                  className="inline-flex items-center gap-1.5 font-extrabold text-[#f1f5f9]"
-                >
-                  <Volume2 className={`h-4 w-4 ${sfxEnabled ? "text-[#ff6a13]" : "text-[#64748b]"}`} />
-                  Efek suara {sfxEnabled ? "ON" : "OFF"}
-                </button>
-                <span className="font-mono font-bold text-[#00f0ff] tabular-nums">{sfxVolPct}</span>
+            {/* Quick SFX & Music & 2D Bars */}
+            <div className="mt-4 space-y-2.5">
+              <div className="rounded-2xl border border-white/12 bg-[#070912] p-3.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => onUpdateProject({ sfxEnabled: !sfxEnabled })}
+                    className="inline-flex items-center gap-1.5 font-extrabold text-[#f1f5f9]"
+                  >
+                    <Volume2 className={`h-4 w-4 ${sfxEnabled ? "text-[#ff6a13]" : "text-[#64748b]"}`} />
+                    Efek suara {sfxEnabled ? "ON" : "OFF"}
+                  </button>
+                  <span className="font-mono font-bold text-[#00f0ff] tabular-nums">{sfxVolPct}</span>
+                </div>
+                {sfxEnabled && (
+                  <input
+                    type="range"
+                    min={10}
+                    max={100}
+                    value={sfxVolPct}
+                    onChange={(e) => onUpdateProject({ sfxVolume: Number(e.target.value) / 100 })}
+                    className="mt-2 w-full accent-[#ff6a13]"
+                  />
+                )}
               </div>
-              {sfxEnabled && (
-                <input
-                  type="range"
-                  min={10}
-                  max={100}
-                  value={sfxVolPct}
-                  onChange={(e) => onUpdateProject({ sfxVolume: Number(e.target.value) / 100 })}
-                  className="mt-2 w-full accent-[#ff6a13]"
-                />
-              )}
+
+              <div className="rounded-2xl border border-white/12 bg-[#070912] p-3.5">
+                <label htmlFor="export-music-mood" className="mb-1.5 block text-xs font-extrabold text-[#cbd5e1]">
+                  Musik Latar (opsional, di bawah suara)
+                </label>
+                <select
+                  id="export-music-mood"
+                  value={project.musicMood}
+                  onChange={(e) => onUpdateProject({ musicMood: e.target.value as MusicMood })}
+                  className="w-full rounded-xl border border-white/15 bg-[#0a0f1e] px-3 py-2 text-xs font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                >
+                  {MUSIC_OPTIONS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label} — {m.desc}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             {/* Render Quality Selector: 720p vs 1080p */}
@@ -1278,9 +1498,38 @@ export function StepPreviewExport({
             {pasteError && (
               <div
                 role="alert"
-                className="mt-3 rounded-xl border border-[#ff2e93]/55 bg-[#2a0c1d] p-2.5 text-xs font-bold text-[#ff8ac2]"
+                className="mt-3 space-y-2.5 rounded-xl border border-[#ff2e93]/55 bg-[#2a0c1d] p-3 text-xs text-[#ff8ac2]"
               >
-                {pasteError}
+                <p className="font-extrabold">{pasteError}</p>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#facc15]/40 bg-[#140d09] p-2.5">
+                  <span className="text-[11px] font-semibold text-[#fef08a]">
+                    Salin prompt revisi otomatis, kirim kembali ke AI agentmu, lalu tempel hasilnya di sini sampai valid.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopyText(
+                        "fix-paste",
+                        buildBatchSceneFixPrompt({
+                          errorMessage: pasteError,
+                          pastedText: pasteText,
+                          project,
+                          activeStyle,
+                          sceneStartIndex: pasteModal.startIdx,
+                          batchSize: pasteModal.count,
+                        })
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#facc15]/70 bg-[#facc15] px-3 py-1.5 text-[11px] font-extrabold text-[#060913] transition hover:brightness-110 whitespace-nowrap shrink-0"
+                  >
+                    {copiedField === "fix-paste" ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <ClipboardCopy className="h-3.5 w-3.5" />
+                    )}
+                    {copiedField === "fix-paste" ? "Prompt Revisi Tersalin!" : "Salin Prompt Perbaikan (AI)"}
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1303,6 +1552,68 @@ export function StepPreviewExport({
           </div>
         </div>
       )}
+
+      <StylePickerModal
+        open={stylePickerOpen}
+        selectedStyleId={project.styleId}
+        customStyles={project.customStyles}
+        artDirectorStyle={project.artDirectorStyle}
+        onSelectStyle={(styleId) => onUpdateProject({ styleId })}
+        onSaveArtDirectorToCustom={() => {
+          const ad = project.artDirectorStyle;
+          if (!ad) return;
+          const pal = ad.palette || [];
+          const saved: VisualStyle = {
+            id: `custom-ad-${Date.now()}`,
+            name: ad.name,
+            tagline: ad.description.slice(0, 90) || "Gaya rancangan Art Director",
+            bgColor: pal[0] || (ad.isDark ? "#0f172a" : "#FAF8F4"),
+            surfaceColor: ad.isDark ? "#18233c" : "#FFFFFF",
+            inkColor: ad.isDark ? "#F8FAFC" : "#0F172A",
+            mutedColor: ad.isDark ? "#94A3B8" : "#64748B",
+            accentColor: pal[1] || "#38BDF8",
+            secondaryColor: pal[2] || "#10B981",
+            pattern: ad.isDark ? "glass_aurora" : "modern_3d_soft",
+            strokeStyle: "cutout_shadow",
+            isDark: Boolean(ad.isDark),
+            isCustom: true,
+          };
+          onUpdateProject({
+            customStyles: [saved, ...project.customStyles],
+            styleId: saved.id,
+          });
+        }}
+        onCreatedCustomStyle={(style) => {
+          onUpdateProject({
+            customStyles: [style, ...project.customStyles],
+            styleId: style.id,
+            brandAccentOverride: "",
+          });
+        }}
+        onImportJsonResult={({ styles, importedProject }) => {
+          const mergedCustom = [
+            ...styles.filter((st) => !(st.pattern === "washi_sobekan" && importedProject && st.name === "Sobekan Kertas")),
+            ...project.customStyles,
+          ];
+          const targetStyleId =
+            importedProject && styles[0]?.name === "Sobekan Kertas"
+              ? "sobekan"
+              : styles[0]?.id || project.styleId;
+
+          if (importedProject && onImportProject && !trialProjectLimitReached) {
+            onImportProject(importedProject);
+            setStylePickerOpen(false);
+            return;
+          }
+          onUpdateProject({
+            customStyles: mergedCustom,
+            styleId: targetStyleId,
+            brandAccentOverride: "",
+            ...(targetStyleId === "sobekan" ? { subtitleStyle: "stiker_kertas" } : {}),
+          });
+        }}
+        onClose={() => setStylePickerOpen(false)}
+      />
     </div>
   );
 }

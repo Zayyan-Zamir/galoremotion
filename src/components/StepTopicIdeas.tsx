@@ -36,6 +36,8 @@ interface StepTopicIdeasProps {
   project: MotionProject;
   activeStyle: VisualStyle;
   onUpdateProject: (patch: Partial<MotionProject>) => void;
+  onImportProject?: (proj: MotionProject) => void;
+  trialProjectLimitReached?: boolean;
   onGoNext: () => void;
   onJumpPreview: () => void;
   onGenerateScriptFromIdea: (idea: VideoIdea | null) => Promise<void>;
@@ -76,6 +78,8 @@ export function StepTopicIdeas({
   project,
   activeStyle,
   onUpdateProject,
+  onImportProject,
+  trialProjectLimitReached = false,
   onGoNext,
   onJumpPreview,
   onGenerateScriptFromIdea,
@@ -877,7 +881,7 @@ export function StepTopicIdeas({
                         onClick={onGoNext}
                         className="galore-btn flex flex-1 items-center justify-center gap-2 rounded-xl border-[#00f0ff]/70 bg-[#00f0ff] px-5 py-3 text-sm font-extrabold text-[#060913] shadow-[0_0_18px_rgba(0,240,255,0.4)]"
                       >
-                        Lanjut ke Narasi
+                        Lanjut ke Naskah
                         <ArrowRight className="h-4 w-4" />
                       </button>
 
@@ -1006,6 +1010,37 @@ export function StepTopicIdeas({
           onUpdateProject({
             customStyles: [saved, ...project.customStyles],
             styleId: saved.id,
+          });
+        }}
+        onCreatedCustomStyle={(style) => {
+          onUpdateProject({
+            customStyles: [style, ...project.customStyles],
+            styleId: style.id,
+            brandAccentOverride: "",
+          });
+        }}
+        onImportJsonResult={({ styles, importedProject }) => {
+          const mergedCustom = [
+            ...styles.filter(
+              (st) => !(st.pattern === "washi_sobekan" && importedProject && st.name === "Sobekan Kertas")
+            ),
+            ...project.customStyles,
+          ];
+          const targetStyleId =
+            importedProject && styles[0]?.name === "Sobekan Kertas"
+              ? "sobekan"
+              : styles[0]?.id || project.styleId;
+
+          if (importedProject && onImportProject && !trialProjectLimitReached) {
+            onImportProject(importedProject);
+            setStylePickerOpen(false);
+            return;
+          }
+          onUpdateProject({
+            customStyles: mergedCustom,
+            styleId: targetStyleId,
+            brandAccentOverride: "",
+            ...(targetStyleId === "sobekan" ? { subtitleStyle: "stiker_kertas" } : {}),
           });
         }}
         onClose={() => setStylePickerOpen(false)}

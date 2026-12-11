@@ -134,6 +134,119 @@ export function sliceAudioBufferToWavDataUrl(
   });
 }
 
+/**
+ * Optimizes an uploaded or recorded voice sample specifically for Chatterbox voice cloning:
+ * - Downmixes stereo/multi-channel uploads to mono
+ * - Auto-trims leading silence so voice encoder hears speech immediately
+ * - Resamples to 24,000 Hz 16-bit PCM WAV (~250-430 KB for 6-9s)
+ * - Gently normalizes loudness so quiet uploads clone clearly
+ */
+export function encodeCloneReferenceWavDataUrl(
+  buffer: AudioBuffer,
+  maxDurationSec = 9
+): Promise<{ dataUrl: string; durationSec: number }> {
+  const srcRate = Math.max(8000, buffer.sampleRate || 44100);
+  const srcLen = buffer.length;
+  const numCh = Math.max(1, buffer.numberOfChannels || 1);
+
+  // Mix all channels to mono Float32Array
+  const mono = new Float32Array(srcLen);
+  for (let c = 0; c < numCh; c++) {
+    const chData = buffer.getChannelData(c);
+    for (let i = 0; i < srcLen; i++) {
+      mono[i] += (chData[i] ?? 0) / numCh;
+    }
+  }
+
+  // Find peak so we can detect leading silence relative to actual audio level
+  let globalPeak = 0;
+  for (let i = 0; i < srcLen; i++) {
+    const abs = Math.abs(mono[i]);
+    if (abs > globalPeak) globalPeak = abs;
+  }
+
+  let startSample = 0;
+  if (globalPeak > 0.01) {
+    const silenceThresh = Math.max(0.012, globalPeak * 0.08);
+    const padSamples = Math.floor(srcRate * 0.12);
+    for (let i = 0; i < srcLen; i++) {
+      if (Math.abs(mono[i]) >= silenceThresh) {
+        startSample = Math.max(0, i - padSamples);
+        break;
+      }
+    }
+  }
+
+  // If trimming leaves < 2s, fall back to starting from 0
+  if ((srcLen - startSample) / srcRate < 2.0 && buffer.duration >= 2.0) {
+    startSample = 0;
+  }
+
+  const availableSec = Math.max(0.2, (srcLen - startSample) / srcRate);
+  const clipSec = Math.min(maxDurationSec, availableSec);
+  const targetRate = 24000;
+  const targetFrames = Math.max(1, Math.floor(clipSec * targetRate));
+  const resampled = new Float32Array(targetFrames);
+
+  let clipPeak = 0;
+  const ratio = srcRate / targetRate;
+  for (let i = 0; i < targetFrames; i++) {
+    const srcPos = startSample + i * ratio;
+    const i0 = Math.min(srcLen - 1, Math.floor(srcPos));
+    const i1 = Math.min(srcLen - 1, i0 + 1);
+    const frac = srcPos - i0;
+    const sample = mono[i0] * (1 - frac) + mono[i1] * frac;
+    resampled[i] = sample;
+    const abs = Math.abs(sample);
+    if (abs > clipPeak) clipPeak = abs;
+  }
+
+  // Peak-normalize quiet recordings to ~0.88 for consistent voice-encoder embedding
+  const gain = clipPeak > 0.01 && clipPeak < 0.78 ? Math.min(8, 0.88 / clipPeak) : 1;
+
+  const blockAlign = 2; // 16-bit mono
+  const dataSize = targetFrames * blockAlign;
+  const wavBuffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(wavBuffer);
+
+  writeWavString(view, 0, "RIFF");
+  view.setUint32(4, 36 + dataSize, true);
+  writeWavString(view, 8, "WAVE");
+  writeWavString(view, 12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // Mono
+  view.setUint32(24, targetRate, true);
+  view.setUint32(28, targetRate * blockAlign, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, 16, true);
+  writeWavString(view, 36, "data");
+  view.setUint32(40, dataSize, true);
+
+  let offset = 44;
+  for (let i = 0; i < targetFrames; i++) {
+    const s = Math.max(-1, Math.min(1, resampled[i] * gain));
+    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    offset += 2;
+  }
+
+  const blob = new Blob([wavBuffer], { type: "audio/wav" });
+  const durationSec = Math.max(0.5, Math.round((targetFrames / targetRate) * 10) / 10);
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve({ dataUrl: reader.result, durationSec });
+      } else {
+        reject(new Error("Gagal mengonversi sampel kloning suara."));
+      }
+    };
+    reader.onerror = () => reject(new Error("Gagal membaca data sampel suara."));
+    reader.readAsDataURL(blob);
+  });
+}
+
 export async function decodeMediaBlobToAudioBuffer(blob: Blob): Promise<AudioBuffer> {
   const AudioCtx =
     window.AudioContext ||

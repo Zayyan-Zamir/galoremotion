@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Sparkles, Wand2, X } from "lucide-react";
+import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
+import { Check, FileUp, Loader2, Sparkles, Wand2, X } from "lucide-react";
 import { BUILTIN_STYLES } from "../data/presets";
 import { renderMotionFrame } from "../engine/canvasRenderer";
-import { ArtDirectorSpec, SubtitleStyle, VisualStyle } from "../types/motion";
+import { ArtDirectorSpec, MotionProject, SubtitleStyle, VisualStyle } from "../types/motion";
+import { postJson } from "../utils/apiClient";
+import { parseImportedMotionJson } from "../utils/satsetImporter";
 
 export type StyleCategory =
   | "Semua"
@@ -143,6 +145,13 @@ interface StylePickerModalProps {
   artDirectorStyle?: ArtDirectorSpec;
   onSelectStyle: (styleId: string) => void;
   onSaveArtDirectorToCustom?: () => void;
+  onCreatedCustomStyle?: (style: VisualStyle) => void;
+  onImportJsonResult?: (res: {
+    styles: VisualStyle[];
+    importedProject?: MotionProject;
+    warning?: string;
+    fileName: string;
+  }) => void;
   onClose: () => void;
 }
 
@@ -153,9 +162,17 @@ export function StylePickerModal({
   artDirectorStyle,
   onSelectStyle,
   onSaveArtDirectorToCustom,
+  onCreatedCustomStyle,
+  onImportJsonResult,
   onClose,
 }: StylePickerModalProps) {
   const [category, setCategory] = useState<StyleCategory>("Semua");
+  const [customPrompt, setCustomPrompt] = useState("");
+  const [isCreatingStyle, setIsCreatingStyle] = useState(false);
+  const [isImportingJson, setIsImportingJson] = useState(false);
+  const [modalNotice, setModalNotice] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+
   const allStyles = useMemo(() => [...BUILTIN_STYLES, ...customStyles], [customStyles]);
 
   const highlightedStyle = useMemo(
@@ -178,6 +195,65 @@ export function StylePickerModal({
     return allStyles.filter((s) => getStyleCategories(s).includes(cat)).length;
   };
 
+  const handleCreateCustomStyle = async () => {
+    if (!customPrompt.trim()) {
+      setModalError("Ceritakan dulu gaya visual yang kamu mau.");
+      return;
+    }
+    setModalError(null);
+    setModalNotice(null);
+    setIsCreatingStyle(true);
+    try {
+      const data = await postJson<{ style?: VisualStyle }>("/api/gemini/custom-style", {
+        prompt: customPrompt,
+      });
+      if (!data.style) throw new Error("Gagal meracik gaya custom.");
+      const generated: VisualStyle = {
+        ...data.style,
+        id: `custom-${Date.now()}`,
+        isCustom: true,
+      };
+      onCreatedCustomStyle?.(generated);
+      onSelectStyle(generated.id);
+      setCustomPrompt("");
+      setCategory("Buatan Sendiri");
+      setModalNotice(`Gaya baru "${generated.name}" berhasil dibuat dan langsung dipilih!`);
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : "Gagal membuat gaya custom.");
+    } finally {
+      setIsCreatingStyle(false);
+    }
+  };
+
+  const handleImportJsonFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setModalError(null);
+    setModalNotice(null);
+    setIsImportingJson(true);
+    try {
+      const raw = await file.text();
+      const result = await parseImportedMotionJson(raw, file.name);
+      onImportJsonResult?.({
+        styles: result.styles,
+        importedProject: result.kind === "project" ? result.project : undefined,
+        warning: result.warning,
+        fileName: file.name,
+      });
+      setModalNotice(
+        result.warning ||
+          (result.kind === "project" && result.project
+            ? `Gaya & ${result.project.scenes.length} scene dari ${file.name} siap dimuat!`
+            : `Berhasil mengimpor ${result.styles.length} gaya dari ${file.name}.`)
+      );
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : "Gagal membaca file JSON.");
+    } finally {
+      setIsImportingJson(false);
+    }
+  };
+
   return (
     <div
       role="dialog"
@@ -191,7 +267,7 @@ export function StylePickerModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-4 border-b border-white/10 px-5 py-4 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-4 sm:px-6">
           <div className="flex flex-wrap items-baseline gap-2.5">
             <h2 className="font-[var(--font-display)] text-lg font-extrabold text-[#f1f5f9] sm:text-xl">
               Pilih gaya video
@@ -200,14 +276,29 @@ export function StylePickerModal({
               {allStyles.length + 1} gaya tersedia · klik untuk pratinjau
             </span>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup pilihan gaya"
-            className="rounded-xl border border-white/15 bg-[#141c31] p-2 text-[#cbd5e1] transition hover:border-[#00f0ff] hover:text-[#00f0ff]"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            {onImportJsonResult && (
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#00f0ff]/45 bg-[#141c31] px-3 py-1.5 text-xs font-extrabold text-[#00f0ff] transition hover:border-[#00f0ff]">
+                {isImportingJson ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileUp className="h-3.5 w-3.5" />}
+                {isImportingJson ? "Memuat..." : "Impor .json"}
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={handleImportJsonFile}
+                  disabled={isImportingJson}
+                  className="hidden"
+                />
+              </label>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup pilihan gaya"
+              className="rounded-xl border border-white/15 bg-[#141c31] p-2 text-[#cbd5e1] transition hover:border-[#00f0ff] hover:text-[#00f0ff]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {/* Body */}
@@ -286,6 +377,17 @@ export function StylePickerModal({
                 Tiap video bisa dapat gaya rancangan baru: warna, latar, pencahayaan, dan bahasa bentuk. Setelah naskah jadi, gayanya otomatis terkunci di seluruh batch animasi dan bisa disimpan ke Gaya sendiri.
               </p>
             </div>
+
+            {modalNotice && (
+              <div className="mt-3 rounded-xl border border-[#22ff88]/50 bg-[#0b231b] px-3.5 py-2 text-xs font-bold text-[#bbf7d0]">
+                {modalNotice}
+              </div>
+            )}
+            {modalError && (
+              <div role="alert" className="mt-3 rounded-xl border border-[#ff2e93]/55 bg-[#2a0c1d] px-3.5 py-2 text-xs font-bold text-[#ff8ac2]">
+                {modalError}
+              </div>
+            )}
 
             {/* Category Chips */}
             <div className="mt-4 flex flex-wrap gap-1.5">
@@ -366,6 +468,36 @@ export function StylePickerModal({
                 );
               })}
             </div>
+
+            {/* Inline Custom Style AI Builder */}
+            {onCreatedCustomStyle && (
+              <div className="mt-5 rounded-2xl border border-dashed border-[#00f0ff]/40 bg-[#080c18] p-4">
+                <p className="font-[var(--font-display)] text-sm font-extrabold text-[#f1f5f9]">
+                  Bikin gaya desain sendiri (AI)
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#94a3b8]">
+                  Tulis referensi bebas, mis. “kolase majalah vintage” atau “neon cyberpunk gelap”.
+                </p>
+                <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
+                  <input
+                    type="text"
+                    value={customPrompt}
+                    onChange={(e) => setCustomPrompt(e.target.value)}
+                    placeholder="Contoh: Pastel kertas hangat dengan garis spidol tipis..."
+                    className="flex-1 rounded-xl border border-white/15 bg-[#070912] px-3 py-2 text-xs font-medium text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCreateCustomStyle}
+                    disabled={isCreatingStyle}
+                    className="galore-btn inline-flex items-center justify-center gap-1.5 rounded-xl border-[#facc15]/60 bg-[#facc15] px-4 py-2 text-xs font-extrabold text-[#060913] disabled:opacity-60 whitespace-nowrap shrink-0"
+                  >
+                    {isCreatingStyle ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                    {isCreatingStyle ? "Meracik..." : "Racik Gaya"}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

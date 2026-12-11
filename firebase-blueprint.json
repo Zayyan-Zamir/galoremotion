@@ -1,0 +1,82 @@
+{
+  "entities": {
+    "UserTrial": {
+      "title": "UserTrial",
+      "description": "Tracks a verified user's 3-day free trial start time and 720p export usage.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the signed-in user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified email address of the user.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name from Google or Firebase Auth profile.",
+          "maxLength": 120
+        },
+        "trialStartedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the 3-day free trial was activated."
+        },
+        "trialExportsUsed": {
+          "type": "integer",
+          "description": "Number of free trial video exports used (max 1 during trial)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest trial state update."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "trialStartedAt",
+        "trialExportsUsed",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Server-managed allowlist document granting administrative visibility.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        }
+      },
+      "required": ["uid", "email"]
+    }
+  },
+  "firestore": {
+    "/userTrials/{userId}": {
+      "schema": { "$ref": "#/entities/UserTrial" },
+      "description": "Owner-private 3-day free trial activation and export quota state."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Restricted admin identity documents."
+    }
+  }
+}

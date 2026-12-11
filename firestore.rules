@@ -1,0 +1,128 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: userTrials
+    // Document ID: {userId} (matches Firebase Auth UID)
+    // Fields:
+    //   - uid: string (required, immutable, matches request.auth.uid)
+    //   - email: string (required, 3..160 chars)
+    //   - displayName: string (required, 0..120 chars)
+    //   - trialStartedAt: timestamp (required, immutable, == request.time on create)
+    //   - trialExportsUsed: int (required, 0 on create, monotonic +1 on update, max 10)
+    //   - updatedAt: timestamp (required, == request.time on create & update)
+    //
+    // Collection: admins
+    // Document ID: {adminId}
+    // Fields:
+    //   - uid: string (required)
+    //   - email: string (required)
+    //
+    // ===============================================================
+
+    // Default-deny global catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'haeckz09@gmail.com'
+      );
+    }
+
+    // Domain Validation Blueprint
+    function isValidUserTrial(data) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'trialStartedAt',
+          'trialExportsUsed',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'trialStartedAt',
+          'trialExportsUsed',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.trialStartedAt is timestamp
+        && data.updatedAt is timestamp
+        && data.trialExportsUsed is int && data.trialExportsUsed >= 0 && data.trialExportsUsed <= 10;
+    }
+
+    match /userTrials/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserTrial(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().trialExportsUsed == 0
+        && incoming().trialStartedAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserTrial(incoming())
+        && (
+          isAdmin()
+          || (
+            isOwner(userId)
+            && incoming().uid == existing().uid
+            && incoming().email == existing().email
+            && incoming().trialStartedAt == existing().trialStartedAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['trialExportsUsed', 'updatedAt', 'displayName'])
+            && incoming().trialExportsUsed >= existing().trialExportsUsed
+            && incoming().trialExportsUsed <= existing().trialExportsUsed + 1
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+  }
+}
