@@ -9,6 +9,7 @@ import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import { buildCategoryIdeaInstructions } from "./src/utils/ideaPromptRules.ts";
 import { buildCategoryScriptInstructions } from "./src/utils/scriptPromptRules.ts";
 import {
+  buildBatchSceneFixPrompt,
   buildBatchScenePrompt,
   extractSfxCuesFromSceneCode,
   parseBatchSceneJsResponse,
@@ -80,22 +81,32 @@ function safeParseModelJson<T>(rawText: string | undefined): T {
 async function generateTextWithRetry(
   params: Omit<Parameters<typeof ai.models.generateContent>[0], "model">
 ) {
-  const attempts: { model: string; thinkingLevel: ThinkingLevel; delayMs: number }[] = [
-    { model: "gemini-4-hydrogen", thinkingLevel: ThinkingLevel.LOW, delayMs: 400 },
-    { model: "gemini-3.1-flash-lite", thinkingLevel: ThinkingLevel.MINIMAL, delayMs: 700 },
-    { model: "gemini-3.1-flash-lite", thinkingLevel: ThinkingLevel.MINIMAL, delayMs: 0 },
-  ];
+  const customModel = process.env.GEMINI_TEXT_MODEL?.trim();
+  const attempts: { model: string; thinkingLevel?: ThinkingLevel; delayMs: number }[] = customModel
+    ? [
+        { model: customModel, delayMs: 500 },
+        { model: customModel, delayMs: 0 },
+      ]
+    : [
+        { model: "gemini-4-hydrogen", thinkingLevel: ThinkingLevel.LOW, delayMs: 400 },
+        { model: "gemini-3.5-flash-lite", thinkingLevel: ThinkingLevel.MINIMAL, delayMs: 700 },
+        { model: "gemini-3.5-flash-lite", thinkingLevel: ThinkingLevel.MINIMAL, delayMs: 0 },
+      ];
 
   let lastErr: unknown;
   for (const step of attempts) {
     try {
+      const nextConfig =
+        step.thinkingLevel !== undefined
+          ? {
+              ...params.config,
+              thinkingConfig: { thinkingLevel: step.thinkingLevel },
+            }
+          : params.config;
       return await ai.models.generateContent({
         model: step.model,
         ...params,
-        config: {
-          ...params.config,
-          thinkingConfig: { thinkingLevel: step.thinkingLevel },
-        },
+        config: nextConfig,
       });
     } catch (err) {
       lastErr = err;
@@ -593,7 +604,13 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
   if (msg.includes("403") || msg.includes("PERMISSION_DENIED") || msg.includes("API_KEY_INVALID")) {
     return {
       status: 403,
-      message: "Kunci API Gemini belum aktif atau tidak valid. Periksa GEMINI_API_KEY di Settings > Secrets.",
+      message: "Kunci API Gemini belum aktif atau tidak valid. Periksa GEMINI_API_KEY di Settings > Secrets atau .env server.",
+    };
+  }
+  if (msg.includes("404") || msg.includes("NOT_FOUND")) {
+    return {
+      status: 404,
+      message: "Model Gemini tidak tersedia untuk API key ini. Jika di VPS, set GEMINI_TEXT_MODEL (misal gemini-2.5-flash) di file .env server.",
     };
   }
   if (msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED")) {
@@ -1589,16 +1606,34 @@ async function createServer() {
         revisionInstruction: typeof revisionInstruction === "string" ? revisionInstruction : "",
       });
 
+      const systemInst =
+        "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Jangan pakai API browser atau Math.random().";
+
       const response = await generateTextWithRetry({
         contents: prompt,
-        config: {
-          systemInstruction:
-            "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Jangan pakai API browser atau Math.random().",
-        },
+        config: { systemInstruction: systemInst },
       });
 
       const rawText = response.text || "";
-      const parsedItems = parseBatchSceneJsResponse(rawText, scenes, startIdx, count);
+      let parsedItems;
+      try {
+        parsedItems = parseBatchSceneJsResponse(rawText, scenes, startIdx, count);
+      } catch (parseErr) {
+        // Automatic 1-pass self-repair directly on the server before surfacing error
+        const fixPrompt = buildBatchSceneFixPrompt({
+          errorMessage: parseErr instanceof Error ? parseErr.message : "Kode animasi JS belum valid.",
+          pastedText: rawText,
+          project,
+          activeStyle,
+          sceneStartIndex: startIdx,
+          batchSize: count,
+        });
+        const retryResponse = await generateTextWithRetry({
+          contents: fixPrompt,
+          config: { systemInstruction: systemInst },
+        });
+        parsedItems = parseBatchSceneJsResponse(retryResponse.text || "", scenes, startIdx, count);
+      }
       res.json({
         results: parsedItems,
       });
@@ -1635,14 +1670,31 @@ async function createServer() {
           batchSize: 1,
           revisionInstruction: typeof revisionInstruction === "string" ? revisionInstruction : "",
         });
+        const systemInst =
+          "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Jangan pakai API browser atau Math.random().";
         const response = await generateTextWithRetry({
           contents: prompt,
-          config: {
-            systemInstruction:
-              "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Jangan pakai API browser atau Math.random().",
-          },
+          config: { systemInstruction: systemInst },
         });
-        const parsed = parseBatchSceneJsResponse(response.text || "", project.scenes, idx, 1);
+        const rawText = response.text || "";
+        let parsed;
+        try {
+          parsed = parseBatchSceneJsResponse(rawText, project.scenes, idx, 1);
+        } catch (parseErr) {
+          const fixPrompt = buildBatchSceneFixPrompt({
+            errorMessage: parseErr instanceof Error ? parseErr.message : "Kode animasi JS belum valid.",
+            pastedText: rawText,
+            project,
+            activeStyle,
+            sceneStartIndex: idx,
+            batchSize: 1,
+          });
+          const retryResponse = await generateTextWithRetry({
+            contents: fixPrompt,
+            config: { systemInstruction: systemInst },
+          });
+          parsed = parseBatchSceneJsResponse(retryResponse.text || "", project.scenes, idx, 1);
+        }
         const item = parsed[0];
         res.json({ code: item.code, sfxCues: item.sfxCues });
         return;

@@ -191,6 +191,7 @@ export function StepPreviewExport({
     () => project.scenes.filter((s) => Boolean(s.customCode && s.customCode.trim())).length,
     [project.scenes]
   );
+  const allBatchesReady = project.scenes.length > 0 && animatedCount === project.scenes.length;
 
   const batches = useMemo(() => {
     const list: { batchIndex: number; startIdx: number; endIdx: number; scenes: SceneItem[]; readyCount: number }[] = [];
@@ -274,11 +275,14 @@ export function StepPreviewExport({
     setBatchStatusNotice(null);
     setIsGeneratingAllBatches(true);
 
+    const incompleteBatches = batches.filter((b) => b.readyCount < b.scenes.length);
+    const batchesToRun = incompleteBatches.length > 0 ? incompleteBatches : batches;
+
     let workingScenes = [...project.scenes];
-    let currentStart = 0;
-    let currentCount = batches[0]?.scenes.length || batchSize;
+    let currentStart = batchesToRun[0]?.startIdx ?? 0;
+    let currentCount = batchesToRun[0]?.scenes.length || batchSize;
     try {
-      for (const b of batches) {
+      for (const b of batchesToRun) {
         currentStart = b.startIdx;
         currentCount = b.scenes.length;
         setRunningBatchIdx(b.batchIndex);
@@ -489,8 +493,17 @@ export function StepPreviewExport({
               ) : (
                 <Sparkles className="h-3.5 w-3.5" />
               )}
-              {isGeneratingAllBatches ? "Sedang menganimasikan..." : "Buat semua scene otomatis"}
+              {isGeneratingAllBatches
+                ? "Sedang menganimasikan..."
+                : animatedCount > 0 && !allBatchesReady
+                  ? "Lanjutkan sisa scene otomatis"
+                  : allBatchesReady
+                    ? "Buat ulang semua scene otomatis"
+                    : "Buat semua scene otomatis"}
             </button>
+            <p className="mt-2 text-[10px] leading-relaxed text-[#94a3b8]">
+              Langsung diproses di dalam studio tanpa bolak-balik salin-tempel (memakai GEMINI_API_KEY server).
+            </p>
           </div>
 
           <div className="galore-card p-4">
@@ -551,6 +564,22 @@ export function StepPreviewExport({
                   const fixParts = splitPromptIntoTwoParts(fixPrompt);
                   return (
                     <div className="space-y-1.5">
+                      <button
+                        type="button"
+                        disabled={runningBatchIdx !== null || isGeneratingAllBatches}
+                        onClick={() => {
+                          const matchBatch = batches.find((b) => b.startIdx === failedBatchCtx.startIdx);
+                          handleGenerateBatchAi(
+                            failedBatchCtx.startIdx,
+                            failedBatchCtx.count,
+                            matchBatch ? matchBatch.batchIndex : 0
+                          );
+                        }}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#00f0ff]/60 bg-[#00f0ff]/15 px-2.5 py-1.5 text-[11px] font-extrabold text-[#00f0ff] transition hover:bg-[#00f0ff] hover:text-[#060913] disabled:opacity-50"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Coba Lagi Batch Ini (AI)
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleCopyText("fix-batch-err", fixPrompt)}
@@ -848,9 +877,15 @@ export function StepPreviewExport({
           <MotionPreviewPlayer
             project={project}
             style={activeStyle}
+            blankScreen={!allBatchesReady}
             seekSceneSignal={seekSignal}
             onActiveSceneChange={setActiveSceneIndex}
           />
+          {!allBatchesReady && project.scenes.length > 0 && (
+            <p className="mt-2 text-center text-xs font-semibold text-[#94a3b8]">
+              Layar preview masih kosong sampai semua batch scene terisi kode animasi ({animatedCount}/{project.scenes.length} scene siap).
+            </p>
+          )}
 
           {/* Quick Studio Controls Bar (Subtitle · Latar · Logo · Judul) */}
           <div className="mt-5 grid grid-cols-4 gap-2 rounded-2xl border border-white/12 bg-[#070912] p-2 text-center">

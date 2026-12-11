@@ -11,6 +11,7 @@ interface MotionPreviewPlayerProps {
   style: VisualStyle;
   compact?: boolean;
   tilted?: boolean;
+  blankScreen?: boolean;
   initialSceneIndex?: number;
   seekSceneSignal?: { index: number; nonce: number } | null;
   onActiveSceneChange?: (idx: number) => void;
@@ -28,6 +29,7 @@ export function MotionPreviewPlayer({
   style,
   compact = false,
   tilted = false,
+  blankScreen = false,
   initialSceneIndex = 0,
   seekSceneSignal = null,
   onActiveSceneChange,
@@ -134,7 +136,13 @@ export function MotionPreviewPlayer({
   }, []);
 
   useEffect(() => {
-    if (!isPlaying || totalDuration <= 0) {
+    if (blankScreen && isPlaying) {
+      setIsPlaying(false);
+    }
+  }, [blankScreen, isPlaying]);
+
+  useEffect(() => {
+    if (blankScreen || !isPlaying || totalDuration <= 0) {
       stopAudioPlayback();
       return;
     }
@@ -219,6 +227,12 @@ export function MotionPreviewPlayer({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    if (blankScreen) {
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(0, 0, dims.width, dims.height);
+      return;
+    }
+
     const scene = scenes[activeSceneInfo.index];
     if (!scene) {
       ctx.fillStyle = style.bgColor;
@@ -242,6 +256,7 @@ export function MotionPreviewPlayer({
       photoUrls: project.photos.map((p) => p.dataUrl),
     });
   }, [
+    blankScreen,
     scenes,
     activeSceneInfo,
     currentTime,
@@ -269,7 +284,7 @@ export function MotionPreviewPlayer({
             : "aspect-[9/16] max-w-[300px] rounded-[28px]";
 
   const togglePlay = () => {
-    if (scenes.length === 0) return;
+    if (blankScreen || scenes.length === 0) return;
     if (!isPlaying) {
       firedSfxRef.current.clear();
     }
@@ -286,11 +301,13 @@ export function MotionPreviewPlayer({
     <div className="flex w-full min-w-0 flex-col items-center">
       {/* Crisp Neon Screen Bezel */}
       <div
-        className={`relative w-full overflow-hidden border-2 border-[#00f0ff]/45 bg-[#04060d] shadow-[0_0_32px_rgba(0,240,255,0.2),0_14px_30px_rgba(0,0,0,0.65)] transition-transform ${
+        className={`relative w-full overflow-hidden border-2 border-[#00f0ff]/45 ${
+          blankScreen ? "bg-black" : "bg-[#04060d]"
+        } shadow-[0_0_32px_rgba(0,240,255,0.2),0_14px_30px_rgba(0,0,0,0.65)] transition-transform ${
           tilted ? "sm:rotate-[1.5deg] sm:hover:rotate-0" : ""
         } ${frameClass}`}
       >
-        {project.aspectRatio === "9:16" && (
+        {!blankScreen && project.aspectRatio === "9:16" && (
           <div
             aria-hidden="true"
             className="pointer-events-none absolute top-2 left-1/2 z-10 h-1.5 w-1/3 -translate-x-1/2 rounded-full bg-white/25"
@@ -311,7 +328,7 @@ export function MotionPreviewPlayer({
           <button
             type="button"
             onClick={togglePlay}
-            disabled={scenes.length === 0}
+            disabled={blankScreen || scenes.length === 0}
             className="galore-btn inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-[#00f0ff]/70 bg-[#00f0ff] text-[#060913] shadow-[0_0_16px_rgba(0,240,255,0.45)] disabled:opacity-45 sm:h-10 sm:w-10"
             aria-label={isPlaying ? "Jeda video" : "Putar video"}
           >
@@ -324,12 +341,13 @@ export function MotionPreviewPlayer({
             max={Math.max(0.1, totalDuration)}
             step={0.05}
             value={currentTime}
+            disabled={blankScreen}
             onChange={(e) => {
               setIsPlaying(false);
               setCurrentTime(Number(e.target.value));
             }}
             aria-label="Timeline video"
-            className="h-2 min-w-0 w-full flex-1 cursor-pointer accent-[#00f0ff]"
+            className="h-2 min-w-0 w-full flex-1 cursor-pointer accent-[#00f0ff] disabled:opacity-45"
           />
 
           <span className="shrink-0 font-mono text-[11px] font-semibold text-[#94a3b8] tabular-nums">
