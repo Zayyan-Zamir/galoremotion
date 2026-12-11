@@ -384,6 +384,25 @@ export const BUILTIN_STYLES: VisualStyle[] = [
     strokeStyle: "technical_line",
     isDark: true,
   },
+  {
+    id: "claymation",
+    name: "Claymation 2D (Faceless)",
+    tagline: "Karakter tanah liat tanpa wajah, diorama hangat & stop-motion 12fps",
+    bgColor: "#EFE5D5",
+    surfaceColor: "#FBF5EA",
+    inkColor: "#261E1A",
+    mutedColor: "#6B5B51",
+    accentColor: "#E06D44",
+    secondaryColor: "#2E7D8C",
+    pattern: "modern_3d_soft",
+    strokeStyle: "cutout_shadow",
+    isDark: false,
+    bgSpec: {
+      paper: { top: "#EFE5D5", bottom: "#E2D2BA" },
+      dusk: { top: "#F2D4BA", bottom: "#DFAC88" },
+      night: { top: "#1C2133", bottom: "#111421" },
+    },
+  },
 ];
 
 export const VOICE_OPTIONS: { id: VoiceName; label: string; desc: string }[] = [

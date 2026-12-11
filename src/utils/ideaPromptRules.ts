@@ -2,6 +2,7 @@ export type GaloreGoalKey =
   | "motivasi"
   | "edukasi"
   | "storytelling"
+  | "short_movie_clay"
   | "tips"
   | "umkm";
 
@@ -17,6 +18,7 @@ export const GALORE_GOALS = [
   "Motivasi & Refleksi",
   "Edukasi & Konten Harian",
   "Storytelling & Cerita Pendek",
+  "Short Movie 2D Clay (Faceless)",
   "Tips & Tutorial Cepat",
   "Promosi UMKM & Produk",
 ] as const;
@@ -73,6 +75,23 @@ export const GOAL_PROFILES: Record<GaloreGoalKey, GoalIdeaProfile> = {
       "Ide 5: hook yang membocorkan situasi akhir lebih dulu lalu mundur ke penyebabnya · nada tenang dan bikin merenung",
     ],
   },
+  short_movie_clay: {
+    key: "short_movie_clay",
+    label: "Short Movie 2D Clay (Faceless)",
+    roleTitle: "sutradara dan penulis naskah film pendek animasi stop-motion 2D claymation tanpa wajah (faceless)",
+    coreMandate: [
+      "Setiap ide adalah CERITA FILM PENDEK UTUH (bukan slide presentasi, infografis, atau daftar tips): ada tokoh karakter 2D clay tanpa wajah yang aktif bergerak di panggung diorama miniatur, punya keinginan jelas, konflik nyata, titik balik/twist, dan penutup berkesan.",
+      "Karakter 2D clay WAJIB FACELESS (kepala tanah liat mulus tanpa mata, alis, hidung, maupun mulut): semua emosi wajib terpancar dari bahasa tubuh (bahu merosot, kepala miring, tangan plastisin gemetar/menggenggam benda), warna baju/topi/properti, serta tata cahaya diorama.",
+      "Isi field `outline` dengan sinopsis adegan layaknya trailer film pendek (latar tempat miniatur, aksi karakter clay, konflik, dan ending twist), dan isi `visualStyle` dengan nuansa pencahayaan diorama clay + palet + framing adegan.",
+    ],
+    requiredAngles: [
+      "Ide 1: Slice-of-life anak kos / pekerja malam · tokoh clay berjaket hangat di kamar miniatur jam 1 pagi · komedi hangat atau haru dari barang sehari-hari",
+      "Ide 2: Misteri / horor ringan kamar atau lorong · cahaya lampu meja redup & bayangan panjang karakter clay · ketegangan yang berujung plot twist tak terduga",
+      "Ide 3: Benda atau figur clay mungil di meja kerja / dapur (skala makro) · petualangan sunyi penuh gestur tangan & interaksi dengan properti nyata",
+      "Ide 4: Drama dua karakter clay berseberangan (beda warna syal/topi) di halte, bangku taman, atau warung pinggir jalan · konflik kecil yang menyentuh hati",
+      "Ide 5: Fabel / satir keseharian dengan tokoh clay berbentuk figur/hewan tanpa wajah · alur cepat dengan ironi halus dan penutup menohok",
+    ],
+  },
   tips: {
     key: "tips",
     label: "Tips & Tutorial Cepat",
@@ -111,6 +130,13 @@ export const GOAL_PROFILES: Record<GaloreGoalKey, GoalIdeaProfile> = {
 
 export function resolveGoalProfile(goal: string | undefined): GoalIdeaProfile {
   const normalized = (goal || "").toLowerCase();
+  if (
+    normalized.includes("clay") ||
+    normalized.includes("short movie") ||
+    normalized.includes("film pendek")
+  ) {
+    return GOAL_PROFILES.short_movie_clay;
+  }
   if (normalized.includes("story") || normalized.includes("cerita") || normalized.includes("kisah")) {
     return GOAL_PROFILES.storytelling;
   }
@@ -185,9 +211,13 @@ export function buildCategoryIdeaInstructions(opts: IdeaPromptOptions): {
       ? `Foto produk/referensi pengguna: ${opts.photoCount} foto tersedia (manfaatkan secara relevan di konsep visual).`
       : "Foto produk/referensi pengguna: 0 foto (andalkan ilustrasi 2D, tipografi kinetik, dan objek metafora nyata).";
 
+  const isClayMovie = profile.key === "short_movie_clay";
+
   const systemInstruction = [
     `Kamu adalah ${profile.roleTitle} untuk Galore Motion.`,
-    "Tugasmu merancang 5 ide video motion graphics yang tajam, spesifik, mudah divisualkan dengan objek nyata, dan langsung dimengerti sekali dengar.",
+    isClayMovie
+      ? "Tugasmu merancang 5 ide film pendek animasi 2D claymation tanpa wajah (faceless) yang kuat secara cerita, sinematografi panggung miniatur, dan bahasa tubuh karakter tanah liat."
+      : "Tugasmu merancang 5 ide video motion graphics yang tajam, spesifik, mudah divisualkan dengan objek nyata, dan langsung dimengerti sekali dengar.",
     ...profile.coreMandate,
     ...SIMPLE_LANGUAGE_RULES,
   ].join("\n");

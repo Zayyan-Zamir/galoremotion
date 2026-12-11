@@ -124,7 +124,7 @@ export interface BuildBatchPromptOptions {
   project: Pick<
     MotionProject,
     "styleId" | "artDirectorStyle" | "brandAccentOverride" | "aspectRatio" | "scenes" | "subtitleStyle" | "subtitleScale"
-  >;
+  > & { goal?: string };
   activeStyle?: VisualStyle;
   sceneStartIndex: number;
   batchSize: number;
@@ -141,7 +141,22 @@ export function buildBatchScenePrompt(opts: BuildBatchPromptOptions): string {
     ? (prevScene.visualAction || prevScene.headline || prevScene.narasi || "").trim()
     : "";
 
+  const isClayShortMovie =
+    project.styleId === "claymation" ||
+    /clay/i.test(activeStyle?.name || "") ||
+    /clay|short movie|film pendek/i.test(project.goal || "");
+
   const styleBlock = buildStyleDirectiveBlock(project, activeStyle);
+  const clayDirectorBlock = isClayShortMovie
+    ? `
+## Mode Film Pendek 2D Claymation (WAJIB FACELESS — bukan motion graphics biasa)
+- Jangan menggambar slide presentasi, kartu checklist, grafik batang, atau teks judul besar di tengah layar: gambar ADEGAN FILM PENDEK 2D di dalam panggung diorama tanah liat (claymation miniatur).
+- Karakter 2D clay WAJIB tetap FACELESS (kepala tanah liat mulus membulat TANPA mata, alis, hidung, maupun mulut!). Tunjukkan emosi tokoh 100% lewat akting tubuh: kemiringan kepala, bahu merosot/tegap, posisi tangan plastisin, langkah kaki, dan interaksi dengan benda (gelas, payung, tas, surat, lampu meja).
+- Estetika bahan tanah liat/plastisin 2D: bentuk membulat lembut dengan radialGradient matte, kilap tepi hangat (specular highlight halus di sisi datangnya cahaya), bayangan kontak lembut di lantai/meja diorama, serta panggung berlapis (dinding/jendela/jalan miniatur di belakang, tokoh & properti di tengah, bingkai cahaya/debu tipis di depan).
+- Ritme stop-motion 12fps: gunakan waktu bertahap \`const st = Math.floor(s.t * 12) / 12;\` untuk pose/gerakan tubuh karakter & micro squash-stretch halus agar terasa seperti animasi clay stop-motion asli, sementara gerak kamera/cahaya boleh tetap mulus atau bertahap halus.
+- Variasikan shot sinematik antar scene: Wide establishing shot (ruang/jalanan), Medium shot (tokoh & lawan main/properti), Close-up (tangan clay memegang benda penting), Low-angle atau Over-the-shoulder.
+`
+    : "";
 
   const taskHeader =
     targetScenes.length === 1
@@ -185,7 +200,7 @@ Kamu senior motion designer dan creative coder. Kamu menulis kode JavaScript HTM
 Kamu art director-nya: pilih pendekatan komposisi, pencahayaan, kedalaman panggung, sudut kamera, dan tempo yang paling kuat untuk isi tiap scene. Jangan bertanya, ambil keputusan kreatif yang berani. Jaga supaya semua scene terasa satu video (palet dan bahasa visual selaras).
 
 ${styleBlock}
-
+${clayDirectorBlock}
 ## Gaya = CARA menggambar, bukan ISI gambar
 - Dari arahan gaya ambil TEKNIKNYA saja: garis, isian, tekstur, palet, cahaya, kedalaman, tipografi, cara gerak, dan larangannya. Jangan mengulang komposisi yang sama antar scene.
 - ISI gambar (benda, tempat, metafora) SELALU dari narasi scene ini; benda/pemandangan di arahan gaya hanya contoh rasa, digambar hanya kalau narasinya butuh.
@@ -411,7 +426,7 @@ export function buildBatchSceneFixPrompt(opts: {
   project: Pick<
     MotionProject,
     "styleId" | "artDirectorStyle" | "brandAccentOverride" | "aspectRatio" | "scenes" | "subtitleStyle" | "subtitleScale"
-  >;
+  > & { goal?: string };
   activeStyle?: VisualStyle;
   sceneStartIndex: number;
   batchSize: number;

@@ -45,6 +45,18 @@ export const GOAL_SCRIPT_PROFILES: Record<GaloreGoalKey, GoalScriptProfile> = {
       "Masukkan detail nyata (tempat, jam, benda di tangan, atau dialog singkat tokoh dalam tanda kutip) dan biarkan pesan terasa dari kejadian, bukan ceramah panjang (maksimal 1 kalimat renungan penutup).",
     ],
   },
+  short_movie_clay: {
+    key: "short_movie_clay",
+    label: "Short Movie 2D Clay (Faceless)",
+    writerRole: "penulis skenario & sutradara film pendek stop-motion 2D claymation tanpa wajah (faceless)",
+    flowBlueprint:
+      "opening shot suasana panggung miniatur -> pengenalan karakter 2D clay faceless lewat gerak tubuh & properti -> konflik/kejadian pemicu -> klimaks & titik balik emosional -> shot penutup yang membekas.",
+    categoryRules: [
+      "Tulis adegan layaknya FILM PENDEK BERKARAKTER, bukan infografis atau slideshow motion: setiap scene menjelaskan posisi kamera (wide/medium/close-up), latar diorama clay, dan akting tubuh karakter clay faceless.",
+      "Karakter 2D clay WAJIB FACELESS (kepala tanah liat halus tanpa mata, alis, hidung, atau mulut): gambarkan emosi lewat kemiringan kepala, bahu merosot, langkah kaki, genggaman tangan plastisin, serta pencahayaan (hangat/redup/kontras).",
+      "Utamakan motionPreset 'kinetic_type' atau 'quote_callout' dengan headline sangat singkat (1-3 kata suasana atau judul adegan) dan kosongkan bullets/statValue agar layar penuh dipakai oleh akting karakter & panggung clay.",
+    ],
+  },
   tips: {
     key: "tips",
     label: "Tips & Tutorial Cepat",
@@ -187,14 +199,23 @@ Karena mode Art Director Otomatis aktif, rancang SATU gaya visual khusus video i
 - "isDark": boolean apakah latar dominan gelap.`
     : "";
 
+  const isClayMovie =
+    profile.key === "short_movie_clay" || /clay/i.test(opts.styleName || "");
+
   const systemInstruction = [
-    `Kamu adalah ${profile.writerRole} dan sutradara motion graphics Galore Motion.`,
-    "Susun naskah scene-per-scene yang terdengar seperti manusia berbicara akrab, bukan tulisan kaku, sambil mengarahkan visual 2D konkret tanpa wajah (faceless).",
+    `Kamu adalah ${profile.writerRole} dan sutradara visual Galore Motion.`,
+    isClayMovie
+      ? "Susun naskah film pendek per scene seperti skenario shot-by-shot untuk karakter 2D claymation tanpa wajah (faceless) di atas panggung miniatur yang sinematik."
+      : "Susun naskah scene-per-scene yang terdengar seperti manusia berbicara akrab, bukan tulisan kaku, sambil mengarahkan visual 2D konkret tanpa wajah (faceless).",
     ...CONVERSATIONAL_CRAFT_RULES,
     ...profile.categoryRules,
   ].join("\n");
 
-  const promptBody = `Susun naskah video motion graphics tepat ${count} scene dalam bahasa Indonesia.
+  const promptBody = `${
+    isClayMovie
+      ? `Susun skenario film pendek animasi 2D claymation (faceless) tepat ${count} scene dalam bahasa Indonesia.`
+      : `Susun naskah video motion graphics tepat ${count} scene dalam bahasa Indonesia.`
+  }
 ${opts.batchLabel ? `\n[Bagian ${opts.batchLabel}]\n` : ""}
 ## Konteks Ide Terpilih
 ${ideaLines}
@@ -215,13 +236,21 @@ ${RETENTION_STRUCTURE_RULES.map((r) => `- ${r}`).join("\n")}
 ${CONVERSATIONAL_CRAFT_RULES.map((r) => `- ${r}`).join("\n")}
 
 ## Pengaturan Setiap Scene (Schema Galore Motion)
-- "headline": teks besar singkat yang muncul di layar (2-5 kata kuat).
+- "headline": ${isClayMovie ? "judul adegan singkat 1-3 kata (untuk referensi sutradara; panggung film tetap fokus ke akting karakter)" : "teks besar singkat yang muncul di layar (2-5 kata kuat)."}
 - "narasi": kalimat ucapan narator per scene yang nyambung mulus dengan scene sebelum & sesudahnya.
 - "emphasis": SATU kata paling penting dari "narasi" scene itu (tulis persis seperti di teks) untuk sorotan subtitle & micro zoom-punch kamera saat kata itu diucapkan.
 - "camera": arah gerak kamera panggung dari daftar: "push", "pull", "pan-left", "pan-right", "tilt-up", "tilt-down", "roll", "orbit", "crash", "handheld", "shake". ATURAN KETAT: dua scene berurutan DILARANG memakai "camera" yang sama! Pakai "crash" atau "shake" hanya untuk momen hook atau kejut (maksimal 1x tiap 4 scene), "orbit"/"push" untuk fokus penting, dan "pan-left"/"pan-right"/"tilt-up"/"tilt-down" untuk perpindahan alur.
-- "visualAction": deskripsi 1 kalimat pendek tentang BENDA NYATA spesifik & gerakan 2D-nya sesuai kata kunci narasi (mis. "koin jatuh memantul masuk ke celengan tanah liat", "kartu checklist muncul satu per satu lalu dicentang"). WAJIB FACELESS: dilarang menampilkan manusia atau menggambar mata/hidung/mulut pada benda apa pun; wujudkan tindakan manusia lewat benda nyata (sepatu melangkah, alarm berdering, cangkir kopi, laptop, buku).
+- "visualAction": ${
+    isClayMovie
+      ? 'arahan adegan film pendek 1-2 kalimat: jenis shot (Wide/Medium/Close-up), aksi karakter 2D clay tanpa wajah (postur bahu, kemiringan kepala mulus, gerakan tangan plastisin), benda properti diorama, dan pencahayaan. WAJIB FACELESS: dilarang menggambar mata, alis, hidung, atau mulut pada karakter clay maupun benda.'
+      : 'deskripsikan 1 kalimat pendek tentang BENDA NYATA spesifik & gerakan 2D-nya sesuai kata kunci narasi (mis. "koin jatuh memantul masuk ke celengan tanah liat", "kartu checklist muncul satu per satu lalu dicentang"). WAJIB FACELESS: dilarang menampilkan manusia atau menggambar mata/hidung/mulut pada benda apa pun; wujudkan tindakan manusia lewat benda nyata (sepatu melangkah, alarm berdering, cangkir kopi, laptop, buku).'
+  }
 - "visualCue": kosongkan "" atau isi subjudul penonton sangat singkat 2-4 kata (hanya untuk preset "kinetic_type" atau "quote_callout"). DILARANG menulis instruksi teknis seperti animasi/zoom/ikon/latar di visualCue.
-- "motionPreset": variasi dinamis sepanjang video dari: "kinetic_type", "flowchart", "stat_counter", "split_compare", "photo_showcase", "checklist", "quote_callout". DILARANG memakai preset yang sama pada 2 scene berturut-turut agar komposisi panggung terus berganti.
+- "motionPreset": ${
+    isClayMovie
+      ? 'untuk film pendek claymation, utamakan "kinetic_type" atau "quote_callout" (kecuali adegan memang butuh "photo_showcase"). Hindari "checklist", "flowchart", atau "stat_counter" agar adegan tidak berubah jadi slide presentasi.'
+      : 'variasi dinamis sepanjang video dari: "kinetic_type", "flowchart", "stat_counter", "split_compare", "photo_showcase", "checklist", "quote_callout". DILARANG memakai preset yang sama pada 2 scene berturut-turut agar komposisi panggung terus berganti.'
+  }
 - "illustration2d": pilih satu ID motif vektor paling relevan dari: "cat_box", "cozy_bed", "note_question", "stress_corner", "shield_wall", "heat_warm", "laptop_tabs", "clock_timer", "coffee_steam", "food_promo", "chart_growth", "lightbulb_idea", "brain_focus", "phone_viral", "money_save", "rocket_boost", "science_flask", "megaphone_cta", "heart_care", "book_story".
 - "sceneMood": selingi secara alami di antara "paper", "dusk", "night" agar visual kontras antar scene.
 - "statValue" & "statLabel": isi angka/fakta singkat + label 2-4 kata jika "motionPreset" adalah "stat_counter" (atau "" bila bukan).
