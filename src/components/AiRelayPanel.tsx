@@ -1,5 +1,16 @@
-import { ChangeEvent, useState } from "react";
-import { Check, ClipboardCopy, ClipboardPaste, Eye, EyeOff, FileUp, X } from "lucide-react";
+import { ChangeEvent, useMemo, useState } from "react";
+import {
+  Check,
+  ClipboardCopy,
+  ClipboardPaste,
+  Download,
+  Eye,
+  EyeOff,
+  FileUp,
+  Scissors,
+  X,
+} from "lucide-react";
+import { downloadPromptTxt, splitPromptIntoTwoParts } from "../utils/promptRelayHelper";
 
 interface AiRelayPanelProps {
   title: string;
@@ -19,19 +30,26 @@ export function AiRelayPanel({
   onClose,
 }: AiRelayPanelProps) {
   const [selectedAgent, setSelectedAgent] = useState<(typeof AI_AGENTS)[number]>("Gemini");
-  const [copied, setCopied] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<"full" | "part1" | "part2" | null>(null);
   const [showPromptPreview, setShowPromptPreview] = useState(false);
   const [pastedText, setPastedText] = useState("");
   const [parseError, setParseError] = useState<string | null>(null);
 
-  const handleCopyPrompt = async () => {
+  const splitParts = useMemo(() => splitPromptIntoTwoParts(promptText), [promptText]);
+
+  const copyString = async (key: "full" | "part1" | "part2", text: string) => {
     try {
-      await navigator.clipboard.writeText(promptText);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2500);
     } catch {
       setShowPromptPreview(true);
     }
+  };
+
+  const handleDownloadPrompt = () => {
+    const slug = title.toLowerCase().includes("naskah") ? "prompt-naskah" : "prompt-ide";
+    downloadPromptTxt(promptText, `galore-motion-${slug}`);
   };
 
   const tryApply = (text: string) => {
@@ -94,46 +112,93 @@ export function AiRelayPanel({
       </div>
 
       {/* Step A: Copy Prompt Bar */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#11182c] p-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {AI_AGENTS.map((ag) => (
+      <div className="mt-4 space-y-2.5 rounded-xl border border-white/10 bg-[#11182c] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {AI_AGENTS.map((ag) => (
+              <button
+                key={ag}
+                type="button"
+                onClick={() => setSelectedAgent(ag)}
+                className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                  selectedAgent === ag
+                    ? "border-[#00f0ff] bg-[#00f0ff] text-[#060913] shadow-[0_0_12px_rgba(0,240,255,0.35)]"
+                    : "border-white/10 bg-[#0a0f1d] text-[#94a3b8] hover:border-white/25 hover:text-[#f1f5f9]"
+                }`}
+              >
+                {ag}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              key={ag}
               type="button"
-              onClick={() => setSelectedAgent(ag)}
-              className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
-                selectedAgent === ag
-                  ? "border-[#00f0ff] bg-[#00f0ff] text-[#060913] shadow-[0_0_12px_rgba(0,240,255,0.35)]"
-                  : "border-white/10 bg-[#0a0f1d] text-[#94a3b8] hover:border-white/25 hover:text-[#f1f5f9]"
+              onClick={() => setShowPromptPreview((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0a0f1d] px-3 py-1.5 text-xs font-bold text-[#f1f5f9] hover:border-[#00f0ff]/60"
+            >
+              {showPromptPreview ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              {showPromptPreview ? "Tutup Prompt" : "Lihat Prompt"}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadPrompt}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#facc15]/45 bg-[#0a0f1d] px-3 py-1.5 text-xs font-bold text-[#fde047] transition hover:border-[#facc15] hover:bg-[#facc15]/10 whitespace-nowrap"
+              title="Simpan prompt jadi file .txt lalu upload ke chat Claude agar tidak terpotong"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Unduh .txt
+            </button>
+
+            <button
+              type="button"
+              onClick={() => copyString("full", promptText)}
+              className={`galore-btn inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold whitespace-nowrap shrink-0 ${
+                copiedKey === "full"
+                  ? "border-[#22ff88]/60 bg-[#22ff88] text-[#060913]"
+                  : "border-[#00f0ff]/60 bg-[#00f0ff] text-[#060913]"
               }`}
             >
-              {ag}
+              {copiedKey === "full" ? <Check className="h-3.5 w-3.5" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
+              {copiedKey === "full" ? `Prompt Disalin untuk ${selectedAgent}` : `Salin Prompt (${selectedAgent})`}
             </button>
-          ))}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowPromptPreview((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0a0f1d] px-3 py-1.5 text-xs font-bold text-[#f1f5f9] hover:border-[#00f0ff]/60"
-          >
-            {showPromptPreview ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-            {showPromptPreview ? "Tutup Prompt" : "Lihat Prompt"}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleCopyPrompt}
-            className={`galore-btn inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold whitespace-nowrap shrink-0 ${
-              copied
-                ? "border-[#22ff88]/60 bg-[#22ff88] text-[#060913]"
-                : "border-[#00f0ff]/60 bg-[#00f0ff] text-[#060913]"
-            }`}
-          >
-            {copied ? <Check className="h-3.5 w-3.5" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
-            {copied ? `Prompt Disalin untuk ${selectedAgent}` : `Salin Prompt (${selectedAgent})`}
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5 text-[11px]">
+          <span className="inline-flex items-center gap-1.5 text-[#94a3b8]">
+            <Scissors className="h-3.5 w-3.5 shrink-0 text-[#00f0ff]" />
+            <span>
+              Kena limit tempel di {selectedAgent}? Pakai <strong className="text-[#fde047]">Unduh .txt</strong> lalu upload ke chat, atau kirim bertahap:
+            </span>
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => copyString("part1", splitParts.part1)}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition whitespace-nowrap ${
+                copiedKey === "part1"
+                  ? "border-[#22ff88]/60 bg-[#22ff88]/20 text-[#22ff88]"
+                  : "border-white/15 bg-[#0a0f1d] text-[#cbd5e1] hover:border-[#00f0ff] hover:text-[#00f0ff]"
+              }`}
+            >
+              {copiedKey === "part1" ? <Check className="h-3 w-3" /> : <ClipboardCopy className="h-3 w-3" />}
+              {copiedKey === "part1" ? "Bagian 1 Tersalin!" : "Salin Bagian 1"}
+            </button>
+            <button
+              type="button"
+              onClick={() => copyString("part2", splitParts.part2)}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition whitespace-nowrap ${
+                copiedKey === "part2"
+                  ? "border-[#22ff88]/60 bg-[#22ff88]/20 text-[#22ff88]"
+                  : "border-white/15 bg-[#0a0f1d] text-[#cbd5e1] hover:border-[#00f0ff] hover:text-[#00f0ff]"
+              }`}
+            >
+              {copiedKey === "part2" ? <Check className="h-3 w-3" /> : <ClipboardCopy className="h-3 w-3" />}
+              {copiedKey === "part2" ? "Bagian 2 Tersalin!" : "Salin Bagian 2"}
+            </button>
+          </div>
         </div>
       </div>
 
