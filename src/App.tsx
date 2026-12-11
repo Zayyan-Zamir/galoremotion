@@ -12,6 +12,7 @@ import { StepScriptAudio } from "./components/StepScriptAudio";
 import { StepTopicIdeas } from "./components/StepTopicIdeas";
 import { TrialExpiredView } from "./components/TrialExpiredView";
 import { TrialLoginView } from "./components/TrialLoginView";
+import { UserProfileMenu } from "./components/UserProfileMenu";
 import { BUILTIN_STYLES, createBlankProject } from "./data/presets";
 import {
   auth,
@@ -30,11 +31,28 @@ const LEGACY_STORAGE_KEY = "satset_motion_projects_v1";
 const MEMBER_SESSION_KEY = "galore_motion_member_v1";
 const TRIAL_EXPORTS_STORAGE_KEY = "galore_motion_trial_exports_v1";
 const TRIAL_STARTED_STORAGE_KEY = "galore_motion_trial_started_v1";
+const USAGE_STATS_STORAGE_KEY = "galore_motion_usage_stats_v1";
 const TRIAL_DURATION_MS = 3 * 24 * 60 * 60 * 1000;
+
+function getCurrentMonthKey(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function getCurrentDayKey(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 function mapFirebaseAuthError(err: unknown): string {
   const code = (err as { code?: string })?.code || "";
   const msg = err instanceof Error ? err.message : String(err);
+  if (code === "auth/unauthorized-domain" || msg.includes("auth/unauthorized-domain")) {
+    const host = typeof window !== "undefined" ? window.location.hostname : "";
+    return host
+      ? `Domain "${host}" belum didaftarkan di Firebase Authentication → Settings → Authorized domains.`
+      : "Domain situs ini belum didaftarkan di Firebase Authentication → Authorized domains.";
+  }
   if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
     return "Jendela login Google ditutup sebelum selesai.";
   }
@@ -153,6 +171,35 @@ export default function App() {
   });
 
   const [trialJustExportedThisVisit, setTrialJustExportedThisVisit] = useState(false);
+  const [usageStats, setUsageStats] = useState<{
+    monthKey: string;
+    monthlyExports: number;
+    dayKey: string;
+    aiToday: number;
+  }>(() => {
+    const mKey = getCurrentMonthKey();
+    const dKey = getCurrentDayKey();
+    try {
+      const raw = localStorage.getItem(USAGE_STATS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          monthKey?: string;
+          monthlyExports?: number;
+          dayKey?: string;
+          aiToday?: number;
+        };
+        return {
+          monthKey: mKey,
+          monthlyExports: parsed.monthKey === mKey ? Number(parsed.monthlyExports) || 0 : 0,
+          dayKey: dKey,
+          aiToday: parsed.dayKey === dKey ? Number(parsed.aiToday) || 0 : 0,
+        };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return { monthKey: mKey, monthlyExports: 0, dayKey: dKey, aiToday: 0 };
+  });
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [urlQuery, setUrlQuery] = useState(() =>
@@ -334,6 +381,32 @@ export default function App() {
       // ignore quota errors
     }
   }, [trialExportsUsed]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(USAGE_STATS_STORAGE_KEY, JSON.stringify(usageStats));
+    } catch {
+      // ignore quota errors
+    }
+  }, [usageStats]);
+
+  const incrementMonthlyExports = () => {
+    const mKey = getCurrentMonthKey();
+    setUsageStats((prev) => ({
+      ...prev,
+      monthKey: mKey,
+      monthlyExports: (prev.monthKey === mKey ? prev.monthlyExports : 0) + 1,
+    }));
+  };
+
+  const incrementAiGeneratesToday = () => {
+    const dKey = getCurrentDayKey();
+    setUsageStats((prev) => ({
+      ...prev,
+      dayKey: dKey,
+      aiToday: (prev.dayKey === dKey ? prev.aiToday : 0) + 1,
+    }));
+  };
 
   const activeProject = useMemo(
     () => projects.find((p) => p.id === activeProjectId) || projects[0],
@@ -517,6 +590,7 @@ export default function App() {
         ...(data.artDirectorStyle ? { artDirectorStyle: data.artDirectorStyle } : {}),
         title: idea?.title || activeProject.title,
       });
+      incrementAiGeneratesToday();
       setStep(2);
     } catch (err) {
       setScriptError(err instanceof Error ? err.message : "Gagal menyusun naskah.");
@@ -686,38 +760,71 @@ export default function App() {
             </nav>
           )}
 
-          {/* Zone 3: Single Primary Action */}
-          {view === "studio" && !showTrialExpiredScreen ? (
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(true)}
-              className="galore-btn inline-flex items-center gap-1.5 rounded-xl border-[#00f0ff]/35 bg-[#141c31] px-2.5 py-1.5 text-[11px] font-extrabold text-[#f1f5f9] hover:border-[#00f0ff] whitespace-nowrap shrink-0 sm:gap-2 sm:px-4 sm:py-2 sm:text-xs"
-            >
-              <FolderOpen className="h-3.5 w-3.5 text-[#00f0ff] sm:h-4 sm:w-4" />
-              Proyek Saya
-            </button>
-          ) : showTrialExpiredScreen ? (
-            <button
-              type="button"
-              onClick={() => {
-                setCheckoutTab("login");
-                setCheckoutOpen(true);
-              }}
-              className="galore-btn inline-flex items-center gap-1.5 rounded-xl border-[#00f0ff]/60 bg-[#00f0ff] px-2.5 py-1.5 text-[11px] font-extrabold text-[#060913] whitespace-nowrap shrink-0 sm:gap-2 sm:px-4 sm:py-2 sm:text-xs"
-            >
-              <Crown className="h-3.5 w-3.5" />
-              Masuk Member
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => openStudioView(1)}
-              className="galore-btn inline-flex items-center gap-1.5 rounded-xl border-[#00f0ff]/60 bg-[#00f0ff] px-2.5 py-1.5 text-[11px] font-extrabold text-[#060913] shadow-[0_0_16px_rgba(0,240,255,0.4)] whitespace-nowrap shrink-0 sm:gap-2 sm:px-4 sm:py-2 sm:text-xs"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              {tier === "member" ? "Masuk Studio" : "Buka Studio"}
-            </button>
-          )}
+          {/* Zone 3: Primary Action + Signed-in Profile Menu */}
+          <div className="flex items-center gap-2 shrink-0">
+            {view === "studio" && !showTrialExpiredScreen ? (
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                className="galore-btn inline-flex items-center gap-1.5 rounded-xl border-[#00f0ff]/35 bg-[#141c31] px-2.5 py-1.5 text-[11px] font-extrabold text-[#f1f5f9] hover:border-[#00f0ff] whitespace-nowrap shrink-0 sm:gap-2 sm:px-4 sm:py-2 sm:text-xs"
+              >
+                <FolderOpen className="h-3.5 w-3.5 text-[#00f0ff] sm:h-4 sm:w-4" />
+                Proyek Saya
+              </button>
+            ) : showTrialExpiredScreen ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setCheckoutTab("login");
+                  setCheckoutOpen(true);
+                }}
+                className="galore-btn inline-flex items-center gap-1.5 rounded-xl border-[#00f0ff]/60 bg-[#00f0ff] px-2.5 py-1.5 text-[11px] font-extrabold text-[#060913] whitespace-nowrap shrink-0 sm:gap-2 sm:px-4 sm:py-2 sm:text-xs"
+              >
+                <Crown className="h-3.5 w-3.5" />
+                Masuk Member
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openStudioView(1)}
+                className="galore-btn inline-flex items-center gap-1.5 rounded-xl border-[#00f0ff]/60 bg-[#00f0ff] px-2.5 py-1.5 text-[11px] font-extrabold text-[#060913] shadow-[0_0_16px_rgba(0,240,255,0.4)] whitespace-nowrap shrink-0 sm:gap-2 sm:px-4 sm:py-2 sm:text-xs"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {tier === "member" ? "Masuk Studio" : "Buka Studio"}
+              </button>
+            )}
+
+            {(memberSession || firebaseUser) && !isTrialLoginRequired && (
+              <UserProfileMenu
+                displayName={
+                  memberSession?.fullName ||
+                  firebaseUser?.displayName ||
+                  firebaseUser?.email?.split("@")[0] ||
+                  "Kreator"
+                }
+                email={memberSession?.email || firebaseUser?.email || ""}
+                tier={tier}
+                memberSession={memberSession}
+                trialDaysLeft={trialDaysLeft}
+                trialExportsUsed={trialExportsUsed}
+                monthlyExportsCount={
+                  usageStats.monthKey === getCurrentMonthKey() ? usageStats.monthlyExports : 0
+                }
+                aiGeneratesToday={
+                  usageStats.dayKey === getCurrentDayKey() ? usageStats.aiToday : 0
+                }
+                onUpgradeToMember={() => handleRequestPaidMember("yearly")}
+                onGoConfirmation={() => openConfirmationView()}
+                onLogout={() => {
+                  if (tier === "member") {
+                    handleLogoutMember();
+                  } else {
+                    void handleLogoutTrial();
+                  }
+                }}
+              />
+            )}
+          </div>
         </header>
 
         {/* Mobile Stepper in Studio */}
@@ -965,6 +1072,7 @@ export default function App() {
                 trialExportsUsed={trialExportsUsed}
                 onExportCompleted={() => {
                   setTrialJustExportedThisVisit(true);
+                  incrementMonthlyExports();
                   if (tier === "trial") {
                     setTrialExportsUsed((n) => n + 1);
                     if (firebaseUser) {

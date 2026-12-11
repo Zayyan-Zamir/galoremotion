@@ -1989,6 +1989,53 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
     });
   });
 
+  // 5b. User Feedback & Feature Suggestions
+  app.post("/api/feedback", (req: Request, res: Response) => {
+    const body = req.body ?? {};
+    const rawCategory = String(body.category || "saran").trim().toLowerCase();
+    const category =
+      rawCategory === "bug" || rawCategory === "lainnya" ? rawCategory : "saran";
+    const message = String(body.message || "").trim().slice(0, 1200);
+    const email = String(body.email || "").trim().toLowerCase().slice(0, 160);
+    const name = String(body.name || "Kreator").trim().slice(0, 80);
+
+    if (message.length < 5) {
+      res.status(400).json({ error: "Tulis masukan atau saran minimal 5 karakter." });
+      return;
+    }
+
+    try {
+      if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+      }
+      const feedbackFile = path.join(DATA_DIR, "feedback.json");
+      let list: unknown[] = [];
+      if (fs.existsSync(feedbackFile)) {
+        try {
+          const parsed = JSON.parse(fs.readFileSync(feedbackFile, "utf8"));
+          if (Array.isArray(parsed)) list = parsed;
+        } catch {
+          list = [];
+        }
+      }
+      list.unshift({
+        id: `fb-${Date.now()}-${crypto.randomBytes(2).toString("hex")}`,
+        category,
+        message,
+        email,
+        name,
+        createdAt: Date.now(),
+      });
+      if (list.length > 500) list = list.slice(0, 500);
+      const tmp = `${feedbackFile}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(list, null, 2), "utf8");
+      fs.renameSync(tmp, feedbackFile);
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: "Gagal menyimpan masukan. Silakan coba lagi." });
+    }
+  });
+
   // 6. Register Paid Member Order (creates Payment Gateway invoice when configured, else manual bank transfer)
   app.post("/api/membership/register", async (req: Request, res: Response) => {
     const body = req.body ?? {};

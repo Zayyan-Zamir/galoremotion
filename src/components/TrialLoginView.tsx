@@ -179,9 +179,23 @@ export function TrialLoginView({
           {error && (
             <div
               role="alert"
-              className="rounded-xl border border-[#ff2e93]/55 bg-[#2a0c1d] px-3 py-2 text-xs font-bold text-[#ff8ac2]"
+              className="space-y-2 rounded-xl border border-[#ff2e93]/55 bg-[#2a0c1d] px-3 py-2.5 text-xs font-bold text-[#ff8ac2]"
             >
-              {error}
+              <p>{error}</p>
+              {error.includes("Authorized domains") && typeof window !== "undefined" && (
+                <div className="flex items-center justify-between gap-2 rounded-lg bg-[#160711] px-2.5 py-1.5 font-mono text-[11px] text-[#f1f5f9]">
+                  <span className="truncate">{window.location.hostname}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(window.location.hostname).catch(() => {});
+                    }}
+                    className="shrink-0 rounded bg-[#00f0ff] px-2 py-0.5 font-sans text-[10px] font-extrabold text-[#060913]"
+                  >
+                    Salin Domain
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
