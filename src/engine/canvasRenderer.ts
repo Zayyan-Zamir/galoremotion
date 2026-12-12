@@ -1,4 +1,4 @@
-import { CameraMotion, SceneItem, SubtitleStyle, VisualStyle } from "../types/motion";
+import { CameraMotion, SceneItem, SubtitlePosition, SubtitleStyle, VisualStyle, WatermarkPosition } from "../types/motion";
 import {
   clamp01,
   drawIllustration2d,
@@ -25,8 +25,11 @@ export interface RenderContextData {
   accentColor: string;
   brandName: string;
   subtitleStyle: SubtitleStyle;
+  subtitlePosition?: SubtitlePosition;
   subtitleScale?: number;
   illustration2dEnabled?: boolean;
+  watermarkText?: string;
+  watermarkPosition?: WatermarkPosition;
   loadedImages: Map<string, HTMLImageElement>;
   photoUrls: string[];
 }
@@ -1044,7 +1047,13 @@ function drawSubtitles(
 
   const minDim = Math.min(w, h);
   const maxW = w * 0.84;
-  const centerY = h * 0.875;
+
+  const pos = data.subtitlePosition || "bottom";
+  const isTop = pos.startsWith("top");
+  const isCenterY = pos.startsWith("center");
+  const centerY = isTop ? h * 0.14 : isCenterY ? h * 0.5 : h * 0.875;
+  const isLeft = pos.endsWith("_left");
+  const isRight = pos.endsWith("_right");
 
   ctx.save();
 
@@ -1094,8 +1103,15 @@ function drawSubtitles(
     const boxW = Math.min(maxW, widest + 42);
     const boxH = linesOfWords.length * lineH + 22;
 
+    let centerX = w / 2;
+    if (isLeft) {
+      centerX = Math.max(boxW / 2 + 24, w * 0.28);
+    } else if (isRight) {
+      centerX = Math.min(w - (boxW / 2 + 24), w * 0.72);
+    }
+
     if (isSticker) {
-      ctx.translate(w / 2, centerY);
+      ctx.translate(centerX, centerY);
       ctx.rotate(-0.02);
       // Warm cutout shadow + cream paper sticker strip
       ctx.fillStyle = "rgba(40, 30, 18, 0.25)";
@@ -1144,7 +1160,7 @@ function drawSubtitles(
       linesOfWords.forEach((ln, lineIdx) => {
         const ly = centerY - ((linesOfWords.length - 1) * lineH) / 2 + lineIdx * lineH;
         const lnW = ln.reduce((s, item, i) => s + item.width + (i > 0 ? spaceW : 0), 0);
-        let cursorX = w / 2 - lnW / 2;
+        let cursorX = centerX - lnW / 2;
 
         ln.forEach((item) => {
           const isCurrent = item.idx === activeWordIdx;
@@ -1189,7 +1205,7 @@ function drawSubtitles(
     }
 
     ctx.fillStyle = "rgba(8, 11, 20, 0.84)";
-    drawRoundedRect(ctx, (w - boxW) / 2, centerY - boxH / 2, boxW, boxH, 16);
+    drawRoundedRect(ctx, centerX - boxW / 2, centerY - boxH / 2, boxW, boxH, 16);
     ctx.fill();
 
     const activeContrastInk = getContrastOnHex(data.accentColor);
@@ -1197,7 +1213,7 @@ function drawSubtitles(
     linesOfWords.forEach((ln, lineIdx) => {
       const ly = centerY - ((linesOfWords.length - 1) * lineH) / 2 + lineIdx * lineH;
       const lnW = ln.reduce((s, item, i) => s + item.width + (i > 0 ? spaceW : 0), 0);
-      let cursorX = w / 2 - lnW / 2;
+      let cursorX = centerX - lnW / 2;
 
       ln.forEach((item) => {
         const isCurrent = item.idx === activeWordIdx;
@@ -1255,16 +1271,23 @@ function drawSubtitles(
   const boxH = lines.length * lineH + 24;
   const widest = Math.max(...lines.map((l) => ctx.measureText(l).width), 120);
 
+  let centerX = w / 2;
+  if (isLeft) {
+    centerX = Math.max(widest / 2 + 28, w * 0.28);
+  } else if (isRight) {
+    centerX = Math.min(w - (widest / 2 + 28), w * 0.72);
+  }
+
   if (data.subtitleStyle === "boxed") {
     const boxW = Math.min(maxW, widest + 42);
     ctx.fillStyle = data.style.isDark ? "rgba(255,255,255,0.95)" : "rgba(24,20,18,0.9)";
-    drawRoundedRect(ctx, (w - boxW) / 2, centerY - boxH / 2, boxW, boxH, 14);
+    drawRoundedRect(ctx, centerX - boxW / 2, centerY - boxH / 2, boxW, boxH, 14);
     ctx.fill();
     ctx.fillStyle = data.style.isDark ? "#111827" : "#FFFFFF";
   } else if (data.subtitleStyle === "handwritten") {
     const boxW = Math.min(maxW, widest + 40);
     ctx.fillStyle = data.style.isDark ? "rgba(15,23,42,0.84)" : "rgba(255,255,255,0.92)";
-    drawRoundedRect(ctx, (w - boxW) / 2, centerY - boxH / 2, boxW, boxH, 16);
+    drawRoundedRect(ctx, centerX - boxW / 2, centerY - boxH / 2, boxW, boxH, 16);
     ctx.fill();
     ctx.strokeStyle = data.accentColor;
     ctx.lineWidth = 2;
@@ -1275,7 +1298,7 @@ function drawSubtitles(
     ctx.shadowColor = `${data.accentColor}88`;
     ctx.shadowBlur = 18;
     ctx.fillStyle = "rgba(6, 9, 19, 0.9)";
-    drawRoundedRect(ctx, (w - boxW) / 2, centerY - boxH / 2, boxW, boxH, boxH / 2);
+    drawRoundedRect(ctx, centerX - boxW / 2, centerY - boxH / 2, boxW, boxH, boxH / 2);
     ctx.fill();
     ctx.shadowColor = "transparent";
     ctx.strokeStyle = data.accentColor;
@@ -1285,7 +1308,7 @@ function drawSubtitles(
   } else if (data.subtitleStyle === "glass_blur") {
     const boxW = Math.min(maxW, widest + 44);
     ctx.fillStyle = data.style.isDark ? "rgba(255, 255, 255, 0.14)" : "rgba(255, 255, 255, 0.78)";
-    drawRoundedRect(ctx, (w - boxW) / 2, centerY - boxH / 2, boxW, boxH, 16);
+    drawRoundedRect(ctx, centerX - boxW / 2, centerY - boxH / 2, boxW, boxH, 16);
     ctx.fill();
     ctx.strokeStyle = data.style.isDark ? "rgba(255, 255, 255, 0.34)" : "rgba(15, 23, 42, 0.16)";
     ctx.lineWidth = 1.5;
@@ -1293,7 +1316,7 @@ function drawSubtitles(
     ctx.fillStyle = data.style.inkColor;
   } else if (data.subtitleStyle === "typewriter") {
     const boxW = Math.min(maxW, widest + 44);
-    const bx = (w - boxW) / 2;
+    const bx = centerX - boxW / 2;
     const by = centerY - boxH / 2;
     ctx.fillStyle = "rgba(10, 15, 30, 0.92)";
     drawRoundedRect(ctx, bx, by, boxW, boxH, 10);
@@ -1308,13 +1331,13 @@ function drawSubtitles(
       ctx.miterLimit = 2;
       ctx.strokeStyle = "#09090B";
       ctx.lineWidth = Math.max(4.5, fontSize * 0.22);
-      ctx.strokeText(line, w / 2, ly);
+      ctx.strokeText(line, centerX, ly);
       if (data.subtitleStyle === "outline_bold") {
         ctx.fillStyle = data.accentColor;
-        ctx.fillText(line, w / 2 + 2, ly + 2);
+        ctx.fillText(line, centerX + 2, ly + 2);
       }
       ctx.fillStyle = data.subtitleStyle === "yellow_cinema" ? "#FACC15" : "#FFFFFF";
-      ctx.fillText(line, w / 2, ly);
+      ctx.fillText(line, centerX, ly);
     });
     ctx.restore();
     return;
@@ -1324,7 +1347,7 @@ function drawSubtitles(
 
   lines.forEach((line, idx) => {
     const ly = centerY - ((lines.length - 1) * lineH) / 2 + idx * lineH;
-    ctx.fillText(line, w / 2, ly);
+    ctx.fillText(line, centerX, ly);
   });
   ctx.restore();
 }
@@ -2062,6 +2085,166 @@ export function renderMotionFrame(
       });
       ctx.restore();
     }
+  } else if (preset === "chat_bubble") {
+    // POV / Chat HP preset: Smartphone Chat UI (Viral TikTok/Shorts Chat POV)
+    const phoneW = Math.min(contentW * 0.95, isWide ? w * 0.46 : contentW);
+    const phoneH = Math.min(contentH * 0.88, h * 0.62);
+    const phoneX = centerX - phoneW / 2;
+    const phoneY = centerY - phoneH / 2;
+
+    ctx.save();
+    ctx.globalAlpha = entry;
+
+    // Card background
+    drawStyledCard(ctx, phoneX, phoneY, phoneW, phoneH, 24, style, accentColor);
+
+    // Chat Header Bar
+    const headerH = Math.max(48, Math.round(minDim * 0.08));
+    ctx.fillStyle = style.isDark ? "rgba(255, 255, 255, 0.06)" : "rgba(0, 0, 0, 0.04)";
+    drawRoundedRect(ctx, phoneX, phoneY, phoneW, headerH, 24);
+    ctx.fill();
+
+    // Divider line below header
+    ctx.strokeStyle = style.isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.08)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(phoneX, phoneY + headerH);
+    ctx.lineTo(phoneX + phoneW, phoneY + headerH);
+    ctx.stroke();
+
+    // Avatar Circle
+    const avatarR = Math.max(14, Math.round(headerH * 0.32));
+    const avatarX = phoneX + 24 + avatarR;
+    const avatarY = phoneY + headerH / 2;
+    ctx.fillStyle = accentColor;
+    ctx.beginPath();
+    ctx.arc(avatarX, avatarY, avatarR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Online indicator green dot
+    ctx.fillStyle = "#22c55e";
+    ctx.beginPath();
+    ctx.arc(avatarX + avatarR * 0.7, avatarY + avatarR * 0.7, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Contact Title / Cue
+    const contactName = (cleanStageCue(scene.visualCue) || data.brandName || "Teman Chat").slice(0, 22);
+    ctx.fillStyle = style.inkColor;
+    ctx.font = `700 ${Math.max(13, Math.round(minDim * 0.032))}px "Plus Jakarta Sans", sans-serif`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(contactName, avatarX + avatarR + 12, avatarY - 6);
+
+    ctx.fillStyle = "#22c55e";
+    ctx.font = `600 ${Math.max(10, Math.round(minDim * 0.022))}px "Plus Jakarta Sans", sans-serif`;
+    ctx.fillText("Online", avatarX + avatarR + 12, avatarY + 10);
+
+    // Chat bubbles container
+    const bodyTop = phoneY + headerH + 18;
+    const maxBubbleW = phoneW - 48;
+
+    // Bubble 1: Incoming message (Left) containing scene.headline
+    const bubble1Anim = clamp01(easeOutBack((progress - 0.08) / 0.28));
+    if (bubble1Anim > 0) {
+      ctx.save();
+      ctx.globalAlpha = bubble1Anim;
+      const b1Font = Math.max(14, Math.round(minDim * 0.038));
+      ctx.font = `600 ${b1Font}px "Plus Jakarta Sans", sans-serif`;
+      const b1Lines = wrapText(ctx, scene.headline, maxBubbleW - 32).slice(0, 3);
+      const b1LineH = b1Font * 1.3;
+      const b1W = Math.min(maxBubbleW, Math.max(90, ...b1Lines.map((l) => ctx.measureText(l).width)) + 32);
+      const b1H = b1Lines.length * b1LineH + 28;
+      const b1X = phoneX + 18;
+      const b1Y = bodyTop + (1 - bubble1Anim) * 12;
+
+      ctx.fillStyle = style.isDark ? "rgba(30, 41, 59, 0.9)" : "rgba(241, 245, 249, 0.95)";
+      drawRoundedRect(ctx, b1X, b1Y, b1W, b1H, 16);
+      ctx.fill();
+      ctx.strokeStyle = style.isDark ? "rgba(255, 255, 255, 0.1)" : "rgba(0, 0, 0, 0.06)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = style.inkColor;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      b1Lines.forEach((ln, idx) => {
+        ctx.fillText(ln, b1X + 16, b1Y + 16 + idx * b1LineH + b1Font * 0.4);
+      });
+
+      ctx.fillStyle = style.mutedColor;
+      ctx.font = `500 ${Math.max(9, Math.round(minDim * 0.02))}px "Plus Jakarta Sans", sans-serif`;
+      ctx.textAlign = "right";
+      ctx.fillText("10:24", b1X + b1W - 12, b1Y + b1H - 10);
+      ctx.restore();
+
+      // Bubble 2: Outgoing reply (Right) containing emphasis or bullets[0] or reply
+      const replyText =
+        scene.emphasis ||
+        (Array.isArray(scene.bullets) && scene.bullets.length > 0 ? scene.bullets[0] : "") ||
+        "Gimana kelanjutannya?";
+
+      const bubble2Anim = clamp01(easeOutBack((progress - 0.28) / 0.28));
+      if (bubble2Anim > 0 && replyText) {
+        ctx.save();
+        ctx.globalAlpha = bubble2Anim;
+        const b2Font = Math.max(14, Math.round(minDim * 0.038));
+        ctx.font = `700 ${b2Font}px "Plus Jakarta Sans", sans-serif`;
+        const b2Lines = wrapText(ctx, replyText, maxBubbleW - 36).slice(0, 2);
+        const b2LineH = b2Font * 1.3;
+        const b2W = Math.min(maxBubbleW, Math.max(90, ...b2Lines.map((l) => ctx.measureText(l).width)) + 36);
+        const b2H = b2Lines.length * b2LineH + 28;
+        const b2X = phoneX + phoneW - b2W - 18;
+        const b2Y = b1Y + b1H + 16 + (1 - bubble2Anim) * 12;
+
+        ctx.fillStyle = accentColor;
+        drawRoundedRect(ctx, b2X, b2Y, b2W, b2H, 16);
+        ctx.fill();
+
+        const replyContrast = getContrastOnHex(accentColor);
+        ctx.fillStyle = replyContrast;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        b2Lines.forEach((ln, idx) => {
+          ctx.fillText(ln, b2X + 16, b2Y + 16 + idx * b2LineH + b2Font * 0.4);
+        });
+
+        ctx.fillStyle = replyContrast === "#FFFFFF" ? "rgba(255,255,255,0.75)" : "rgba(0,0,0,0.65)";
+        ctx.font = `600 ${Math.max(9, Math.round(minDim * 0.02))}px "Plus Jakarta Sans", sans-serif`;
+        ctx.textAlign = "right";
+        ctx.fillText("10:25 ✓✓", b2X + b2W - 12, b2Y + b2H - 10);
+        ctx.restore();
+
+        // Bubble 3: Optional follow-up punchline or 2nd bullet
+        if (Array.isArray(scene.bullets) && scene.bullets.length > 1) {
+          const bubble3Anim = clamp01(easeOutBack((progress - 0.48) / 0.28));
+          if (bubble3Anim > 0) {
+            ctx.save();
+            ctx.globalAlpha = bubble3Anim;
+            const b3Text = scene.bullets[1];
+            const b3Lines = wrapText(ctx, b3Text, maxBubbleW - 32).slice(0, 2);
+            const b3W = Math.min(maxBubbleW, Math.max(90, ...b3Lines.map((l) => ctx.measureText(l).width)) + 32);
+            const b3H = b3Lines.length * b1LineH + 28;
+            const b3X = phoneX + 18;
+            const b3Y = b2Y + b2H + 16;
+
+            ctx.fillStyle = style.isDark ? "rgba(30, 41, 59, 0.9)" : "rgba(241, 245, 249, 0.95)";
+            drawRoundedRect(ctx, b3X, b3Y, b3W, b3H, 16);
+            ctx.fill();
+
+            ctx.fillStyle = style.inkColor;
+            ctx.font = `600 ${b1Font}px "Plus Jakarta Sans", sans-serif`;
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            b3Lines.forEach((ln, idx) => {
+              ctx.fillText(ln, b3X + 16, b3Y + 16 + idx * b1LineH + b1Font * 0.4);
+            });
+            ctx.restore();
+          }
+        }
+      }
+    }
+
+    ctx.restore();
   } else {
     // kinetic_type or quote_callout: 6 Distinct Alternating Stage Compositions!
     const isQuote = preset === "quote_callout";
@@ -2513,4 +2696,71 @@ export function renderMotionFrame(
 
   ctx.restore();
   drawSubtitles(ctx, w, h, safeData);
+  drawWatermark(ctx, w, h, safeData);
+}
+
+function drawWatermark(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  data: RenderContextData
+) {
+  const text = typeof data.watermarkText === "string" ? data.watermarkText.trim() : "";
+  if (!text) return;
+
+  const pos = data.watermarkPosition || "bottom_right";
+  const minDim = Math.min(w, h);
+  const fontSize = Math.max(12, Math.round(minDim * 0.026));
+
+  ctx.save();
+  ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+  ctx.textBaseline = "middle";
+
+  const paddingX = 14;
+  const paddingY = 7;
+  const textW = ctx.measureText(text).width;
+  const dotR = 3.5;
+  const pillW = textW + paddingX * 2 + dotR * 2 + 6;
+  const pillH = fontSize + paddingY * 2;
+  const margin = Math.max(16, Math.round(minDim * 0.03));
+
+  let pillX = w - pillW - margin;
+  let pillY = h - pillH - margin;
+
+  if (pos === "top_left") {
+    pillX = margin;
+    pillY = margin;
+  } else if (pos === "top_right") {
+    pillX = w - pillW - margin;
+    pillY = margin;
+  } else if (pos === "bottom_left") {
+    pillX = margin;
+    pillY = h - pillH - margin;
+  } else {
+    // bottom_right
+    pillX = w - pillW - margin;
+    pillY = h - pillH - margin;
+  }
+
+  // Sleek translucent dark pill with subtle glow/border
+  ctx.fillStyle = "rgba(6, 9, 19, 0.72)";
+  drawRoundedRect(ctx, pillX, pillY, pillW, pillH, pillH / 2);
+  ctx.fill();
+
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.2)";
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // Accent pulse dot
+  ctx.fillStyle = data.accentColor || "#00f0ff";
+  ctx.beginPath();
+  ctx.arc(pillX + paddingX + dotR, pillY + pillH / 2, dotR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Watermark text
+  ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+  ctx.textAlign = "left";
+  ctx.fillText(text, pillX + paddingX + dotR * 2 + 6, pillY + pillH / 2 + 0.5);
+
+  ctx.restore();
 }

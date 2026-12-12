@@ -193,6 +193,7 @@ export function MotionPreviewPlayer({
     const sc = scenes[idx];
     if (sc?.audioDataUrl) {
       const audio = new Audio(sc.audioDataUrl);
+      audio.playbackRate = project.playbackSpeed || 1.0;
       const offsetWithinScene = Math.max(0, currentTime - (sceneRanges[idx]?.start ?? 0));
       if (offsetWithinScene > 0.15) {
         audio.currentTime = offsetWithinScene;
@@ -200,7 +201,7 @@ export function MotionPreviewPlayer({
       audio.play().catch(() => {});
       activeAudioRef.current = audio;
     }
-  }, [isPlaying, muted, activeSceneInfo.index, scenes, currentTime, sceneRanges]);
+  }, [isPlaying, muted, activeSceneInfo.index, scenes, currentTime, sceneRanges, project.playbackSpeed]);
 
   // Synchronized live SFX trigger
   useEffect(() => {
@@ -250,8 +251,11 @@ export function MotionPreviewPlayer({
       accentColor: project.brandAccentOverride || style.accentColor,
       brandName: project.brandName,
       subtitleStyle: project.subtitleStyle,
+      subtitlePosition: project.subtitlePosition,
       subtitleScale: project.subtitleScale,
       illustration2dEnabled: project.illustration2dEnabled,
+      watermarkText: project.watermarkText,
+      watermarkPosition: project.watermarkPosition,
       loadedImages,
       photoUrls: project.photos.map((p) => p.dataUrl),
     });
@@ -266,8 +270,11 @@ export function MotionPreviewPlayer({
     project.brandAccentOverride,
     project.brandName,
     project.subtitleStyle,
+    project.subtitlePosition,
     project.subtitleScale,
     project.illustration2dEnabled,
+    project.watermarkText,
+    project.watermarkPosition,
     project.photos,
     loadedImages,
   ]);

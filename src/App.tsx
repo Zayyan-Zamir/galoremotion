@@ -652,6 +652,34 @@ export default function App() {
     setActiveProjectId(copy.id);
   };
 
+  const handleCreateNextEpisode = () => {
+    if (!activeProject || trialProjectLimitReached) {
+      if (trialProjectLimitReached) setDrawerOpen(true);
+      return;
+    }
+    const nextEp = (activeProject.episodeNumber || 1) + 1;
+    const seriesTitle =
+      activeProject.seriesTitle?.trim() ||
+      activeProject.title.replace(/\s*—\s*Episode\s*\d+/i, "").trim() ||
+      "Seri Video";
+
+    const nextEpisodeProject: MotionProject = {
+      ...activeProject,
+      id: `proj-${Date.now()}`,
+      seriesTitle,
+      episodeNumber: nextEp,
+      title: `${seriesTitle} — Episode ${nextEp}`,
+      topic: `${seriesTitle} Episode ${nextEp}`,
+      scenes: [],
+      ideas: [],
+      selectedIdeaId: null,
+      updatedAt: Date.now(),
+    };
+    setProjects((prev) => [nextEpisodeProject, ...prev]);
+    setActiveProjectId(nextEpisodeProject.id);
+    setStep(1);
+  };
+
   const handleDeleteProject = (id: string) => {
     setProjects((prev) => {
       const filtered = prev.filter((p) => p.id !== id);
@@ -1068,6 +1096,7 @@ export default function App() {
                 onImportProject={handleImportProject}
                 trialProjectLimitReached={trialProjectLimitReached}
                 onDuplicateProject={handleDuplicateProject}
+                onCreateNextEpisode={handleCreateNextEpisode}
                 tier={tier}
                 trialExportsUsed={trialExportsUsed}
                 onExportCompleted={() => {

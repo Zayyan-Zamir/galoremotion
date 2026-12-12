@@ -70,6 +70,7 @@ interface StepScriptAudioProps {
 
 const MOTION_PRESETS: { id: MotionPreset; label: string }[] = [
   { id: "kinetic_type", label: "Teks Kinetik" },
+  { id: "chat_bubble", label: "POV / Chat HP" },
   { id: "photo_showcase", label: "Foto Produk" },
   { id: "checklist", label: "Checklist Poin" },
   { id: "flowchart", label: "Diagram Alur" },
@@ -128,6 +129,40 @@ export function StepScriptAudio({
   const [drawing2dSceneId, setDrawing2dSceneId] = useState<string | null>(null);
   const [isBatchGenerating, setIsBatchGenerating] = useState(false);
   const [isBatchDrawing2d, setIsBatchDrawing2d] = useState(false);
+  const [copiedHumanScript, setCopiedHumanScript] = useState(false);
+
+  const handleCopyHumanizedScript = async () => {
+    if (!project.scenes.length) return;
+    const humanized = project.scenes
+      .map((sc, idx) => {
+        let text = sc.narasi.trim();
+        text = text
+          .replace(/,\s*/g, " ... [jeda singkat] ")
+          .replace(/\.\s+/g, ". [napas] ")
+          .replace(/\?\s*/g, "? [jeda tanya] ")
+          .replace(/!\s*/g, "! [intonasi tegas] ");
+        return `[Scene ${idx + 1} - ${sc.headline || "Adegan"}]\n(Tempo: ${project.playbackSpeed || 1.0}x | Suasana: ${sc.sceneMood || "natural"}${sc.emphasis ? ` | Sorot: ${sc.emphasis}` : ""})\n"${text}"`;
+      })
+      .join("\n\n---\n\n");
+
+    const fullOutput = `# NASKAH BERSUARA MANUSIA — ${project.title || "Galore Motion"}
+${project.seriesTitle ? `(Seri: ${project.seriesTitle} · Episode ${project.episodeNumber || 1})\n` : ""}(Dioptimalkan untuk Google Gemini Studio / ElevenLabs / Voice AI dengan jeda napas & intonasi lisan alami)
+
+${humanized}
+
+=== PETUNJUK TTS ===
+- Tag [napas] / ... : Beri jeda 0.4 detik seperti tarikan napas manusia.
+- Tag [jeda singkat] : Beri jeda 0.2 detik agar tidak terdengar seperti robot.
+- Tag [intonasi tegas] : Tekankan kata sebelumnya dengan keyakinan.`;
+
+    try {
+      await navigator.clipboard.writeText(fullOutput);
+      setCopiedHumanScript(true);
+      setTimeout(() => setCopiedHumanScript(false), 2500);
+    } catch {
+      // fallback
+    }
+  };
 
   // Per-scene quick recording
   const [recordingSceneId, setRecordingSceneId] = useState<string | null>(null);
@@ -995,6 +1030,17 @@ export function StepScriptAudio({
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               type="button"
+              disabled={project.scenes.length === 0}
+              onClick={handleCopyHumanizedScript}
+              className="galore-btn inline-flex items-center gap-2 rounded-xl border border-[#22ff88]/40 bg-[#071912] px-4 py-2.5 text-xs font-extrabold text-[#22ff88] hover:bg-[#22ff88]/15 disabled:opacity-40 whitespace-nowrap shrink-0 transition"
+              title="Salin narasi dengan jeda napas [napas], jeda lisan, dan intonasi manusia untuk TTS / ElevenLabs"
+            >
+              {copiedHumanScript ? <CheckCircle2 className="h-4 w-4 text-[#22ff88]" /> : <Mic className="h-4 w-4 text-[#22ff88]" />}
+              {copiedHumanScript ? "Naskah Manusia Disalin!" : "🎭 Salin Naskah Suara Manusia"}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowScriptRelay((v) => !v)}
               className="galore-btn inline-flex items-center gap-2 rounded-xl border-white/20 bg-[#141c31] px-4 py-2.5 text-xs font-extrabold text-[#f1f5f9] hover:border-[#ff2e93] whitespace-nowrap shrink-0"
             >
@@ -1124,6 +1170,40 @@ export function StepScriptAudio({
                 <option value="edge">Suara Cepat Gratis (Tanpa Limit)</option>
               </select>
             </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-extrabold text-[#cbd5e1]">Tempo / Kecepatan Narasi:</span>
+              <div className="flex items-center gap-1.5">
+                {[
+                  { label: "0.85x", hint: "Santai", val: 0.85 },
+                  { label: "1.0x", hint: "Normal", val: 1.0 },
+                  { label: "1.1x", hint: "Reels/TikTok", val: 1.1 },
+                  { label: "1.2x", hint: "Kilat", val: 1.2 },
+                ].map((spd) => {
+                  const current = project.playbackSpeed || 1.0;
+                  const active = Math.abs(current - spd.val) < 0.04;
+                  return (
+                    <button
+                      key={spd.label}
+                      type="button"
+                      onClick={() => onUpdateProject({ playbackSpeed: spd.val })}
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                        active
+                          ? "border-[#22ff88] bg-[#22ff88] text-[#060913] shadow-[0_0_10px_rgba(34,255,136,0.3)]"
+                          : "border-white/15 bg-[#070912] text-[#94a3b8] hover:border-white/35 hover:text-white"
+                      }`}
+                    >
+                      {spd.label} <span className="text-[10px] opacity-75 font-normal">({spd.hint})</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <span className="text-[11px] font-semibold text-[#94a3b8]">
+              *Mengatur ritme dan tempo pemutaran narator video
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">

@@ -7,7 +7,8 @@ export type MotionPreset =
   | "split_compare"
   | "photo_showcase"
   | "checklist"
-  | "quote_callout";
+  | "quote_callout"
+  | "chat_bubble";
 
 export type PatternType =
   | "paper_grain"
@@ -259,6 +260,19 @@ export type SubtitleStyle =
   | "minimal"
   | "off";
 
+export type SubtitlePosition =
+  | "top_left"
+  | "top"
+  | "top_right"
+  | "center_left"
+  | "center"
+  | "center_right"
+  | "bottom_left"
+  | "bottom"
+  | "bottom_right";
+
+export type WatermarkPosition = "top_left" | "top_right" | "bottom_left" | "bottom_right";
+
 export type MusicMood = "none" | "lofi" | "upbeat" | "ambient";
 export type VoiceName = "Kore" | "Puck" | "Charon" | "Fenrir" | "Zephyr";
 export type TtsEngineMode = "auto" | "chatterbox" | "edge";
@@ -284,6 +298,13 @@ export interface MotionProject {
   brandAccentOverride: string;
   subtitleStyle: SubtitleStyle;
   subtitleScale?: number;
+  subtitlePosition?: SubtitlePosition;
+  watermarkText?: string;
+  watermarkPosition?: WatermarkPosition;
+  playbackSpeed?: number;
+  seriesTitle?: string;
+  episodeNumber?: number;
+  characterProfile?: string;
   voiceName: VoiceName;
   speakingStyle: string;
   ttsEngine?: TtsEngineMode;

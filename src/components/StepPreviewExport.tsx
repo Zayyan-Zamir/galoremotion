@@ -31,8 +31,10 @@ import {
   SceneItem,
   SceneMood,
   SfxCue,
+  SubtitlePosition,
   SubtitleStyle,
   VisualStyle,
+  WatermarkPosition,
 } from "../types/motion";
 import { postJson } from "../utils/apiClient";
 import {
@@ -78,6 +80,7 @@ interface StepPreviewExportProps {
   onImportProject?: (proj: MotionProject) => void;
   trialProjectLimitReached?: boolean;
   onDuplicateProject: () => void;
+  onCreateNextEpisode?: () => void;
   tier?: MembershipTier;
   trialExportsUsed?: number;
   onExportCompleted?: () => void;
@@ -102,6 +105,7 @@ export function StepPreviewExport({
   onImportProject,
   trialProjectLimitReached = false,
   onDuplicateProject,
+  onCreateNextEpisode,
   tier = "member",
   trialExportsUsed = 0,
   onExportCompleted,
@@ -981,6 +985,43 @@ export function StepPreviewExport({
                   })}
                 </div>
               </div>
+
+              {/* 9-Position Subtitle Grid */}
+              <div className="mt-3 border-t border-white/10 pt-3">
+                <span className="mb-1.5 block text-[11px] font-bold text-[#94a3b8]">
+                  Posisi Subtitle (Grid 9 Posisi Layar)
+                </span>
+                <div className="grid grid-cols-3 gap-1.5 max-w-[320px]">
+                  {[
+                    { pos: "top_left", label: "↖ Kiri Atas" },
+                    { pos: "top", label: "↑ Tengah Atas" },
+                    { pos: "top_right", label: "↗ Kanan Atas" },
+                    { pos: "center_left", label: "← Kiri Tengah" },
+                    { pos: "center", label: "• Tengah Layar" },
+                    { pos: "center_right", label: "→ Kanan Tengah" },
+                    { pos: "bottom_left", label: "↙ Kiri Bawah" },
+                    { pos: "bottom", label: "↓ Bawah (Standar)" },
+                    { pos: "bottom_right", label: "↘ Kanan Bawah" },
+                  ].map((item) => {
+                    const active = (project.subtitlePosition || "bottom") === item.pos;
+                    return (
+                      <button
+                        key={item.pos}
+                        type="button"
+                        onClick={() => onUpdateProject({ subtitlePosition: item.pos as SubtitlePosition })}
+                        className={`rounded-lg border px-2 py-1.5 text-[10px] font-bold transition text-center ${
+                          active
+                            ? "border-[#00f0ff] bg-[#00f0ff] text-[#060913] shadow-[0_0_10px_rgba(0,240,255,0.4)]"
+                            : "border-white/15 bg-[#070912] text-[#94a3b8] hover:border-white/35 hover:text-white"
+                        }`}
+                        title={item.label}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           )}
 
@@ -1034,6 +1075,53 @@ export function StepPreviewExport({
                         </button>
                       );
                     })}
+                  </div>
+                </div>
+
+                {/* Watermark Text & Position */}
+                <div className="mt-3 border-t border-white/10 pt-3 sm:col-span-2">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-[#94a3b8]">
+                        Teks Watermark Khusus (Opsional)
+                      </label>
+                      <input
+                        type="text"
+                        value={project.watermarkText ?? ""}
+                        onChange={(e) => onUpdateProject({ watermarkText: e.target.value })}
+                        placeholder={project.brandName || "@username_kamu"}
+                        className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-1.5 text-xs font-semibold text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#22ff88] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <span className="mb-1 block text-[11px] font-bold text-[#94a3b8]">
+                        Posisi Sudut Watermark
+                      </span>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {[
+                          { pos: "bottom_right", label: "↘ Bawah Kanan" },
+                          { pos: "bottom_left", label: "↙ Bawah Kiri" },
+                          { pos: "top_right", label: "↗ Atas Kanan" },
+                          { pos: "top_left", label: "↖ Atas Kiri" },
+                        ].map((wp) => {
+                          const active = (project.watermarkPosition || "bottom_right") === wp.pos;
+                          return (
+                            <button
+                              key={wp.pos}
+                              type="button"
+                              onClick={() => onUpdateProject({ watermarkPosition: wp.pos as WatermarkPosition })}
+                              className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition text-center ${
+                                active
+                                  ? "border-[#22ff88] bg-[#22ff88] text-[#060913]"
+                                  : "border-white/15 bg-[#070912] text-[#94a3b8] hover:border-white/35 hover:text-white"
+                              }`}
+                            >
+                              {wp.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1587,6 +1675,18 @@ export function StepPreviewExport({
                 <Copy className="h-4 w-4" />
                 Duplikat Proyek Ini
               </button>
+
+              {onCreateNextEpisode && (
+                <button
+                  type="button"
+                  onClick={onCreateNextEpisode}
+                  className="galore-btn flex w-full items-center justify-center gap-2 rounded-xl border-[#22ff88]/50 bg-[#22ff88]/15 px-4 py-2.5 text-xs font-extrabold text-[#22ff88] hover:bg-[#22ff88] hover:text-[#060913] shadow-[0_0_14px_rgba(34,255,136,0.2)] transition"
+                  title="Buat episode baru yang melanjutkan seri ini dengan karakter, gaya visual, & watermark yang sama"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  ➕ Buat Episode Berikutnya
+                </button>
+              )}
             </div>
           </div>
         </aside>

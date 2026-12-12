@@ -78,14 +78,20 @@ function safeParseModelJson<T>(rawText: string | undefined): T {
   }
 }
 
+function isModelNotFoundError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return msg.includes("404") || msg.includes("NOT_FOUND") || msg.includes("not found");
+}
+
 async function generateTextWithRetry(
   params: Omit<Parameters<typeof ai.models.generateContent>[0], "model">
 ) {
   const customModel = process.env.GEMINI_TEXT_MODEL?.trim();
   const attempts: { model: string; thinkingLevel?: ThinkingLevel; delayMs: number }[] = customModel
     ? [
-        { model: customModel, delayMs: 500 },
-        { model: customModel, delayMs: 0 },
+        { model: customModel, delayMs: 400 },
+        { model: "gemini-4-hydrogen", thinkingLevel: ThinkingLevel.LOW, delayMs: 400 },
+        { model: "gemini-3.5-flash-lite", thinkingLevel: ThinkingLevel.MINIMAL, delayMs: 0 },
       ]
     : [
         { model: "gemini-4-hydrogen", thinkingLevel: ThinkingLevel.LOW, delayMs: 400 },
@@ -94,7 +100,9 @@ async function generateTextWithRetry(
       ];
 
   let lastErr: unknown;
-  for (const step of attempts) {
+  for (let i = 0; i < attempts.length; i++) {
+    const step = attempts[i];
+    const isLastAttempt = i === attempts.length - 1;
     try {
       const nextConfig =
         step.thinkingLevel !== undefined
@@ -110,6 +118,11 @@ async function generateTextWithRetry(
       });
     } catch (err) {
       lastErr = err;
+      if (isModelNotFoundError(err) && !isLastAttempt) {
+        // Fallback automatically to the next model in attempts
+        await sleep(200);
+        continue;
+      }
       if (!isTransientError(err) || step.delayMs === 0) {
         if (!isTransientError(err)) throw err;
       } else {
@@ -610,7 +623,7 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
   if (msg.includes("404") || msg.includes("NOT_FOUND")) {
     return {
       status: 404,
-      message: "Model Gemini tidak tersedia untuk API key ini. Jika di VPS, set GEMINI_TEXT_MODEL (misal gemini-2.5-flash) di file .env server.",
+      message: "Model Gemini tidak ditemukan. Kosongkan baris GEMINI_TEXT_MODEL=\"\" di .env server agar memakai model default (gemini-4-hydrogen).",
     };
   }
   if (msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED")) {

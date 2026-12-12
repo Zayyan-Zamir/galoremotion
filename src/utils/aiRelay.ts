@@ -15,6 +15,7 @@ import { buildCategoryScriptInstructions } from "./scriptPromptRules";
 
 const VALID_PRESETS: MotionPreset[] = [
   "kinetic_type",
+  "chat_bubble",
   "flowchart",
   "stat_counter",
   "split_compare",
@@ -64,9 +65,13 @@ const VALID_2D_IDS = new Set<Illustration2dId>([
 ]);
 
 export function buildIdeasPrompt(project: MotionProject, activeStyle?: VisualStyle): string {
+  const topicToSend = project.seriesTitle
+    ? `${project.topic || "Ide episode baru"} (Mode Seri: "${project.seriesTitle}" - Episode ${project.episodeNumber || 1}. Karakter/Latar: "${project.characterProfile || "-"}")`
+    : project.topic;
+
   const { systemInstruction, promptBody } = buildCategoryIdeaInstructions({
     goal: project.goal,
-    topic: project.topic,
+    topic: topicToSend,
     durationPreset: project.durationPreset,
     sceneCount: project.sceneCount,
     closingNote: project.closingNote,
@@ -109,9 +114,13 @@ export function buildScriptPrompt(
   activeStyle?: VisualStyle
 ): string {
   const isArtDirector = project.styleId === "art_director";
+  const topicToSend = project.seriesTitle
+    ? `${project.topic || project.title} (Mode Seri: "${project.seriesTitle}" - Episode ${project.episodeNumber || 1}. Karakter/Latar: "${project.characterProfile || "-"}")`
+    : project.topic || project.title;
+
   const { systemInstruction, promptBody } = buildCategoryScriptInstructions({
     goal: project.goal,
-    topic: project.topic || project.title,
+    topic: topicToSend,
     ideaTitle: selectedIdea?.title || project.topic || project.title,
     ideaHook: selectedIdea?.hook || "",
     ideaOutline: selectedIdea?.outline || "",

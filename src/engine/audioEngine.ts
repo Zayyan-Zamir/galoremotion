@@ -599,8 +599,11 @@ export async function exportProjectToVideo(
         accentColor,
         brandName: project.brandName,
         subtitleStyle: project.subtitleStyle,
+        subtitlePosition: project.subtitlePosition,
         subtitleScale: project.subtitleScale,
         illustration2dEnabled: project.illustration2dEnabled,
+        watermarkText: project.watermarkText,
+        watermarkPosition: project.watermarkPosition,
         loadedImages,
         photoUrls,
       });
