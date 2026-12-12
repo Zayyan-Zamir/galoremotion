@@ -1,16 +1,20 @@
-import { ChangeEvent, DragEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, ClipboardEvent, DragEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   Brush,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ClipboardCopy,
   ClipboardPaste,
+  ImagePlus,
   KeyRound,
   Loader2,
   Mic,
   Play,
   Plus,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
   Square,
@@ -53,6 +57,7 @@ import {
 import { buildScriptPrompt, parseScriptBundleResponse } from "../utils/aiRelay";
 import { postJson } from "../utils/apiClient";
 import { synthesizeChatterboxViaBrowserGradio } from "../utils/chatterboxClient";
+import { buildSceneImagePrompt, compressSceneImageFile } from "../utils/sceneImagePrompt";
 import { AiRelayPanel } from "./AiRelayPanel";
 
 interface StepScriptAudioProps {
@@ -131,24 +136,86 @@ export function StepScriptAudio({
   const [isBatchDrawing2d, setIsBatchDrawing2d] = useState(false);
   const [copiedHumanScript, setCopiedHumanScript] = useState(false);
   const [copiedScenePromptId, setCopiedScenePromptId] = useState<string | null>(null);
+  const [pastedScenePromptId, setPastedScenePromptId] = useState<string | null>(null);
+  const [openPromptSceneIds, setOpenPromptSceneIds] = useState<Record<string, boolean>>({});
+  const [promptPasteHintSceneId, setPromptPasteHintSceneId] = useState<string | null>(null);
+  const [uploadingImageSceneId, setUploadingImageSceneId] = useState<string | null>(null);
+
+  const getEffectiveScenePrompt = (sc: SceneItem, idx: number) =>
+    sc.imagePrompt && sc.imagePrompt.trim()
+      ? sc.imagePrompt
+      : buildSceneImagePrompt(sc, idx, project, activeStyle);
+
+  const toggleScenePromptBox = (sceneId: string) => {
+    setOpenPromptSceneIds((prev) => ({ ...prev, [sceneId]: !prev[sceneId] }));
+  };
 
   const handleCopyScenePrompt = async (sc: SceneItem, idx: number) => {
-    const promptText = `[Galore Motion - Scene ${idx + 1}]
-Judul: ${sc.headline || "Adegan"}
-Narasi: "${sc.narasi || ""}"
-Kutipan/Sorot: ${sc.emphasis || "-"}
-Aksi Visual / Petunjuk: ${sc.visualAction || sc.visualCue || "Animasi sinematik"}
-Suasana: ${sc.sceneMood || "natural"}
-Preset Animasi: ${sc.motionPreset}
-
-Buat/generate gambar atau aset ilustrasi berkualitas tinggi berdasarkan adegan di atas.`;
-
+    const promptText = getEffectiveScenePrompt(sc, idx);
     try {
       await navigator.clipboard.writeText(promptText);
       setCopiedScenePromptId(sc.id);
-      setTimeout(() => setCopiedScenePromptId(null), 2500);
+      setTimeout(() => setCopiedScenePromptId((prev) => (prev === sc.id ? null : prev)), 2500);
     } catch {
-      // fallback
+      setOpenPromptSceneIds((prev) => ({ ...prev, [sc.id]: true }));
+      setPromptPasteHintSceneId(sc.id);
+      setTimeout(() => setPromptPasteHintSceneId((prev) => (prev === sc.id ? null : prev)), 3500);
+    }
+  };
+
+  const handlePasteScenePrompt = async (sc: SceneItem) => {
+    setPromptPasteHintSceneId(null);
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (!clip.trim()) {
+        setOpenPromptSceneIds((prev) => ({ ...prev, [sc.id]: true }));
+        setPromptPasteHintSceneId(sc.id);
+        return;
+      }
+      updateScene(sc.id, { imagePrompt: clip.trim() });
+      setOpenPromptSceneIds((prev) => ({ ...prev, [sc.id]: true }));
+      setPastedScenePromptId(sc.id);
+      setTimeout(() => setPastedScenePromptId((prev) => (prev === sc.id ? null : prev)), 2500);
+    } catch {
+      setOpenPromptSceneIds((prev) => ({ ...prev, [sc.id]: true }));
+      setPromptPasteHintSceneId(sc.id);
+    }
+  };
+
+  const handleUploadSceneImage = async (e: ChangeEvent<HTMLInputElement>, sceneId: string) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploadingImageSceneId(sceneId);
+    try {
+      const compressed = await compressSceneImageFile(file);
+      updateScene(sceneId, { customImageDataUrl: compressed });
+    } catch {
+      // ignore invalid file
+    } finally {
+      setUploadingImageSceneId(null);
+    }
+  };
+
+  const handlePasteSceneImage = async (e: ClipboardEvent<HTMLElement>, sceneId: string) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.type.startsWith("image/")) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          setUploadingImageSceneId(sceneId);
+          try {
+            const compressed = await compressSceneImageFile(file);
+            updateScene(sceneId, { customImageDataUrl: compressed });
+          } finally {
+            setUploadingImageSceneId(null);
+          }
+        }
+        break;
+      }
     }
   };
 
@@ -1992,6 +2059,159 @@ ${humanized}
                       placeholder="Mis. koin jatuh masuk celengan atau kartu checklist dicentang"
                       className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-2 text-xs text-[#cbd5e1] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
                     />
+                  </div>
+
+                  {/* Per-Scene AI Image Agent Prompt Copy/Paste & Optional Result Upload */}
+                  <div
+                    onPaste={(e) => handlePasteSceneImage(e, scene.id)}
+                    className="rounded-xl border border-[#00f0ff]/25 bg-[#070d1b] p-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-extrabold text-[#00f0ff]">
+                          Prompt Gambar Agent AI
+                        </span>
+                        {scene.imagePrompt?.trim() && (
+                          <span className="rounded-md bg-[#facc15]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#fde047]">
+                            Kustom
+                          </span>
+                        )}
+                        {scene.customImageDataUrl && (
+                          <span className="rounded-md bg-[#22ff88]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#22ff88]">
+                            Gambar Terpasang
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyScenePrompt(scene, idx)}
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
+                            copiedScenePromptId === scene.id
+                              ? "border-[#22ff88]/60 bg-[#22ff88] text-[#060913]"
+                              : "border-[#00f0ff]/45 bg-[#00f0ff]/12 text-[#00f0ff] hover:bg-[#00f0ff] hover:text-[#060913]"
+                          }`}
+                          title="Salin prompt gambar scene ini untuk ChatGPT, Gemini, Midjourney, Whisk, dll."
+                        >
+                          {copiedScenePromptId === scene.id ? (
+                            <Check className="h-3 w-3" />
+                          ) : (
+                            <ClipboardCopy className="h-3 w-3" />
+                          )}
+                          {copiedScenePromptId === scene.id ? "Disalin!" : "Salin Prompt"}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handlePasteScenePrompt(scene)}
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
+                            pastedScenePromptId === scene.id
+                              ? "border-[#22ff88]/60 bg-[#22ff88] text-[#060913]"
+                              : "border-[#ff2e93]/45 bg-[#ff2e93]/12 text-[#ff70b8] hover:bg-[#ff2e93] hover:text-white"
+                          }`}
+                          title="Tempel prompt hasil edit/racikan dari Agent AI pilihanmu"
+                        >
+                          {pastedScenePromptId === scene.id ? (
+                            <Check className="h-3 w-3" />
+                          ) : (
+                            <ClipboardPaste className="h-3 w-3" />
+                          )}
+                          {pastedScenePromptId === scene.id ? "Tertempel!" : "Tempel Prompt"}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleScenePromptBox(scene.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#141c31] px-2.5 py-1 text-[11px] font-bold text-[#cbd5e1] transition hover:border-[#00f0ff] hover:text-white"
+                        >
+                          {openPromptSceneIds[scene.id] ? (
+                            <ChevronUp className="h-3 w-3" />
+                          ) : (
+                            <ChevronDown className="h-3 w-3" />
+                          )}
+                          {openPromptSceneIds[scene.id] ? "Tutup" : "Lihat / Edit"}
+                        </button>
+
+                        <label
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#22ff88]/40 bg-[#0d241b] px-2.5 py-1 text-[11px] font-extrabold text-[#bbf7d0] transition hover:bg-[#22ff88] hover:text-[#060913]"
+                          title="Unggah gambar hasil generate dari Agent AI pilihanmu (atau tekan Ctrl+V di kotak ini)"
+                        >
+                          {uploadingImageSceneId === scene.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <ImagePlus className="h-3 w-3" />
+                          )}
+                          {scene.customImageDataUrl ? "Ganti Gambar" : "Upload Gambar"}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => handleUploadSceneImage(e, scene.id)}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    {openPromptSceneIds[scene.id] && (
+                      <div className="mt-2.5 space-y-2 border-t border-white/10 pt-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-[#94a3b8]">
+                            Salin ke Gemini / ChatGPT / Midjourney / Whisk, atau edit/tempel prompt di sini:
+                          </span>
+                          {scene.imagePrompt?.trim() && (
+                            <button
+                              type="button"
+                              onClick={() => updateScene(scene.id, { imagePrompt: undefined })}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#94a3b8] hover:text-[#00f0ff]"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              Reset ke Otomatis
+                            </button>
+                          )}
+                        </div>
+                        <textarea
+                          rows={4}
+                          value={getEffectiveScenePrompt(scene, idx)}
+                          onChange={(e) => updateScene(scene.id, { imagePrompt: e.target.value })}
+                          placeholder="Tempel atau sesuaikan prompt gambar AI untuk scene ini..."
+                          className="w-full rounded-xl border border-white/15 bg-[#050811] px-3 py-2 font-mono text-[11px] leading-relaxed text-[#e2e8f0] focus:border-[#00f0ff] focus:outline-none"
+                        />
+                        {promptPasteHintSceneId === scene.id && (
+                          <p className="text-[11px] font-semibold text-[#fde047]">
+                            Browser membatasi akses clipboard otomatis — silakan tekan Ctrl+V / tahan-tempel langsung di kotak teks di atas.
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {scene.customImageDataUrl && (
+                      <div className="mt-2.5 flex items-center justify-between gap-3 rounded-lg border border-[#22ff88]/30 bg-[#071912] p-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <img
+                            src={scene.customImageDataUrl}
+                            alt={`Gambar AI Scene ${idx + 1}`}
+                            className="h-12 w-12 shrink-0 rounded-lg border border-white/15 object-cover"
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-extrabold text-[#bbf7d0]">
+                              Gambar Hasil Agent AI Aktif
+                            </p>
+                            <p className="text-[10px] text-[#86efac]/80">
+                              Otomatis tampil di preview & export video untuk Scene {idx + 1}.
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => updateScene(scene.id, { customImageDataUrl: undefined })}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-[#141c31] px-2 py-1 text-[11px] font-bold text-[#cbd5e1] hover:border-[#ff2e93] hover:text-[#ff62ae]"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Hapus
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {viewMode === "all" && (

@@ -183,14 +183,35 @@ export function StepPreviewExport({
 
   useEffect(() => {
     const map = new Map<string, HTMLImageElement>();
+    let cancelled = false;
+    const urls = new Set<string>();
     project.photos.forEach((p) => {
+      if (p.dataUrl) urls.add(p.dataUrl);
+    });
+    project.scenes.forEach((sc) => {
+      if (sc.customImageDataUrl) urls.add(sc.customImageDataUrl);
+    });
+
+    urls.forEach((url) => {
       const img = new Image();
       img.crossOrigin = "anonymous";
-      img.src = p.dataUrl;
-      map.set(p.dataUrl, img);
+      img.onload = () => {
+        if (!cancelled) {
+          setLoadedImages((prev) => {
+            const next = new Map(prev);
+            next.set(url, img);
+            return next;
+          });
+        }
+      };
+      img.src = url;
+      map.set(url, img);
     });
     setLoadedImages(map);
-  }, [project.photos]);
+    return () => {
+      cancelled = true;
+    };
+  }, [project.photos, project.scenes]);
 
   const totalSec = project.scenes.reduce((acc, s) => acc + (s.durationSec || 4), 0);
   const ratioMeta = ASPECT_RATIO_DIMENSIONS[project.aspectRatio];

@@ -238,6 +238,8 @@ export interface SceneItem {
   wordTimings?: SceneWordTiming[];
   customCode?: string;
   customCodeRatio?: AspectRatio;
+  imagePrompt?: string;
+  customImageDataUrl?: string;
 }
 
 export interface ProjectPhoto {
