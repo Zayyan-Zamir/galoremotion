@@ -45,7 +45,7 @@ interface StepTopicIdeasProps {
   isGeneratingScript: boolean;
 }
 
-const QUICK_TOPICS = [
+const MOTION_QUICK_TOPICS = [
   {
     label: "Promo kue pukis hangat",
     topic: "Promosi kue pukis cokelat keju hangat untuk sarapan dan cemilan sore",
@@ -57,11 +57,6 @@ const QUICK_TOPICS = [
     goal: "Edukasi & Konten Harian",
   },
   {
-    label: "Kisah catatan di kotak makan",
-    topic: "Kisah seorang ayah yang selalu menaruh catatan kecil di kotak bekal anaknya sampai ada kejutan tak terduga",
-    goal: "Storytelling & Cerita Pendek",
-  },
-  {
     label: "Tips meja kerja biar fokus",
     topic: "Cara merapikan meja kerja dan tab browser dalam 3 menit biar kerjaan cepat beres",
     goal: "Tips & Tutorial Cepat",
@@ -71,6 +66,41 @@ const QUICK_TOPICS = [
     topic: "Kebiasaan pagi 10 menit sebelum buka HP agar pikiran lebih jernih seharian",
     goal: "Motivasi & Refleksi",
   },
+];
+
+const SHORT_MOVIE_QUICK_TOPICS = [
+  {
+    label: "Kisah catatan kotak makan",
+    topic: "Kisah seorang ayah yang selalu menaruh catatan kecil di kotak bekal anaknya sampai ada kejutan tak terduga",
+    goal: "Storytelling & Cerita Pendek",
+  },
+  {
+    label: "Misteri kamar kos lantai 3",
+    topic: "Pengalaman anak rantau yang baru pindah ke kosan murah dan menemukan catatan misterius di balik lemari",
+    goal: "Short Movie 2D Clay (Faceless)",
+  },
+  {
+    label: "Perjalanan merantau anak desa",
+    topic: "Perjuangan pemuda desa merantau ke ibukota dengan bekal doa ibu dan tekad pantang menyerah",
+    goal: "Short Movie 2D Clay (Faceless)",
+  },
+  {
+    label: "Sahabat lama tak sengaja bertemu",
+    topic: "Pertemuan tak sengaja dua sahabat masa kecil di stasiun kereta setelah 10 tahun terpisah",
+    goal: "Storytelling & Cerita Pendek",
+  },
+];
+
+const MOTION_GOALS = [
+  "Motivasi & Refleksi",
+  "Edukasi & Konten Harian",
+  "Tips & Tutorial Cepat",
+  "Promosi UMKM & Produk",
+];
+
+const SHORT_MOVIE_GOALS = [
+  "Short Movie 2D Clay (Faceless)",
+  "Storytelling & Cerita Pendek",
 ];
 
 const IDEA_ACCENTS = ["#00f0ff", "#22ff88", "#ff2e93", "#facc15", "#a855f7"];
@@ -92,6 +122,11 @@ export function StepTopicIdeas({
   const [showRelay, setShowRelay] = useState(false);
   const [stylePickerOpen, setStylePickerOpen] = useState(false);
   const [copiedQuick, setCopiedQuick] = useState(false);
+  const isShortMovie =
+    project.contentType === "short_movie" ||
+    project.goal === "Short Movie 2D Clay (Faceless)" ||
+    project.goal === "Storytelling & Cerita Pendek";
+
   const [customDurationMode, setCustomDurationMode] = useState(
     !DURATION_PRESETS.some((d) => d.label === project.durationPreset)
   );
@@ -341,7 +376,7 @@ export function StepTopicIdeas({
 
           {subTab === "atur" && (
             <div className="flex flex-wrap items-center gap-2">
-              {QUICK_TOPICS.map((q) => (
+              {(isShortMovie ? SHORT_MOVIE_QUICK_TOPICS : MOTION_QUICK_TOPICS).map((q) => (
                 <button
                   key={q.label}
                   type="button"
@@ -359,6 +394,47 @@ export function StepTopicIdeas({
           <div className="space-y-6">
             <div className="grid gap-6 lg:grid-cols-[1.55fr_1fr]">
               <div className="space-y-5">
+                {/* Format Konten: Motion Grafis vs Short Movie */}
+                <div className="rounded-2xl border border-white/15 bg-[#070912] p-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdateProject({
+                          contentType: "motion",
+                          goal: isShortMovie ? "Motivasi & Refleksi" : project.goal,
+                        });
+                      }}
+                      className={`flex items-center justify-center gap-2 rounded-xl py-2.5 px-3 text-xs font-extrabold transition ${
+                        !isShortMovie
+                          ? "border border-[#00f0ff]/50 bg-[#00f0ff] text-[#060913] shadow-[0_0_16px_rgba(0,240,255,0.35)]"
+                          : "text-[#94a3b8] hover:text-[#f1f5f9] hover:bg-white/5"
+                      }`}
+                    >
+                      <Sparkles className="h-4 w-4" />
+                      <span>Konten Motion Grafis</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdateProject({
+                          contentType: "short_movie",
+                          goal: "Short Movie 2D Clay (Faceless)",
+                        });
+                      }}
+                      className={`flex items-center justify-center gap-2 rounded-xl py-2.5 px-3 text-xs font-extrabold transition ${
+                        isShortMovie
+                          ? "border border-[#ff2e93]/50 bg-[#ff2e93] text-white shadow-[0_0_16px_rgba(255,46,147,0.35)]"
+                          : "text-[#94a3b8] hover:text-[#f1f5f9] hover:bg-white/5"
+                      }`}
+                    >
+                      <Film className="h-4 w-4" />
+                      <span>Konten Short Movie</span>
+                    </button>
+                  </div>
+                </div>
+
                 {/* Jenis konten + Rasio */}
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
@@ -371,7 +447,7 @@ export function StepTopicIdeas({
                       onChange={(e) => onUpdateProject({ goal: e.target.value })}
                       className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
                     >
-                      {GALORE_GOALS.map((g) => (
+                      {(isShortMovie ? SHORT_MOVIE_GOALS : MOTION_GOALS).map((g) => (
                         <option key={g} value={g}>
                           {g}
                         </option>
@@ -408,96 +484,104 @@ export function StepTopicIdeas({
                     type="text"
                     value={project.topic}
                     onChange={(e) => onUpdateProject({ topic: e.target.value })}
-                    placeholder="contoh: disiplin, overthinking, mulai dari nol"
+                    placeholder={
+                      isShortMovie
+                        ? "contoh: misteri kamar kos, perjuangan anak rantau, reuni teman SMA"
+                        : "contoh: disiplin, overthinking, mulai dari nol, promo produk"
+                    }
                     className="w-full rounded-2xl border border-white/15 bg-[#070912] px-4 py-3 text-sm font-semibold text-[#f1f5f9] placeholder:text-[#64748b] transition focus:border-[#00f0ff] focus:outline-none"
                   />
                   <p className="mt-1.5 text-xs text-[#94a3b8]">
-                    Satu-dua kata cukup. Boleh dikosongkan kalau mau ide bebas.
+                    {isShortMovie
+                      ? "Masukkan premis cerita singkat untuk episode ini."
+                      : "Satu-dua kata cukup. Boleh dikosongkan kalau mau ide bebas."}
                   </p>
                 </div>
 
-                {/* Mode Video Berseri / Episode Card */}
-                <div className="rounded-2xl border border-white/15 bg-[#070912] p-4 transition hover:border-white/25">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#ff2e93]/35 bg-[#ff2e93]/10 text-[#ff2e93]">
-                        <Film className="h-4 w-4" />
-                      </span>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <p className="text-xs font-extrabold text-[#f1f5f9]">
-                            Mode Video Berseri / Episode
+                {/* Mode Video Berseri / Episode Card (HANYA MUNCUL DI SHORT MOVIE) */}
+                {isShortMovie && (
+                  <div className="rounded-2xl border border-white/15 bg-[#070912] p-4 transition hover:border-white/25">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#ff2e93]/35 bg-[#ff2e93]/10 text-[#ff2e93]">
+                          <Film className="h-4 w-4" />
+                        </span>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <p className="text-xs font-extrabold text-[#f1f5f9]">
+                              Mode Video Berseri / Episode
+                            </p>
+                            {project.seriesTitle && (
+                              <span className="rounded-md border border-[#ff2e93]/40 bg-[#ff2e93]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#ff2e93]">
+                                Aktif · Ep.{project.episodeNumber || 1}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] font-semibold text-[#94a3b8]">
+                            Simpan judul seri & profil tokoh konsisten di setiap episode
                           </p>
-                          {project.seriesTitle && (
-                            <span className="rounded-md border border-[#ff2e93]/40 bg-[#ff2e93]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#ff2e93]">
-                              Aktif · Ep.{project.episodeNumber || 1}
-                            </span>
-                          )}
                         </div>
-                        <p className="text-[11px] font-semibold text-[#94a3b8]">
-                          Simpan judul seri & profil tokoh konsisten di setiap episode
-                        </p>
                       </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setSeriesExpanded((v) => !v)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-[#141c31] px-3 py-1.5 text-xs font-extrabold text-[#ff2e93] transition hover:border-[#ff2e93]"
+                      >
+                        {seriesExpanded ? "Tutup" : project.seriesTitle ? "Edit Seri" : "Atur Seri"}
+                        {seriesExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                      </button>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setSeriesExpanded((v) => !v)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-[#141c31] px-3 py-1.5 text-xs font-extrabold text-[#ff2e93] transition hover:border-[#ff2e93]"
-                    >
-                      {seriesExpanded ? "Tutup" : project.seriesTitle ? "Edit Seri" : "Atur Seri"}
-                      {seriesExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                    </button>
-                  </div>
-
-                  {seriesExpanded && (
-                    <div className="mt-4 space-y-3.5 border-t border-white/10 pt-4">
-                      <div className="grid gap-3 sm:grid-cols-3">
-                        <div className="sm:col-span-2">
-                          <label className="mb-1 block text-[11px] font-bold text-[#cbd5e1]">
-                            Judul Seri Video
-                          </label>
-                          <input
-                            type="text"
-                            value={project.seriesTitle ?? ""}
-                            onChange={(e) => onUpdateProject({ seriesTitle: e.target.value })}
-                            placeholder="contoh: Kisah Horor Kosan Lantai 3, Tips Bisnis Pemula"
-                            className="w-full rounded-xl border border-white/15 bg-[#0a0f1e] px-3 py-2 text-xs font-semibold text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#ff2e93] focus:outline-none"
-                          />
+                    {seriesExpanded && (
+                      <div className="mt-4 space-y-3.5 border-t border-white/10 pt-4">
+                        <div className="grid gap-3 sm:grid-cols-3">
+                          <div className="sm:col-span-2">
+                            <label className="mb-1 block text-[11px] font-bold text-[#cbd5e1]">
+                              Judul Seri Video
+                            </label>
+                            <input
+                              type="text"
+                              value={project.seriesTitle ?? ""}
+                              onChange={(e) => onUpdateProject({ seriesTitle: e.target.value })}
+                              placeholder="contoh: Kisah Horor Kosan Lantai 3, Tips Bisnis Pemula"
+                              className="w-full rounded-xl border border-white/15 bg-[#0a0f1e] px-3 py-2 text-xs font-semibold text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#ff2e93] focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[11px] font-bold text-[#cbd5e1]">
+                              Episode Ke-
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={999}
+                              value={project.episodeNumber ?? 1}
+                              onChange={(e) => onUpdateProject({ episodeNumber: Math.max(1, parseInt(e.target.value, 10) || 1) })}
+                              className="w-full rounded-xl border border-white/15 bg-[#0a0f1e] px-3 py-2 text-xs font-semibold text-[#f1f5f9] focus:border-[#ff2e93] focus:outline-none"
+                            />
+                          </div>
                         </div>
+
                         <div>
                           <label className="mb-1 block text-[11px] font-bold text-[#cbd5e1]">
-                            Episode Ke-
+                            Profil Tokoh & Karakter / Latar Konsisten
                           </label>
-                          <input
-                            type="number"
-                            min={1}
-                            max={999}
-                            value={project.episodeNumber ?? 1}
-                            onChange={(e) => onUpdateProject({ episodeNumber: Math.max(1, parseInt(e.target.value, 10) || 1) })}
-                            className="w-full rounded-xl border border-white/15 bg-[#0a0f1e] px-3 py-2 text-xs font-semibold text-[#f1f5f9] focus:border-[#ff2e93] focus:outline-none"
+                          <textarea
+                            rows={2}
+                            value={project.characterProfile ?? ""}
+                            onChange={(e) => onUpdateProject({ characterProfile: e.target.value })}
+                            placeholder="contoh: Tokoh utama Budi (22 thn, mahasiswa introvert penakut). Latar: Kosan tua di Malang, suasana malam hari mencekam."
+                            className="w-full rounded-xl border border-white/15 bg-[#0a0f1e] px-3 py-2 text-xs font-semibold text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#ff2e93] focus:outline-none resize-none"
                           />
+                          <p className="mt-1 text-[10px] text-[#94a3b8]">
+                            Karakter dan latar ini akan otomatis disisipkan ke AI saat merancang ide & naskah agar cerita berkesinambungan.
+                          </p>
                         </div>
                       </div>
-
-                      <div>
-                        <label className="mb-1 block text-[11px] font-bold text-[#cbd5e1]">
-                          Profil Tokoh & Karakter / Latar Konsisten
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={project.characterProfile ?? ""}
-                          onChange={(e) => onUpdateProject({ characterProfile: e.target.value })}
-                          placeholder="contoh: Tokoh utama Budi (22 thn, mahasiswa introvert penakut). Latar: Kosan tua di Malang, suasana malam hari mencekam."
-                          className="w-full rounded-xl border border-white/15 bg-[#0a0f1e] px-3 py-2 text-xs font-semibold text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#ff2e93] focus:outline-none resize-none"
-                        />
-                        <p className="mt-1 text-[10px] text-[#94a3b8]">
-                          Karakter dan latar ini akan otomatis disisipkan ke AI saat merancang ide & naskah agar cerita berkesinambungan.
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Durasi & Jumlah Scene Collapsible Card */}
                 <div className="rounded-2xl border border-white/15 bg-[#070912] p-4">

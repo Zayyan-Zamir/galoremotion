@@ -113,6 +113,11 @@ export function StepPreviewExport({
 }: StepPreviewExportProps) {
   const isTrial = tier === "trial";
   const trialLimitReached = isTrial && trialExportsUsed >= 1;
+  const isShortMovie =
+    project.contentType === "short_movie" ||
+    project.goal === "Short Movie 2D Clay (Faceless)" ||
+    project.goal === "Storytelling & Cerita Pendek" ||
+    Boolean(project.seriesTitle);
 
   const [activeSceneIndex, setActiveSceneIndex] = useState(0);
   const [seekSignal, setSeekSignal] = useState<{ index: number; nonce: number } | null>(null);
@@ -1676,7 +1681,7 @@ export function StepPreviewExport({
                 Duplikat Proyek Ini
               </button>
 
-              {onCreateNextEpisode && (
+              {onCreateNextEpisode && isShortMovie && (
                 <button
                   type="button"
                   onClick={onCreateNextEpisode}

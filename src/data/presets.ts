@@ -746,6 +746,7 @@ export function createSampleProjects(): MotionProject[] {
 export function createBlankProject(): MotionProject {
   return {
     id: `proj-${Date.now()}`,
+    contentType: "motion",
     title: "Proyek Video Baru",
     topic: "",
     goal: "Motivasi & Refleksi",

@@ -278,9 +278,11 @@ export type VoiceName = "Kore" | "Puck" | "Charon" | "Fenrir" | "Zephyr";
 export type TtsEngineMode = "auto" | "chatterbox" | "edge";
 export type ChatterboxPresetId = "default" | "ekspresif" | "santai" | "tegas";
 export type ExportResolution = "720p" | "1080p";
+export type ProjectContentType = "motion" | "short_movie";
 
 export interface MotionProject {
   id: string;
+  contentType?: ProjectContentType;
   title: string;
   topic: string;
   goal: string;
