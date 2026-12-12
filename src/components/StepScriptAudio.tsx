@@ -130,6 +130,27 @@ export function StepScriptAudio({
   const [isBatchGenerating, setIsBatchGenerating] = useState(false);
   const [isBatchDrawing2d, setIsBatchDrawing2d] = useState(false);
   const [copiedHumanScript, setCopiedHumanScript] = useState(false);
+  const [copiedScenePromptId, setCopiedScenePromptId] = useState<string | null>(null);
+
+  const handleCopyScenePrompt = async (sc: SceneItem, idx: number) => {
+    const promptText = `[Galore Motion - Scene ${idx + 1}]
+Judul: ${sc.headline || "Adegan"}
+Narasi: "${sc.narasi || ""}"
+Kutipan/Sorot: ${sc.emphasis || "-"}
+Aksi Visual / Petunjuk: ${sc.visualAction || sc.visualCue || "Animasi sinematik"}
+Suasana: ${sc.sceneMood || "natural"}
+Preset Animasi: ${sc.motionPreset}
+
+Buat/generate gambar atau aset ilustrasi berkualitas tinggi berdasarkan adegan di atas.`;
+
+    try {
+      await navigator.clipboard.writeText(promptText);
+      setCopiedScenePromptId(sc.id);
+      setTimeout(() => setCopiedScenePromptId(null), 2500);
+    } catch {
+      // fallback
+    }
+  };
 
   const handleCopyHumanizedScript = async () => {
     if (!project.scenes.length) return;
@@ -1088,6 +1109,27 @@ ${humanized}
             <VolumeX className="h-3.5 w-3.5" />
             Lewati tanpa suara
           </button>
+        </div>
+
+        {/* Galore VPS & VoiceStudio Guide Banner */}
+        <div className="mt-4 rounded-xl border border-[#00f0ff]/30 bg-[#071321] p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="rounded-lg bg-[#00f0ff]/20 p-2 text-[#00f0ff] mt-0.5">
+                <ShieldCheck className="h-4 w-4" />
+              </div>
+              <div>
+                <h4 className="text-xs font-extrabold text-[#00f0ff]">
+                  Info Server VPS Galore & VoiceStudio / Chatterbox
+                </h4>
+                <p className="mt-1 text-[11px] leading-relaxed text-[#cbd5e1]">
+                  • <b>Spek VPS (4 CPU / 4 GB RAM / 80 GB Disk):</b> Cukup untuk menjalankan aplikasi Web/Node.js Galore Motion dan proxy API. Namun untuk <em>Self-hosted VoiceStudio / Chatterbox</em> (model AI berat), spek 4GB RAM tanpa GPU dedicated sangat padat/rawan Out-Of-Memory. Disarankan menggunakan <b>API Key Gemini / LADIZ AI Gateway</b> atau opsi <em>Suara Cepat Gratis (Tanpa Limit)</em>.<br />
+                  • <b>Zubenelgenubi Voice:</b> Tersedia di pilihan suara narator (Santai & Ngobrol natural untuk video pendek).<br />
+                  • <b>Salin Prompt Scene:</b> Tersedia tombol di setiap scene untuk menyalin prompt teks ke agent AI image generator (Midjourney/Gemini/DALL-E).
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div className="mt-4 flex flex-wrap items-end justify-between gap-4">

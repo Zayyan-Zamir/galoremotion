@@ -405,7 +405,8 @@ export const BUILTIN_STYLES: VisualStyle[] = [
   },
 ];
 
-export const VOICE_OPTIONS: { id: VoiceName; label: string; desc: string }[] = [
+export const VOICE_OPTIONS: { id: VoiceName | string; label: string; desc: string }[] = [
+  { id: "Zubenelgenubi", label: "Zubenelgenubi — Santai & Ngobrol", desc: "Cocok untuk cerita, santai, dan gaya ngobrol natural" },
   { id: "Kore", label: "Kore — Hangat & Jelas", desc: "Cocok untuk edukasi, cerita, dan promo ramah" },
   { id: "Puck", label: "Puck — Energik & Muda", desc: "Tempo cepat, antusias untuk konten harian & UMKM" },
   { id: "Charon", label: "Charon — Berwibawa", desc: "Dalam dan meyakinkan untuk fakta & motivasi" },
