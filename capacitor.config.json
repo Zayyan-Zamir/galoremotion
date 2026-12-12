@@ -1,0 +1,10 @@
+{
+  "appId": "xyz.galoremotion.app",
+  "appName": "Galore Motion",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "url": "https://galoremotion.xyz",
+    "cleartext": false
+  }
+}

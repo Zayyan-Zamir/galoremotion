@@ -5,8 +5,10 @@ import { AdminOrdersPage } from "./components/AdminOrdersPage";
 import { ConfirmationPage, ConfirmationPrefill } from "./components/ConfirmationPage";
 import { LandingPage, MembershipTier } from "./components/LandingPage";
 import { MemberCheckoutModal, PENDING_GATEWAY_ORDER_KEY } from "./components/MemberCheckoutModal";
+import { OfflineIndicator } from "./components/OfflineIndicator";
 import { ProjectsDrawer } from "./components/ProjectsDrawer";
 import { PromoVideoPage } from "./components/PromoVideoPage";
+import { PWAInstallButton } from "./components/PWAInstallButton";
 import { StepPreviewExport } from "./components/StepPreviewExport";
 import { StepScriptAudio } from "./components/StepScriptAudio";
 import { StepTopicIdeas } from "./components/StepTopicIdeas";
@@ -788,8 +790,9 @@ export default function App() {
             </nav>
           )}
 
-          {/* Zone 3: Primary Action + Signed-in Profile Menu */}
+          {/* Zone 3: Primary Action + PWA Install + Signed-in Profile Menu */}
           <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton />
             {view === "studio" && !showTrialExpiredScreen ? (
               <button
                 type="button"
@@ -1222,6 +1225,8 @@ export default function App() {
         onGoConfirmation={(prefill) => openConfirmationView(prefill)}
         onMemberActivated={handleMemberActivated}
       />
+
+      <OfflineIndicator />
     </div>
   );
 }
