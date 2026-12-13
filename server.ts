@@ -2783,6 +2783,21 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
     next(err);
   });
 
+  // Serve Android TWA Digital Asset Links (/.well-known/assetlinks.json)
+  app.get("/.well-known/assetlinks.json", (_req: Request, res: Response) => {
+    const candidates = [
+      path.resolve(__dirname, "public", ".well-known", "assetlinks.json"),
+      path.resolve(__dirname, "dist", ".well-known", "assetlinks.json"),
+    ];
+    for (const filePath of candidates) {
+      if (fs.existsSync(filePath)) {
+        res.type("application/json").sendFile(filePath);
+        return;
+      }
+    }
+    res.status(404).json({ error: "assetlinks.json belum dipasang di public/.well-known/assetlinks.json" });
+  });
+
   if (process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
@@ -2792,7 +2807,7 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, "dist");
-    app.use(express.static(distPath));
+    app.use(express.static(distPath, { dotfiles: "allow" }));
     app.get("*", (_req: Request, res: Response) => {
       res.sendFile(path.join(distPath, "index.html"));
     });
