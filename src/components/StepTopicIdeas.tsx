@@ -279,9 +279,9 @@ export function StepTopicIdeas({
   };
 
   return (
-    <div className="space-y-8">
+    <div className="min-w-0 space-y-6 sm:space-y-8">
       {/* Galore Hero Split */}
-      <section className="grid items-center gap-8 py-2 lg:grid-cols-[1.15fr_0.85fr]">
+      <section className="grid min-w-0 items-center gap-6 py-1 sm:gap-8 sm:py-2 lg:grid-cols-[1.15fr_0.85fr]">
         <div className="min-w-0 space-y-4">
           <p className="text-xs font-extrabold tracking-wide text-[#00f0ff]">
             Tanpa skill edit video · 4 langkah cepat · Ekspor hingga 1080p
@@ -299,11 +299,11 @@ export function StepTopicIdeas({
             <strong className="text-[#f1f5f9]">animasi Full HD</strong> siap upload ke TikTok, Reels, dan Shorts.
           </p>
 
-          <div className="flex flex-wrap items-center gap-3.5 pt-1">
+          <div className="flex flex-wrap items-center gap-3 pt-1 sm:gap-3.5">
             <button
               type="button"
               onClick={scrollToWorkspace}
-              className="galore-btn inline-flex items-center gap-2 rounded-2xl border-[#00f0ff]/70 bg-[#00f0ff] px-5 py-3 text-sm font-extrabold text-[#060913] shadow-[0_0_22px_rgba(0,240,255,0.4)] whitespace-nowrap shrink-0"
+              className="galore-btn inline-flex items-center gap-2 rounded-2xl border-[#00f0ff]/70 bg-[#00f0ff] px-4 py-2.5 text-xs font-extrabold text-[#060913] shadow-[0_0_22px_rgba(0,240,255,0.4)] whitespace-nowrap shrink-0 sm:px-5 sm:py-3 sm:text-sm"
             >
               <Sparkles className="h-4 w-4" />
               Mulai Tulis Topik
@@ -313,7 +313,7 @@ export function StepTopicIdeas({
               <button
                 type="button"
                 onClick={onJumpPreview}
-                className="galore-btn inline-flex items-center gap-2 rounded-2xl border-white/20 bg-[#141c31] px-5 py-3 text-sm font-extrabold text-[#f1f5f9] hover:border-[#00f0ff] whitespace-nowrap shrink-0"
+                className="galore-btn inline-flex items-center gap-2 rounded-2xl border-white/20 bg-[#141c31] px-4 py-2.5 text-xs font-extrabold text-[#f1f5f9] hover:border-[#00f0ff] whitespace-nowrap shrink-0 sm:px-5 sm:py-3 sm:text-sm"
               >
                 <Play className="h-4 w-4 text-[#00f0ff]" />
                 Buka Player Video
@@ -327,11 +327,11 @@ export function StepTopicIdeas({
           {project.scenes.length > 0 ? (
             <MotionPreviewPlayer project={project} style={activeStyle} compact tilted />
           ) : (
-            <div className="galore-card flex aspect-[9/16] w-[250px] rotate-[1.5deg] flex-col items-center justify-center bg-gradient-to-br from-[#0e172d] to-[#1a0f2e] p-6 text-center">
-              <span className="font-[var(--font-display)] text-xl font-extrabold text-[#00f0ff]">
+            <div className="galore-card flex aspect-[9/16] w-[220px] flex-col items-center justify-center bg-gradient-to-br from-[#0e172d] to-[#1a0f2e] p-5 text-center sm:w-[250px] sm:rotate-[1.5deg] sm:p-6">
+              <span className="font-[var(--font-display)] text-lg font-extrabold text-[#00f0ff] sm:text-xl">
                 Preview Animasi
               </span>
-              <p className="mt-2 font-[var(--font-hand)] text-lg leading-snug text-[#cbd5e1]">
+              <p className="mt-2 font-[var(--font-hand)] text-base leading-snug text-[#cbd5e1] sm:text-lg">
                 Tulis topik di bawah, lalu lihat hasilnya langsung bergerak di sini.
               </p>
             </div>
@@ -342,7 +342,7 @@ export function StepTopicIdeas({
       {/* Galore Neon Marquee Feature Strip */}
       <div
         aria-hidden="true"
-        className="-mx-2 overflow-hidden border-y border-[#00f0ff]/35 bg-[#0a0f1e] py-3 text-[#00f0ff] shadow-[0_0_24px_rgba(0,240,255,0.12)] -rotate-[0.6deg]"
+        className="overflow-hidden border-y border-[#00f0ff]/35 bg-[#0a0f1e] py-2.5 text-[#00f0ff] shadow-[0_0_24px_rgba(0,240,255,0.12)] sm:-mx-2 sm:py-3 sm:-rotate-[0.6deg]"
       >
         <div className="galore-ticker-track items-center gap-7 font-[var(--font-display)] text-lg font-extrabold">
           <span>Ide otomatis</span>
@@ -373,9 +373,9 @@ export function StepTopicIdeas({
       </div>
 
       {/* Main Step 1 Studio Card with Atur | Pilih Ide Tabs */}
-      <section id="studio-topic-card" className="galore-card p-6 sm:p-7">
+      <section id="studio-topic-card" className="galore-card min-w-0 overflow-hidden p-4 sm:p-7">
         {/* Segmented Tab Switch: Atur | Pilih ide */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4 sm:mb-6 sm:gap-4 sm:pb-5">
           <div className="grid w-full max-w-sm grid-cols-2 rounded-2xl border border-white/15 bg-[#070912] p-1">
             <button
               type="button"
@@ -402,13 +402,13 @@ export function StepTopicIdeas({
           </div>
 
           {subTab === "atur" && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               {(isShortMovie ? SHORT_MOVIE_QUICK_TOPICS : MOTION_QUICK_TOPICS).map((q) => (
                 <button
                   key={q.label}
                   type="button"
                   onClick={() => onUpdateProject({ topic: q.topic, goal: q.goal })}
-                  className="rounded-xl border border-[#00f0ff]/35 bg-[#00f0ff]/10 px-3 py-1.5 text-xs font-extrabold text-[#7cf6ff] transition hover:bg-[#00f0ff] hover:text-[#060913] whitespace-nowrap shrink-0"
+                  className="max-w-full rounded-xl border border-[#00f0ff]/35 bg-[#00f0ff]/10 px-2.5 py-1.5 text-left text-[11px] font-extrabold text-[#7cf6ff] transition hover:bg-[#00f0ff] hover:text-[#060913] sm:px-3 sm:text-xs"
                 >
                   {q.label}
                 </button>
@@ -418,12 +418,12 @@ export function StepTopicIdeas({
         </div>
 
         {subTab === "atur" && (
-          <div className="space-y-6">
-            <div className="grid gap-6 lg:grid-cols-[1.55fr_1fr]">
-              <div className="space-y-5">
+          <div className="min-w-0 space-y-5 sm:space-y-6">
+            <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:gap-6">
+              <div className="min-w-0 space-y-4 sm:space-y-5">
                 {/* Format Konten: Motion Grafis vs Short Movie */}
-                <div className="rounded-2xl border border-white/15 bg-[#070912] p-2">
-                  <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-2xl border border-white/15 bg-[#070912] p-1.5 sm:p-2">
+                  <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -432,13 +432,13 @@ export function StepTopicIdeas({
                           goal: isShortMovie ? "Motivasi & Refleksi" : project.goal,
                         });
                       }}
-                      className={`flex items-center justify-center gap-2 rounded-xl py-2.5 px-3 text-xs font-extrabold transition ${
+                      className={`flex min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-center text-[11px] font-extrabold leading-tight transition sm:gap-2 sm:px-3 sm:py-2.5 sm:text-xs ${
                         !isShortMovie
                           ? "border border-[#00f0ff]/50 bg-[#00f0ff] text-[#060913] shadow-[0_0_16px_rgba(0,240,255,0.35)]"
                           : "text-[#94a3b8] hover:text-[#f1f5f9] hover:bg-white/5"
                       }`}
                     >
-                      <Sparkles className="h-4 w-4" />
+                      <Sparkles className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
                       <span>Konten Motion Grafis</span>
                     </button>
 
@@ -450,21 +450,21 @@ export function StepTopicIdeas({
                           goal: "Short Movie 2D Clay (Faceless)",
                         });
                       }}
-                      className={`flex items-center justify-center gap-2 rounded-xl py-2.5 px-3 text-xs font-extrabold transition ${
+                      className={`flex min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-center text-[11px] font-extrabold leading-tight transition sm:gap-2 sm:px-3 sm:py-2.5 sm:text-xs ${
                         isShortMovie
                           ? "border border-[#ff2e93]/50 bg-[#ff2e93] text-white shadow-[0_0_16px_rgba(255,46,147,0.35)]"
                           : "text-[#94a3b8] hover:text-[#f1f5f9] hover:bg-white/5"
                       }`}
                     >
-                      <Film className="h-4 w-4" />
+                      <Film className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
                       <span>Konten Short Movie</span>
                     </button>
                   </div>
                 </div>
 
                 {/* Jenis konten + Rasio */}
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
+                <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                  <div className="min-w-0">
                     <label htmlFor="goal-select" className="mb-1.5 block text-xs font-extrabold text-[#cbd5e1]">
                       Jenis konten
                     </label>
@@ -472,7 +472,7 @@ export function StepTopicIdeas({
                       id="goal-select"
                       value={project.goal}
                       onChange={(e) => onUpdateProject({ goal: e.target.value })}
-                      className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                      className="w-full min-w-0 rounded-xl border border-white/15 bg-[#070912] px-3 py-2.5 text-sm font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none sm:px-3.5"
                     >
                       {(isShortMovie ? SHORT_MOVIE_GOALS : MOTION_GOALS).map((g) => (
                         <option key={g} value={g}>
@@ -482,7 +482,7 @@ export function StepTopicIdeas({
                     </select>
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label htmlFor="ratio-select" className="mb-1.5 block text-xs font-extrabold text-[#cbd5e1]">
                       Ukuran video
                     </label>
@@ -490,7 +490,7 @@ export function StepTopicIdeas({
                       id="ratio-select"
                       value={project.aspectRatio}
                       onChange={(e) => onUpdateProject({ aspectRatio: e.target.value as AspectRatio })}
-                      className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                      className="w-full min-w-0 rounded-xl border border-white/15 bg-[#070912] px-3 py-2.5 text-sm font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none sm:px-3.5"
                     >
                       {(Object.keys(ASPECT_RATIO_DIMENSIONS) as AspectRatio[]).map((ratio) => (
                         <option key={ratio} value={ratio}>
@@ -527,14 +527,14 @@ export function StepTopicIdeas({
 
                 {/* Mode Video Berseri / Episode Card (HANYA MUNCUL DI SHORT MOVIE) */}
                 {isShortMovie && (
-                  <div className="rounded-2xl border border-white/15 bg-[#070912] p-4 transition hover:border-white/25">
+                  <div className="min-w-0 rounded-2xl border border-white/15 bg-[#070912] p-3.5 transition hover:border-white/25 sm:p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#ff2e93]/35 bg-[#ff2e93]/10 text-[#ff2e93]">
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#ff2e93]/35 bg-[#ff2e93]/10 text-[#ff2e93]">
                           <Film className="h-4 w-4" />
                         </span>
-                        <div>
-                          <div className="flex items-center gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
                             <p className="text-xs font-extrabold text-[#f1f5f9]">
                               Mode Video Berseri / Episode
                             </p>
@@ -553,7 +553,7 @@ export function StepTopicIdeas({
                       <button
                         type="button"
                         onClick={() => setSeriesExpanded((v) => !v)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-[#141c31] px-3 py-1.5 text-xs font-extrabold text-[#ff2e93] transition hover:border-[#ff2e93]"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-white/15 bg-[#141c31] px-3 py-1.5 text-xs font-extrabold text-[#ff2e93] transition hover:border-[#ff2e93]"
                       >
                         {seriesExpanded ? "Tutup" : project.seriesTitle ? "Edit Seri" : "Atur Seri"}
                         {seriesExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
@@ -611,13 +611,13 @@ export function StepTopicIdeas({
                 )}
 
                 {/* Durasi & Jumlah Scene Collapsible Card */}
-                <div className="rounded-2xl border border-white/15 bg-[#070912] p-4">
+                <div className="min-w-0 rounded-2xl border border-white/15 bg-[#070912] p-3.5 sm:p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#00f0ff]/35 bg-[#00f0ff]/10 text-[#00f0ff]">
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#00f0ff]/35 bg-[#00f0ff]/10 text-[#00f0ff]">
                         <Clock className="h-4 w-4" />
                       </span>
-                      <div>
+                      <div className="min-w-0">
                         <p className="text-xs font-extrabold text-[#f1f5f9]">
                           Durasi {project.durationPreset}
                         </p>
@@ -630,7 +630,7 @@ export function StepTopicIdeas({
                     <button
                       type="button"
                       onClick={() => setDurationExpanded((v) => !v)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-[#141c31] px-3 py-1.5 text-xs font-extrabold text-[#00f0ff] transition hover:border-[#00f0ff]"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-white/15 bg-[#141c31] px-3 py-1.5 text-xs font-extrabold text-[#00f0ff] transition hover:border-[#00f0ff]"
                     >
                       {durationExpanded ? "Tutup" : "Ubah"}
                       {durationExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
@@ -641,7 +641,7 @@ export function StepTopicIdeas({
                     <div className="mt-4 space-y-4 border-t border-white/10 pt-4">
                       <div>
                         <span className="mb-2 block text-xs font-extrabold text-[#cbd5e1]">Durasi video</span>
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                           {DURATION_PRESETS.map((preset) => {
                             const active = !customDurationMode && project.durationPreset === preset.label;
                             return (
@@ -824,13 +824,13 @@ export function StepTopicIdeas({
                 </div>
 
                 {/* Gaya video (Art Director / Pilihan Gaya) */}
-                <div className="rounded-2xl border border-white/15 bg-[#070912] p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
-                      <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#ff6a13]/40 bg-gradient-to-br from-[#FF6A13]/25 to-[#6366F1]/25 text-[#ffb085]">
+                <div className="min-w-0 rounded-2xl border border-white/15 bg-[#070912] p-3.5 sm:p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#ff6a13]/40 bg-gradient-to-br from-[#FF6A13]/25 to-[#6366F1]/25 text-[#ffb085]">
                         <Palette className="h-4 w-4" />
                       </span>
-                      <div>
+                      <div className="min-w-0">
                         <p className="text-xs font-extrabold text-[#f1f5f9]">Gaya video</p>
                         <p className="text-[11px] font-semibold text-[#94a3b8]">
                           {project.styleId === "art_director"
@@ -845,10 +845,10 @@ export function StepTopicIdeas({
                     <button
                       type="button"
                       onClick={() => setStylePickerOpen(true)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#141c31] px-3 py-1.5 text-xs font-extrabold text-[#f1f5f9] transition hover:border-[#00f0ff] hover:text-[#00f0ff] whitespace-nowrap shrink-0"
+                      className="inline-flex max-w-full min-w-0 shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-[#141c31] px-3 py-1.5 text-xs font-extrabold text-[#f1f5f9] transition hover:border-[#00f0ff] hover:text-[#00f0ff]"
                     >
                       <span
-                        className="h-2.5 w-2.5 rounded-full border border-white/40"
+                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/40"
                         style={{
                           background:
                             project.styleId === "art_director"
@@ -856,8 +856,10 @@ export function StepTopicIdeas({
                               : activeStyle.accentColor,
                         }}
                       />
-                      {project.styleId === "art_director" ? "Otomatis (gaya baru)" : activeStyle.name}
-                      <ChevronRight className="h-3.5 w-3.5" />
+                      <span className="truncate">
+                        {project.styleId === "art_director" ? "Otomatis (gaya baru)" : activeStyle.name}
+                      </span>
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0" />
                     </button>
                   </div>
 
@@ -902,8 +904,8 @@ export function StepTopicIdeas({
                 </div>
 
                 {/* Karakter (berlaku untuk gaya visual apa pun, bisa custom) */}
-                <div className="rounded-2xl border border-white/15 bg-[#070912] p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 rounded-2xl border border-white/15 bg-[#070912] p-3.5 sm:p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
                     <div className="flex min-w-0 flex-1 items-center gap-2.5">
                       {resolvedCharacter.preset ? (
                         <CharacterThumbCanvas
@@ -932,21 +934,21 @@ export function StepTopicIdeas({
                     <button
                       type="button"
                       onClick={() => setCharacterPickerOpen(true)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#141c31] px-3 py-1.5 text-xs font-extrabold text-[#f1f5f9] transition hover:border-[#00f0ff] hover:text-[#00f0ff] whitespace-nowrap shrink-0"
+                      className="inline-flex max-w-full min-w-0 shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-[#141c31] px-3 py-1.5 text-xs font-extrabold text-[#f1f5f9] transition hover:border-[#00f0ff] hover:text-[#00f0ff]"
                     >
-                      <span>{resolvedCharacter.name}</span>
-                      <ChevronRight className="h-3.5 w-3.5" />
+                      <span className="truncate">{resolvedCharacter.name}</span>
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0" />
                     </button>
                   </div>
                 </div>
               </div>
 
               {/* Product Photo Upload Panel */}
-              <div className="flex flex-col justify-between rounded-2xl border border-white/15 bg-[#0a0f1e] p-4">
-                <div>
+              <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-white/15 bg-[#0a0f1e] p-3.5 sm:p-4">
+                <div className="min-w-0">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-extrabold text-[#f1f5f9]">Foto Produk / Visual (Opsional)</span>
-                    <span className="font-mono text-xs font-semibold text-[#00f0ff] tabular-nums">
+                    <span className="shrink-0 font-mono text-xs font-semibold text-[#00f0ff] tabular-nums">
                       {project.photos.length}/4 foto
                     </span>
                   </div>
@@ -970,7 +972,7 @@ export function StepTopicIdeas({
                           type="button"
                           onClick={() => removePhoto(photo.id)}
                           aria-label={`Hapus ${photo.name}`}
-                          className="absolute right-1 top-1 rounded-md bg-[#070912]/85 p-1 text-white opacity-0 transition group-hover:opacity-100 focus:opacity-100"
+                          className="absolute right-1 top-1 rounded-md bg-[#070912]/85 p-1 text-white opacity-90 transition sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
                         >
                           <Trash2 className="h-3 w-3 text-[#ff2e93]" />
                         </button>
@@ -987,14 +989,14 @@ export function StepTopicIdeas({
                   </div>
                 </div>
 
-                <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-white/10 pt-3">
+                <div className="mt-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-white/10 pt-3">
                   <span className="text-[11px] font-bold text-[#94a3b8]">Contoh cepat:</span>
                   {SAMPLE_LIBRARY_PHOTOS.map((sp) => (
                     <button
                       key={sp.id}
                       type="button"
                       onClick={() => addSamplePhoto(sp)}
-                      className="text-[11px] font-extrabold text-[#00f0ff] underline-offset-2 hover:underline"
+                      className="text-left text-[11px] font-extrabold text-[#00f0ff] underline-offset-2 hover:underline"
                     >
                       + {sp.name.replace(".jpg", "")}
                     </button>
@@ -1024,12 +1026,12 @@ export function StepTopicIdeas({
             )}
 
             {/* Action Dock: Direct AI + Salin Prompt + Tempel Jawaban */}
-            <div className="flex flex-col gap-3 rounded-2xl border border-white/15 bg-[#0a0f1e] p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-white/15 bg-[#0a0f1e] p-3.5 sm:flex-row sm:items-center sm:justify-between sm:p-4">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={handleQuickCopyPrompt}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-[#141c31] px-3.5 py-2 text-xs font-extrabold text-[#f1f5f9] transition hover:border-[#00f0ff] hover:text-[#00f0ff] whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-[#141c31] px-3 py-2 text-xs font-extrabold text-[#f1f5f9] transition hover:border-[#00f0ff] hover:text-[#00f0ff] whitespace-nowrap shrink-0 sm:px-3.5"
                 >
                   {copiedQuick ? <Check className="h-3.5 w-3.5 text-[#22ff88]" /> : <ClipboardCopy className="h-3.5 w-3.5 text-[#00f0ff]" />}
                   {copiedQuick ? "Prompt Tersalin!" : "Salin prompt"}
@@ -1038,7 +1040,7 @@ export function StepTopicIdeas({
                 <button
                   type="button"
                   onClick={() => setShowRelay((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition whitespace-nowrap shrink-0 sm:px-3.5 ${
                     showRelay
                       ? "border-[#ff2e93] bg-[#ff2e93]/20 text-[#ff8ac2]"
                       : "border-white/20 bg-[#141c31] text-[#f1f5f9] hover:border-[#ff2e93]/70"
@@ -1049,12 +1051,12 @@ export function StepTopicIdeas({
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
                 {project.scenes.length > 0 && (
                   <button
                     type="button"
                     onClick={onGoNext}
-                    className="galore-btn rounded-xl border-white/20 bg-[#141c31] px-4 py-2.5 text-xs font-extrabold text-[#f1f5f9] hover:border-[#00f0ff] whitespace-nowrap shrink-0"
+                    className="galore-btn w-full rounded-xl border-white/20 bg-[#141c31] px-4 py-2.5 text-center text-xs font-extrabold text-[#f1f5f9] hover:border-[#00f0ff] sm:w-auto sm:whitespace-nowrap sm:shrink-0"
                   >
                     Lanjut ke Naskah ({project.scenes.length} scene)
                   </button>
@@ -1064,7 +1066,7 @@ export function StepTopicIdeas({
                   type="button"
                   onClick={handleGenerateIdeas}
                   disabled={isLoadingIdeas}
-                  className="galore-btn inline-flex items-center gap-2 rounded-xl border-[#00f0ff]/70 bg-[#00f0ff] px-5 py-2.5 text-sm font-extrabold text-[#060913] shadow-[0_0_20px_rgba(0,240,255,0.4)] disabled:opacity-60 whitespace-nowrap shrink-0"
+                  className="galore-btn inline-flex w-full items-center justify-center gap-2 rounded-xl border-[#00f0ff]/70 bg-[#00f0ff] px-5 py-2.5 text-sm font-extrabold text-[#060913] shadow-[0_0_20px_rgba(0,240,255,0.4)] disabled:opacity-60 sm:w-auto sm:whitespace-nowrap sm:shrink-0"
                 >
                   {isLoadingIdeas ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
                   {isLoadingIdeas ? "Membuat Ide..." : "Buat Ide Langsung (AI)"}
@@ -1156,7 +1158,7 @@ export function StepTopicIdeas({
                   </button>
                 </div>
 
-                <div className="grid gap-5 md:grid-cols-2">
+                <div className="grid min-w-0 gap-5 md:grid-cols-2">
                   {project.ideas.map((idea, idx) => {
                     const isSelected = idea.id === project.selectedIdeaId;
                     const accent = IDEA_ACCENTS[idx % IDEA_ACCENTS.length];
@@ -1171,7 +1173,7 @@ export function StepTopicIdeas({
                             block: "nearest",
                           });
                         }}
-                        className={`relative flex flex-col gap-3 rounded-[20px] border p-5 text-left transition ${
+                        className={`relative flex min-w-0 flex-col gap-3 rounded-[20px] border p-4 text-left transition sm:p-5 ${
                           isSelected
                             ? "border-[#00f0ff] bg-[#101c33] shadow-[0_0_24px_rgba(0,240,255,0.22)] -translate-y-0.5"
                             : "border-white/15 bg-[#0a0f1e] hover:border-white/30 hover:-translate-y-0.5"

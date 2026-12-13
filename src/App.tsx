@@ -814,13 +814,13 @@ export default function App() {
   return (
     <div className="flex min-h-screen flex-col overflow-x-clip text-[#f1f5f9]">
       {/* Floating Neon 3-Zone Top Bar */}
-      <div className="sticky top-3 z-30 mx-auto w-full max-w-[1240px] px-3 sm:px-6">
-        <header className="flex w-full min-w-0 items-center justify-between gap-2 rounded-[18px] border border-[#00f0ff]/35 bg-[#0e1322]/90 px-3 py-2 shadow-[0_0_24px_rgba(0,240,255,0.14),0_12px_28px_rgba(0,0,0,0.6)] backdrop-blur-md sm:gap-6 sm:px-4 sm:py-2.5">
+      <div className="sticky top-3 z-30 mx-auto w-full max-w-[1240px] px-2.5 sm:px-6">
+        <header className="flex w-full min-w-0 items-center justify-between gap-1.5 rounded-[18px] border border-[#00f0ff]/35 bg-[#0e1322]/90 px-2.5 py-2 shadow-[0_0_24px_rgba(0,240,255,0.14),0_12px_28px_rgba(0,0,0,0.6)] backdrop-blur-md sm:gap-6 sm:px-4 sm:py-2.5">
           {/* Zone 1: Brand Wordmark */}
           <button
             type="button"
             onClick={openBerandaView}
-            className="flex min-w-0 items-center gap-2 font-[var(--font-display)] text-base font-extrabold tracking-tight text-[#f1f5f9] whitespace-nowrap sm:gap-2.5 sm:text-xl"
+            className="flex min-w-0 items-center gap-1.5 font-[var(--font-display)] text-[15px] font-extrabold tracking-tight text-[#f1f5f9] whitespace-nowrap sm:gap-2.5 sm:text-xl"
           >
             <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] border border-[#00f0ff]/60 bg-[#00f0ff] text-[#060913] shadow-[0_0_14px_rgba(0,240,255,0.55)] sm:h-8 sm:w-8 sm:rounded-[10px]">
               <Play className="h-3.5 w-3.5 fill-current translate-x-0.5 sm:h-4 sm:w-4" />
@@ -884,13 +884,13 @@ export default function App() {
           )}
 
           {/* Zone 3: Primary Action + PWA Install + Signed-in Profile Menu */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 sm:gap-2">
             <PWAInstallButton />
             {view === "studio" && !showTrialExpiredScreen ? (
               <button
                 type="button"
                 onClick={() => setDrawerOpen(true)}
-                className="galore-btn inline-flex items-center gap-1.5 rounded-xl border-[#00f0ff]/35 bg-[#141c31] px-2.5 py-1.5 text-[11px] font-extrabold text-[#f1f5f9] hover:border-[#00f0ff] whitespace-nowrap shrink-0 sm:gap-2 sm:px-4 sm:py-2 sm:text-xs"
+                className="galore-btn inline-flex items-center gap-1 rounded-xl border-[#00f0ff]/35 bg-[#141c31] px-2 py-1.5 text-[11px] font-extrabold text-[#f1f5f9] hover:border-[#00f0ff] whitespace-nowrap shrink-0 sm:gap-2 sm:px-4 sm:py-2 sm:text-xs"
               >
                 <FolderOpen className="h-3.5 w-3.5 text-[#00f0ff] sm:h-4 sm:w-4" />
                 Proyek Saya
@@ -953,7 +953,7 @@ export default function App() {
 
         {/* Mobile Stepper in Studio */}
         {view === "studio" && !showTrialExpiredScreen && (
-          <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:hidden">
+          <div className="mt-2 flex gap-1 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:hidden">
             {STEPS.map((st) => {
               const active = step === st.id;
               const disabled = st.id > 2 && !hasScenes;
@@ -978,7 +978,7 @@ export default function App() {
       </div>
 
       {/* Main Content */}
-      <main className="mx-auto w-full min-w-0 max-w-[1240px] flex-1 px-4 pt-6 pb-16 sm:px-6">
+      <main className="mx-auto w-full min-w-0 max-w-[1240px] flex-1 px-3 pt-4 pb-14 sm:px-6 sm:pt-6 sm:pb-16">
         {view === "konfirmasi" && (
           <ConfirmationPage
             prefill={confirmationPrefill}
@@ -1047,12 +1047,12 @@ export default function App() {
         {view === "studio" && !isTrialLoginRequired && !showTrialExpiredScreen && (
           <>
             {/* Compact Studio Tier & Navigation Bar */}
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0c1120]/90 px-4 py-2.5 text-xs">
-              <div className="flex flex-wrap items-center gap-3">
+            <div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-white/10 bg-[#0c1120]/90 px-3 py-2 text-[11px] sm:mb-5 sm:px-4 sm:py-2.5 sm:text-xs">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                 <button
                   type="button"
                   onClick={openBerandaView}
-                  className="inline-flex items-center gap-1.5 font-extrabold text-[#94a3b8] transition hover:text-[#00f0ff]"
+                  className="inline-flex shrink-0 items-center gap-1.5 font-extrabold text-[#94a3b8] transition hover:text-[#00f0ff]"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   Beranda & Demo
