@@ -1,5 +1,5 @@
 import { CameraMotion, CharacterPreset, SceneItem, SubtitlePosition, SubtitleStyle, VisualStyle, WatermarkPosition } from "../types/motion";
-import { CharacterPose, drawFacelessCharacter } from "./characterRenderer";
+import { drawFacelessCharacter, inferCharacterPoseForScene } from "./characterRenderer";
 import {
   clamp01,
   drawIllustration2d,
@@ -2741,8 +2741,12 @@ export function renderMotionFrame(
   }
 
   if (data.character && preset !== "chat_bubble" && !isCuratedDemo) {
-    const poses: CharacterPose[] = ["talk", "wave", "think", "walk"];
-    const activePose = poses[data.sceneIndex % poses.length];
+    const activePose = inferCharacterPoseForScene(
+      scene.visualAction,
+      scene.narasi,
+      scene.headline,
+      data.sceneIndex
+    );
     const charH = Math.min(contentH * 0.34, h * 0.22);
     const onLeft = data.sceneIndex % 2 === 1;
     const charX = onLeft ? w * 0.14 : w * 0.86;
