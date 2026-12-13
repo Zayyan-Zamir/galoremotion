@@ -217,8 +217,11 @@ export function StepPreviewExport({
   const ratioMeta = ASPECT_RATIO_DIMENSIONS[project.aspectRatio];
   const exportDims = getExportDimensions(project.aspectRatio, resolution);
 
+  const isSceneVisualReady = (s: SceneItem) =>
+    Boolean((s.customImageDataUrl && s.customImageDataUrl.trim()) || (s.customCode && s.customCode.trim()));
+
   const animatedCount = useMemo(
-    () => project.scenes.filter((s) => Boolean(s.customCode && s.customCode.trim())).length,
+    () => project.scenes.filter((s) => isSceneVisualReady(s)).length,
     [project.scenes]
   );
   const allBatchesReady = project.scenes.length > 0 && animatedCount === project.scenes.length;
@@ -227,7 +230,7 @@ export function StepPreviewExport({
     const list: { batchIndex: number; startIdx: number; endIdx: number; scenes: SceneItem[]; readyCount: number }[] = [];
     for (let i = 0; i < project.scenes.length; i += batchSize) {
       const slice = project.scenes.slice(i, i + batchSize);
-      const readyCount = slice.filter((s) => Boolean(s.customCode && s.customCode.trim())).length;
+      const readyCount = slice.filter((s) => isSceneVisualReady(s)).length;
       list.push({
         batchIndex: Math.floor(i / batchSize),
         startIdx: i,
@@ -913,7 +916,7 @@ export function StepPreviewExport({
           />
           {!allBatchesReady && project.scenes.length > 0 && (
             <p className="mt-2 text-center text-xs font-semibold text-[#94a3b8]">
-              Layar preview masih kosong sampai semua batch scene terisi kode animasi ({animatedCount}/{project.scenes.length} scene siap).
+              Layar preview masih kosong sampai semua batch scene terisi animasi atau gambar ({animatedCount}/{project.scenes.length} scene siap).
             </p>
           )}
 
@@ -1183,21 +1186,37 @@ export function StepPreviewExport({
                   </button>
                 </div>
 
-                <span
-                  className={`rounded-lg px-2.5 py-0.5 text-[11px] font-extrabold ${
-                    isAdvancedSceneCode(currentScene.customCode)
-                      ? "bg-[#22ff88]/20 text-[#22ff88]"
-                      : currentScene.customCode
-                        ? "bg-[#00f0ff]/20 text-[#00f0ff]"
-                        : "bg-white/10 text-[#cbd5e1]"
-                  }`}
-                >
-                  {isAdvancedSceneCode(currentScene.customCode)
-                    ? "@advanced siap"
-                    : currentScene.customCode
-                      ? "2D siap"
-                      : "preset dasar"}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`rounded-lg px-2.5 py-0.5 text-[11px] font-extrabold ${
+                      currentScene.customImageDataUrl
+                        ? "bg-[#22ff88]/20 text-[#22ff88]"
+                        : isAdvancedSceneCode(currentScene.customCode)
+                          ? "bg-[#22ff88]/20 text-[#22ff88]"
+                          : currentScene.customCode
+                            ? "bg-[#00f0ff]/20 text-[#00f0ff]"
+                            : "bg-white/10 text-[#cbd5e1]"
+                    }`}
+                  >
+                    {currentScene.customImageDataUrl
+                      ? "Gambar AI aktif"
+                      : isAdvancedSceneCode(currentScene.customCode)
+                        ? "@advanced siap"
+                        : currentScene.customCode
+                          ? "2D siap"
+                          : "preset dasar"}
+                  </span>
+                  {currentScene.customImageDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() => updateCurrentScene({ customImageDataUrl: undefined })}
+                      title="Hapus gambar upload agar memakai kode animasi 2D / preset"
+                      className="rounded-lg border border-white/15 bg-[#141c31] px-2 py-0.5 text-[10px] font-bold text-[#cbd5e1] transition hover:border-[#ff2e93] hover:text-[#ff70b8]"
+                    >
+                      Hapus gambar
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="mt-3">
@@ -1357,7 +1376,11 @@ export function StepPreviewExport({
                   <div className="flex items-center justify-between text-xs font-extrabold text-[#f1f5f9]">
                     <span className={isActive ? "text-[#00f0ff]" : "text-[#cbd5e1]"}>
                       Scene {idx + 1}{" "}
-                      {isAdv && <span className="ml-1 text-[10px] text-[#22ff88]">● @adv</span>}
+                      {sc.customImageDataUrl ? (
+                        <span className="ml-1 text-[10px] text-[#22ff88]">● Gambar AI</span>
+                      ) : isAdv ? (
+                        <span className="ml-1 text-[10px] text-[#22ff88]">● @adv</span>
+                      ) : null}
                     </span>
                     <span className="font-mono text-[#94a3b8] tabular-nums">{sc.durationSec}s</span>
                   </div>

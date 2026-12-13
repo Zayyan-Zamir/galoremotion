@@ -2068,9 +2068,15 @@ ${humanized}
                     </button>
 
                     {scene.customCode && (
-                      <span className="inline-flex items-center gap-1 rounded-xl border border-[#22ff88]/40 bg-[#091f17] px-2.5 py-1 text-[11px] font-bold text-[#bbf7d0]">
-                        <Sparkles className="h-3 w-3 text-[#22ff88]" />
-                        2D Kustom Aktif
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold ${
+                          scene.customImageDataUrl
+                            ? "border-white/15 bg-[#0b1120] text-[#94a3b8]"
+                            : "border-[#22ff88]/40 bg-[#091f17] text-[#bbf7d0]"
+                        }`}
+                      >
+                        <Sparkles className={`h-3 w-3 ${scene.customImageDataUrl ? "text-[#94a3b8]" : "text-[#22ff88]"}`} />
+                        {scene.customImageDataUrl ? "2D Kustom (Diganti Gambar AI)" : "2D Kustom Aktif"}
                         <button
                           type="button"
                           onClick={() => updateScene(scene.id, { customCode: undefined })}

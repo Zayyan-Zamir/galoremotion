@@ -467,6 +467,36 @@ export async function exportProjectToVideo(
     }
   }
 
+  // Ensure all uploaded scene images & photos are fully decoded before exporting frame 0
+  const exportImages = new Map<string, HTMLImageElement>(loadedImages);
+  const imageUrlsToEnsure = new Set<string>();
+  project.photos.forEach((p) => {
+    if (p.dataUrl) imageUrlsToEnsure.add(p.dataUrl);
+  });
+  project.scenes.forEach((sc) => {
+    if (sc.customImageDataUrl) imageUrlsToEnsure.add(sc.customImageDataUrl);
+  });
+  await Promise.all(
+    Array.from(imageUrlsToEnsure).map(
+      (url) =>
+        new Promise<void>((resolve) => {
+          const existing = exportImages.get(url);
+          if (existing && existing.complete && existing.naturalWidth > 0) {
+            resolve();
+            return;
+          }
+          const img = new Image();
+          img.crossOrigin = "anonymous";
+          img.onload = () => {
+            exportImages.set(url, img);
+            resolve();
+          };
+          img.onerror = () => resolve();
+          img.src = url;
+        })
+    )
+  );
+
   const videoStream = canvas.captureStream(30);
   const combinedStream = new MediaStream([
     ...videoStream.getVideoTracks(),
@@ -606,7 +636,7 @@ export async function exportProjectToVideo(
         character: charSpec.preset,
         watermarkText: project.watermarkText,
         watermarkPosition: project.watermarkPosition,
-        loadedImages,
+        loadedImages: exportImages,
         photoUrls,
       });
 

@@ -1540,6 +1540,56 @@ export function renderMotionFrame(
     globalTime,
   };
 
+  // Uploaded scene image (Gambar Hasil Agent AI / Upload Gambar) ALWAYS takes highest priority
+  // over procedural @advanced or legacy customCode so uploaded character/scene images appear immediately.
+  if (scene.customImageDataUrl) {
+    const customSceneImg = data.loadedImages.get(scene.customImageDataUrl);
+    if (customSceneImg && customSceneImg.complete && customSceneImg.naturalWidth > 0) {
+      drawBackground(ctx, w, h, effectiveStyle, accentColor, globalTime, scene, data.sceneIndex);
+      ctx.save();
+      applyCameraTransform(ctx, w, h, progress, globalTime, scene, data.sceneIndex, false);
+      const zoom = data.sceneIndex % 2 === 1 ? 1.08 - progress * 0.06 : 1.02 + progress * 0.06;
+      const panX = (progress - 0.5) * w * 0.03 * (data.sceneIndex % 2 === 1 ? -1 : 1);
+      const imgRatio = customSceneImg.naturalWidth / customSceneImg.naturalHeight;
+      const boxRatio = w / h;
+      let dw = w * zoom;
+      let dh = h * zoom;
+      if (imgRatio > boxRatio) {
+        dh = h * zoom;
+        dw = dh * imgRatio;
+      } else {
+        dw = w * zoom;
+        dh = dw / imgRatio;
+      }
+      ctx.drawImage(customSceneImg, (w - dw) / 2 + panX, (h - dh) / 2, dw, dh);
+      ctx.restore();
+
+      const topGrad = ctx.createLinearGradient(0, 0, 0, h * 0.22);
+      topGrad.addColorStop(0, "rgba(6, 9, 19, 0.52)");
+      topGrad.addColorStop(1, "rgba(6, 9, 19, 0)");
+      ctx.fillStyle = topGrad;
+      ctx.fillRect(0, 0, w, h * 0.22);
+
+      const botGrad = ctx.createLinearGradient(0, h * 0.65, 0, h);
+      botGrad.addColorStop(0, "rgba(6, 9, 19, 0)");
+      botGrad.addColorStop(1, "rgba(6, 9, 19, 0.68)");
+      ctx.fillStyle = botGrad;
+      ctx.fillRect(0, h * 0.65, w, h * 0.35);
+
+      drawTopHeader(ctx, w, h, safeData);
+      drawSubtitles(ctx, w, h, safeData);
+      drawWatermark(ctx, w, h, safeData);
+      return;
+    }
+
+    // While the uploaded image finishes decoding, render clean stage without flashing old customCode
+    drawBackground(ctx, w, h, effectiveStyle, accentColor, globalTime, scene, data.sceneIndex);
+    drawTopHeader(ctx, w, h, safeData);
+    drawSubtitles(ctx, w, h, safeData);
+    drawWatermark(ctx, w, h, safeData);
+    return;
+  }
+
   // @advanced scenes draw their own full background, camera motion, transitions, and s.caption subtitles
   if (scene.customCode && scene.customCode.trim() && isAdvancedSceneCode(scene.customCode)) {
     ctx.fillStyle = effectiveStyle.bgColor;
@@ -1610,44 +1660,6 @@ export function renderMotionFrame(
   applyCameraTransform(ctx, w, h, progress, globalTime, scene, data.sceneIndex, false);
 
   const preset = scene.motionPreset || "kinetic_type";
-  const customSceneImg = scene.customImageDataUrl
-    ? data.loadedImages.get(scene.customImageDataUrl)
-    : undefined;
-
-  if (customSceneImg && customSceneImg.complete && customSceneImg.naturalWidth > 0 && preset !== "photo_showcase") {
-    const zoom = data.sceneIndex % 2 === 1 ? 1.08 - progress * 0.06 : 1.02 + progress * 0.06;
-    const panX = (progress - 0.5) * w * 0.03 * (data.sceneIndex % 2 === 1 ? -1 : 1);
-    const imgRatio = customSceneImg.naturalWidth / customSceneImg.naturalHeight;
-    const boxRatio = w / h;
-    let dw = w * zoom;
-    let dh = h * zoom;
-    if (imgRatio > boxRatio) {
-      dh = h * zoom;
-      dw = dh * imgRatio;
-    } else {
-      dw = w * zoom;
-      dh = dw / imgRatio;
-    }
-    ctx.drawImage(customSceneImg, (w - dw) / 2 + panX, (h - dh) / 2, dw, dh);
-    ctx.restore();
-
-    const topGrad = ctx.createLinearGradient(0, 0, 0, h * 0.22);
-    topGrad.addColorStop(0, "rgba(6, 9, 19, 0.52)");
-    topGrad.addColorStop(1, "rgba(6, 9, 19, 0)");
-    ctx.fillStyle = topGrad;
-    ctx.fillRect(0, 0, w, h * 0.22);
-
-    const botGrad = ctx.createLinearGradient(0, h * 0.65, 0, h);
-    botGrad.addColorStop(0, "rgba(6, 9, 19, 0)");
-    botGrad.addColorStop(1, "rgba(6, 9, 19, 0.68)");
-    ctx.fillStyle = botGrad;
-    ctx.fillRect(0, h * 0.65, w, h * 0.35);
-
-    drawTopHeader(ctx, w, h, safeData);
-    drawSubtitles(ctx, w, h, safeData);
-    drawWatermark(ctx, w, h, safeData);
-    return;
-  }
 
   const isCuratedDemo = scene.id === "thumb" || scene.id.startsWith("demo-");
   const minDim = Math.min(w, h);
