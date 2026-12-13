@@ -151,10 +151,22 @@ function buildCharacterDirectiveBlock(
   if (charSpec.mode === "preset" && charSpec.preset) {
     const p = charSpec.preset;
     return `
-## Karakter Aktif Video Ini: "${p.name}" (WAJIB konsisten & tetap FACELESS)
+## Karakter Aktif Video Ini: "${p.name}" (WAJIB pakai \`s.char(...)\` dari engine!)
 - Deskripsi wujud & pakaian: ${p.description}.
-- Warna ciri khas: baju/utama ${p.primaryColor}, aksen/bawahan ${p.secondaryColor}, kulit/kepala ${p.skinColor}${p.hairOrHeadwearColor ? `, rambut/penutup kepala ${p.hairOrHeadwearColor}` : ""}.
-${project.characterProfile?.trim() ? `- Catatan profil tokoh: ${project.characterProfile.trim()}\n` : ""}- ATURAN KERAS FACELESS: Gambar kepala karakter selalu mulus membulat TANPA mata, alis, hidung, maupun mulut (bila memakai cadar, gambar kerudung + kain cadar mulus tanpa menggambar bola mata). Ekspresikan akting lewat pose tangan, kemiringan kepala, dan interaksi dengan benda!`;
+${project.characterProfile?.trim() ? `- Catatan profil tokoh: ${project.characterProfile.trim()}\n` : ""}- ATURAN WAJIB KARAKTER ENGINE: Engine SUDAH menyediakan renderer karakter 116 pose milik "${p.name}" lewat \`s.char(x, y, height, pose, { facing })\`!
+- JANGAN menggambar orang/stickman secara manual dengan ctx.arc/ctx.lineTo: SELALU panggil \`s.char(x, y, height, pose, { facing })\` agar wajah (faceless), rambut/hijab/cadar/peci, baju, dan warna karakter 100% konsisten dengan yang dipilih user di Tab Ide!
+- Parameter \`s.char(x, y, height, pose, opts)\`:
+  - \`x, y\`: posisi telapak kaki tengah di kanvas 720x1280 (misal \`360, 960\`). \`height\`: tinggi tubuh (sekitar \`360..480\`).
+  - \`opts\`: \`{ facing: 1 | -1 }\` (1 = hadap kanan, -1 = hadap kiri).
+  - Kamu boleh menggerakkan \`x\` atau mengganti \`pose\` di tengah scene memakai \`s.p\` / \`s.t\` (mis. \`s.p < 0.5 ? "berpikir" : "acungkan_jempol"\` atau \`s.lerp(180, 520, s.p)\` dengan \`"berjalan"\`).
+- Daftar \`pose\` resmi yang tersedia (116 pose):
+  - Dasar & Gerak: berdiri, melambai, berjalan, berjalan_percaya_diri, berjalan_lesu, berlari, mengendap_endap, melompat_girang, bersorak, berjoget, membungkuk, berlutut_satu_kaki, jongkok, memanjat
+  - Ekspresi & Gestur: berpikir, bingung/angkat_bahu -> angkat_bahu, kaget, berteriak, marah, tertawa, menghela_napas, kelelahan, gugup, bangga, menguap, mengangguk_setuju, menepuk_dahi, menggaruk_kepala, mengusap_keringat, memegang_kepala, menutup_muka, memeluk_diri, kepanasan
+  - Tangan & Presentasi: menunjuk, menunjuk_papan, menunjuk_penonton, menunjuk_bawah, menjelaskan_dua_tangan, telunjuk_ke_atas, telunjuk_di_mulut, kepalkan_tangan, bertepuk_tangan, merentangkan_tangan, meraih_ke_atas, tangan_di_pinggang, tangan_ke_depan, hormat, acungkan_jempol, tanda_ok, tanda_damai, melipat_tangan, tangan_di_dada, tangan_di_telinga, tangan_di_atas_mata, berbisik, mengulurkan_tangan, menadahkan_dua_tangan, tangan_belakang_punggung, menatap_langit, tangan_di_saku, tangan_hati, memanggil_tangan, menghitung_jari, mempersilakan, berdoa, peregangan, menikmati_musik, tinju_tarik_bawah, pamer_otot
+  - Properti & Aktivitas: main_hp, menelepon, swafoto, memotret, melihat_jam, membaca_buku, mencatat_papan, minum_gelas, memegang, menyerahkan_kado, membawa_kardus, menghitung_uang, main_gitar, bernyanyi_mic, memakai_kaca_pembesar, membawa_payung, menyorot_senter, menyiram_tanaman, memancing, memasak_panci, mengecat_roller, mendorong_benda, menarik_tali, memukul_palu, menggali_sekop, menyapu
+  - Olahraga & Aksi: angkat_barbel, angkat_dumbbell, melempar_bola, menendang_depan, meninju_bergantian, menangkap_atas, naik_sepeda
+  - Duduk & Tidur: duduk, duduk_bersila, duduk_berpikir, duduk_sedih, tertidur_duduk, duduk_laptop_depan, duduk_laptop_samping, tidur_kasur, berbaring_melamun
+  - Ibadah: takbir_sholat, ruku_sholat, sujud_sholat, duduk_tasyahud`;
   }
   if (charSpec.mode === "auto") {
     return `
@@ -209,13 +221,17 @@ export function buildBatchScenePrompt(opts: BuildBatchPromptOptions): string {
         revisionInstruction && revisionInstruction.trim()
           ? `\n- Catatan revisi kreator (WAJIB diterapkan): ${revisionInstruction.trim()}`
           : "";
+      const poseLine =
+        sc.characterPose && sc.characterPose !== "auto"
+          ? `\n- Pose wajib karakter untuk scene ini: "${sc.characterPose}" (panggil s.char dengan pose ini)`
+          : "";
       return `### SCENE ${num}
 - Teks narasi (diucapkan & tampil sebagai subtitle): "${(sc.narasi || sc.headline || "").trim()}"
 - Ide visual: ${visualIdea}
 - Kata kunci sorot (emphasis): ${sc.emphasis || "(pilih kata terpenting di kalimat)"}
 - Tema latar: ${moodLabel}
 - Durasi: ${dur} detik (gerakan mengisi seluruh durasi ini)
-- Waktu kata diucapkan (detik dari awal scene): ${timingLine}${revLine}`;
+- Waktu kata diucapkan (detik dari awal scene): ${timingLine}${poseLine}${revLine}`;
     })
     .join("\n\n");
 
@@ -274,7 +290,7 @@ ${clayDirectorBlock}
 - Suasana/Kejadian nyata: hujan, hujan_deras, angin, keramaian, ombak, api, petir, pintu, ketuk, alarm, kaca_pecah, ketik, ledakan.
 
 ## Helper dari engine
-\`s.rand(i)\`, \`s.spring(startSec, "smooth"|"snappy"|"bouncy"|"heavy")\`, \`s.keys([[detik, nilai], ...], mode)\`, \`s.ease.in/out/inOut/back/elastic/outExpo(x)\`, \`s.lerp(a, b, k)\`, \`s.clamp(x, a, b)\`, \`s.wave(freq, amp, phase)\`, \`s.palette\`.
+\`s.rand(i)\`, \`s.spring(startSec, "smooth"|"snappy"|"bouncy"|"heavy")\`, \`s.keys([[detik, nilai], ...], mode)\`, \`s.ease.in/out/inOut/back/elastic/outExpo(x)\`, \`s.lerp(a, b, k)\`, \`s.clamp(x, a, b)\`, \`s.wave(freq, amp, phase)\`, \`s.palette\`, \`s.char(x, y, height, pose, { facing })\` (bila karakter dipilih di Tab Ide).
 
 ## Tugas
 ${taskHeader}${prevDesc ? `\nScene sebelum ini: ${prevDesc} (sambung suasananya secara halus, jangan diulang persis).` : ""}

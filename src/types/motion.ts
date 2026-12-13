@@ -240,6 +240,7 @@ export interface SceneItem {
   customCodeRatio?: AspectRatio;
   imagePrompt?: string;
   customImageDataUrl?: string;
+  characterPose?: string;
 }
 
 export interface ProjectPhoto {

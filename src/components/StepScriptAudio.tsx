@@ -31,6 +31,7 @@ import {
   MAX_SCENES,
   SPEAKING_STYLES,
   VOICE_OPTIONS,
+  resolveCharacterSpec,
 } from "../data/presets";
 import {
   base64ToBlob,
@@ -40,6 +41,7 @@ import {
   getAudioDurationSec,
   sliceAudioBufferToWavDataUrl,
 } from "../engine/audioEngine";
+import { CHARACTER_POSES } from "../engine/characterRenderer";
 import { ILLUSTRATION_2D_OPTIONS, inferIllustration2d } from "../engine/illustration2d";
 import {
   CameraMotion,
@@ -303,6 +305,11 @@ ${humanized}
   const scriptPrompt = useMemo(
     () => buildScriptPrompt(project, selectedIdea, activeStyle),
     [project, selectedIdea, activeStyle]
+  );
+
+  const charSpec = useMemo(
+    () => resolveCharacterSpec(project),
+    [project.characterId, project.customCharacters, project.characterProfile]
   );
 
   const handleApplyRelayScript = (rawText: string) => {
@@ -2047,6 +2054,26 @@ ${humanized}
                       </select>
                     </div>
                   </div>
+
+                  {charSpec.mode === "preset" && charSpec.preset && (
+                    <div>
+                      <label className="mb-1 block text-xs font-extrabold text-[#00f0ff]">
+                        Pose Karakter ({charSpec.preset.name} · {CHARACTER_POSES.length} Pose)
+                      </label>
+                      <select
+                        value={scene.characterPose || "auto"}
+                        onChange={(e) => updateScene(scene.id, { characterPose: e.target.value })}
+                        className="w-full rounded-xl border border-[#00f0ff]/30 bg-[#070912] px-3 py-2 text-xs font-bold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                      >
+                        <option value="auto">Otomatis (Cocokkan Pose dengan Narasi Scene)</option>
+                        {CHARACTER_POSES.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap items-center gap-2">
                     <button

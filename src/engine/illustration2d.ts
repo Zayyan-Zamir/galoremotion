@@ -1,4 +1,5 @@
-import { Illustration2dId, SceneItem, SceneWordTiming, SubtitleStyle, VisualStyle } from "../types/motion";
+import { CharacterPreset, Illustration2dId, SceneItem, SceneWordTiming, SubtitleStyle, VisualStyle } from "../types/motion";
+import { CharacterPose, drawFacelessCharacter, inferCharacterPoseForScene } from "./characterRenderer";
 
 export function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
@@ -1412,6 +1413,8 @@ export interface RunCustomSceneOptions {
   scene?: SceneItem;
   subtitleStyle?: SubtitleStyle;
   subtitleScale?: number;
+  character?: CharacterPreset;
+  sceneIndex?: number;
 }
 
 export function runCustomSceneCode(
@@ -1474,6 +1477,20 @@ export function runCustomSceneCode(
     maxWidth: 600,
   };
 
+  const activeCharacter = options?.character;
+  const explicitScenePose =
+    sceneForCaption?.characterPose && sceneForCaption.characterPose !== "auto"
+      ? sceneForCaption.characterPose
+      : undefined;
+  const autoScenePose =
+    explicitScenePose ||
+    inferCharacterPoseForScene(
+      sceneForCaption?.visualAction,
+      sceneForCaption?.narasi,
+      sceneForCaption?.headline,
+      options?.sceneIndex || 0
+    );
+
   const sApi = {
     t,
     dur,
@@ -1483,6 +1500,34 @@ export function runCustomSceneCode(
     rand,
     spring,
     caption,
+    hasCharacter: Boolean(activeCharacter),
+    characterName: activeCharacter?.name || "",
+    autoPose: autoScenePose,
+    char: (
+      x: number,
+      y: number,
+      height = 400,
+      pose?: string,
+      opts?: { facing?: 1 | -1; t?: number }
+    ): boolean => {
+      if (!activeCharacter) return false;
+      const chosenPose =
+        explicitScenePose ||
+        (typeof pose === "string" && pose.trim() ? pose.trim() : autoScenePose);
+      drawFacelessCharacter(
+        ctx,
+        x,
+        y,
+        height,
+        typeof opts?.t === "number" ? opts.t : t,
+        activeCharacter,
+        {
+          pose: chosenPose as CharacterPose,
+          facing: opts?.facing === -1 ? -1 : 1,
+        }
+      );
+      return true;
+    },
     sfx: () => {
       // SFX cues are pre-scheduled cleanly in audioEngine & MotionPreviewPlayer
     },

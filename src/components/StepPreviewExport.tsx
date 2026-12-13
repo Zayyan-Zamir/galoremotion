@@ -21,8 +21,9 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { ASPECT_RATIO_DIMENSIONS, MUSIC_OPTIONS, getExportDimensions } from "../data/presets";
+import { ASPECT_RATIO_DIMENSIONS, MUSIC_OPTIONS, getExportDimensions, resolveCharacterSpec } from "../data/presets";
 import { exportProjectToVideo, getAudioDurationSec } from "../engine/audioEngine";
+import { CHARACTER_POSES, inferCharacterPoseForScene } from "../engine/characterRenderer";
 import { computeSceneWordTimings, isAdvancedSceneCode } from "../engine/illustration2d";
 import {
   ExportResolution,
@@ -216,6 +217,12 @@ export function StepPreviewExport({
   const totalSec = project.scenes.reduce((acc, s) => acc + (s.durationSec || 4), 0);
   const ratioMeta = ASPECT_RATIO_DIMENSIONS[project.aspectRatio];
   const exportDims = getExportDimensions(project.aspectRatio, resolution);
+
+  const charSpec = useMemo(
+    () => resolveCharacterSpec(project),
+    [project.characterId, project.customCharacters, project.characterProfile]
+  );
+  const hasPresetCharacter = charSpec.mode === "preset" && Boolean(charSpec.preset);
 
   const isSceneVisualReady = (s: SceneItem) =>
     Boolean((s.customImageDataUrl && s.customImageDataUrl.trim()) || (s.customCode && s.customCode.trim()));
@@ -910,11 +917,11 @@ export function StepPreviewExport({
           <MotionPreviewPlayer
             project={project}
             style={activeStyle}
-            blankScreen={!allBatchesReady}
+            blankScreen={!allBatchesReady && !hasPresetCharacter}
             seekSceneSignal={seekSignal}
             onActiveSceneChange={setActiveSceneIndex}
           />
-          {!allBatchesReady && project.scenes.length > 0 && (
+          {!allBatchesReady && !hasPresetCharacter && project.scenes.length > 0 && (
             <p className="mt-2 text-center text-xs font-semibold text-[#94a3b8]">
               Layar preview masih kosong sampai semua batch scene terisi animasi atau gambar ({animatedCount}/{project.scenes.length} scene siap).
             </p>
@@ -1204,7 +1211,9 @@ export function StepPreviewExport({
                         ? "@advanced siap"
                         : currentScene.customCode
                           ? "2D siap"
-                          : "preset dasar"}
+                          : hasPresetCharacter && charSpec.preset
+                            ? `Karakter: ${charSpec.preset.name}`
+                            : "preset dasar"}
                   </span>
                   {currentScene.customImageDataUrl && (
                     <button
@@ -1278,6 +1287,78 @@ export function StepPreviewExport({
                   className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-1.5 text-xs font-medium text-[#cbd5e1] focus:border-[#00f0ff] focus:outline-none"
                 />
               </div>
+
+              {hasPresetCharacter && charSpec.preset && !currentScene.customImageDataUrl && (
+                <div className="mt-3 rounded-xl border border-[#00f0ff]/25 bg-[#070d1b] p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-[11px] font-extrabold text-[#00f0ff]">
+                      Pose Karakter ({charSpec.preset.name} · {CHARACTER_POSES.length} Pose)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const randPose =
+                          CHARACTER_POSES[Math.floor(Math.random() * CHARACTER_POSES.length)];
+                        if (randPose) updateCurrentScene({ characterPose: randPose.id });
+                      }}
+                      className="rounded-lg border border-white/15 bg-[#141c31] px-2 py-0.5 text-[10px] font-bold text-[#cbd5e1] hover:border-[#00f0ff] hover:text-[#00f0ff]"
+                    >
+                      Acak Pose
+                    </button>
+                  </div>
+                  <select
+                    aria-label="Pose Karakter Scene"
+                    value={currentScene.characterPose || "auto"}
+                    onChange={(e) => updateCurrentScene({ characterPose: e.target.value })}
+                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#070912] px-2.5 py-1.5 text-xs font-bold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                  >
+                    <option value="auto">
+                      Otomatis (Ikut Narasi:{" "}
+                      {CHARACTER_POSES.find(
+                        (p) =>
+                          p.id ===
+                          inferCharacterPoseForScene(
+                            currentScene.visualAction,
+                            currentScene.narasi,
+                            currentScene.headline,
+                            safeSceneIdx
+                          )
+                      )?.label || "melambai"}
+                      )
+                    </option>
+                    {CHARACTER_POSES.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  {currentScene.customCode && !/\bs\.char\s*\(/.test(currentScene.customCode) && (
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#facc15]/35 bg-[#1c1607] px-2.5 py-1.5">
+                      <span className="text-[10px] font-semibold text-[#fde047]">
+                        Kode @advanced scene ini masih menggambar tokoh lama, bukan {charSpec.preset.name}.
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => updateCurrentScene({ customCode: undefined })}
+                          className="rounded-md bg-[#22ff88] px-2 py-0.5 text-[10px] font-extrabold text-[#060913] hover:brightness-110"
+                        >
+                          Pakai Pose {charSpec.preset.name}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isRevisingScene || isGeneratingAllBatches}
+                          onClick={handleReviseCurrentSceneAi}
+                          className="rounded-md border border-[#00f0ff]/50 bg-[#00f0ff]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#00f0ff] hover:bg-[#00f0ff] hover:text-[#060913] disabled:opacity-50"
+                        >
+                          Gambar Ulang AI
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Revisi Animasi (AI & Relay) */}
               <div className="mt-3.5 flex flex-col gap-2 border-t border-white/10 pt-3.5 sm:flex-row sm:items-center">

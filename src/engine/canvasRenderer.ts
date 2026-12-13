@@ -1,5 +1,5 @@
 import { CameraMotion, CharacterPreset, SceneItem, SubtitlePosition, SubtitleStyle, VisualStyle, WatermarkPosition } from "../types/motion";
-import { drawFacelessCharacter, inferCharacterPoseForScene } from "./characterRenderer";
+import { CharacterPose, drawFacelessCharacter, inferCharacterPoseForScene } from "./characterRenderer";
 import {
   clamp01,
   drawIllustration2d,
@@ -1607,6 +1607,8 @@ export function renderMotionFrame(
         scene,
         subtitleStyle: safeData.subtitleStyle,
         subtitleScale: safeData.subtitleScale,
+        character: data.character,
+        sceneIndex: data.sceneIndex,
       }
     );
     if (didRenderAdv) {
@@ -1634,6 +1636,8 @@ export function renderMotionFrame(
         scene,
         subtitleStyle: safeData.subtitleStyle,
         subtitleScale: safeData.subtitleScale,
+        character: data.character,
+        sceneIndex: data.sceneIndex,
       }
     );
     ctx.restore();
@@ -2753,16 +2757,19 @@ export function renderMotionFrame(
   }
 
   if (data.character && preset !== "chat_bubble" && !isCuratedDemo) {
-    const activePose = inferCharacterPoseForScene(
-      scene.visualAction,
-      scene.narasi,
-      scene.headline,
-      data.sceneIndex
-    );
-    const charH = Math.min(contentH * 0.34, h * 0.22);
+    const activePose =
+      scene.characterPose && scene.characterPose !== "auto"
+        ? (scene.characterPose as CharacterPose)
+        : inferCharacterPoseForScene(
+            scene.visualAction,
+            scene.narasi,
+            scene.headline,
+            data.sceneIndex
+          );
+    const charH = Math.min(contentH * 0.43, h * 0.28);
     const onLeft = data.sceneIndex % 2 === 1;
-    const charX = onLeft ? w * 0.14 : w * 0.86;
-    const charY = contentBottom - h * 0.015;
+    const charX = onLeft ? w * 0.18 : w * 0.82;
+    const charY = contentBottom - h * 0.01;
     const slideShift = (1 - entry) * (onLeft ? -w * 0.08 : w * 0.08);
     ctx.save();
     ctx.globalAlpha = entry;
