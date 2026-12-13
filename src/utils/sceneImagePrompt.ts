@@ -155,3 +155,122 @@ export async function compressSceneImageFile(file: File, maxDimension = 1280): P
     img.src = rawDataUrl;
   });
 }
+
+const CAMERA_VIDEO_DIRECTIONS: Record<string, string> = {
+  push: "Slow, smooth cinematic dolly push-in toward the focal subject",
+  pull: "Gentle cinematic dolly pull-back revealing the surrounding scene",
+  "pan-right": "Smooth horizontal camera pan gliding gently to the right",
+  "pan-left": "Smooth horizontal camera pan gliding gently to the left",
+  "tilt-up": "Slow vertical tilt upward introducing height and scale",
+  "tilt-down": "Slow vertical tilt downward settling cleanly onto the subject",
+  orbit: "Subtle 2.5D parallax orbit around the subject for depth",
+  crash: "Dynamic punch-in zoom settling cleanly on the key action",
+  roll: "Gentle atmospheric floating camera tilt with dreamy stability",
+  handheld: "Subtle organic handheld micro-movement for lifelike presence",
+  shake: "Crisp energetic kinetic impulse on the opening beat, then steady",
+  auto: "Smooth subtle cinematic push-in with gentle atmospheric parallax",
+};
+
+export function buildSceneVideoPrompt(
+  scene: SceneItem,
+  sceneIndex: number,
+  project: Pick<
+    MotionProject,
+    | "aspectRatio"
+    | "contentType"
+    | "styleId"
+    | "artDirectorStyle"
+    | "brandAccentOverride"
+    | "seriesTitle"
+    | "episodeNumber"
+    | "characterId"
+    | "customCharacters"
+    | "characterProfile"
+  >,
+  activeStyle?: VisualStyle
+): string {
+  const ratioDesc = ASPECT_RATIO_LABELS[project.aspectRatio] || `${project.aspectRatio} aspect ratio`;
+  const charSpec = resolveCharacterSpec(project);
+  const styleName = project.artDirectorStyle?.name || activeStyle?.name || "Modern Stylized Motion";
+  const isClayStyle = project.styleId === "claymation" || /clay/i.test(styleName);
+  const cameraDir = CAMERA_VIDEO_DIRECTIONS[scene.camera || "auto"] || CAMERA_VIDEO_DIRECTIONS.auto;
+  const durSec = Math.max(2, Math.round(scene.durationSec || 4));
+
+  const visualSubject =
+    (scene.visualAction || "").trim() ||
+    (scene.visualCue || "").trim() ||
+    (scene.headline || "").trim() ||
+    (scene.narasi || "").trim();
+
+  const poseNote =
+    scene.characterPose && scene.characterPose !== "auto"
+      ? scene.characterPose.replace(/_/g, " ")
+      : "";
+
+  const lines: string[] = [
+    `[Google Flow / Veo Frames-to-Video Prompt — Scene ${sceneIndex + 1}]`,
+    `Animate the attached Scene ${sceneIndex + 1} reference image into a fluid ${durSec}-second ${ratioDesc} motion clip while strictly preserving the exact art style (${styleName}), colors, and character design from the reference frame.`,
+    ``,
+    `Subject & Action Motion: ${visualSubject}.`,
+  ];
+
+  if (poseNote) {
+    lines.push(
+      `Character Acting & Pose: Bring the "${poseNote}" posture naturally to life with expressive body language, breathing, subtle torso sway, and smooth hand/arm gestures.`
+    );
+  } else if (charSpec.mode !== "none") {
+    lines.push(
+      `Character Acting: Smooth lifelike breathing, gentle head tilt, natural arm/hand gesture, and subtle weight shift matching the scene emotion.`
+    );
+  }
+
+  if (scene.narasi?.trim()) {
+    lines.push(`Story Beat / Mood Context: "${scene.narasi.trim()}"`);
+  }
+
+  lines.push(
+    ``,
+    `Camera Movement: ${cameraDir}.`,
+    `Secondary Motion & Atmosphere: Gentle ambient motion in background elements (soft light shimmer, floating dust motes, subtle fabric/foliage/prop sway) with ${isClayStyle ? "tactile 2D/stop-motion clay charm" : "silky smooth 60fps animation pacing"}.`
+  );
+
+  if (charSpec.mode !== "none") {
+    lines.push(
+      `Strict Character Continuity: Keep the character strictly FACELESS just like the reference image (smooth rounded head with NO eyes, NO eyebrows, NO nose, NO mouth — do not morph or generate facial features).`
+    );
+  }
+
+  if (scene.imagePrompt?.trim()) {
+    const compactRef = scene.imagePrompt.replace(/\s+/g, " ").trim().slice(0, 220);
+    lines.push(`Visual Reference Alignment: ${compactRef}${scene.imagePrompt.trim().length > 220 ? "..." : ""}`);
+  }
+
+  lines.push(
+    ``,
+    `Clean Output Rules: No text overlays, no subtitles, no speech bubbles, no logos, and no sudden morphing or extra limbs. Keep the bottom 20% clean for studio captions.`
+  );
+
+  return lines.join("\n");
+}
+
+export async function readSceneVideoFileAsDataUrl(file: File, maxSizeMB = 35): Promise<string> {
+  const isVideo =
+    file.type.startsWith("video/") || /\.(mp4|webm|mov|m4v)$/i.test(file.name || "");
+  if (!isVideo) {
+    throw new Error("Format file belum didukung. Gunakan video MP4, WebM, atau MOV dari Google Flow.");
+  }
+  const maxBytes = maxSizeMB * 1024 * 1024;
+  if (file.size > maxBytes) {
+    throw new Error(`Ukuran video terlalu besar (${(file.size / (1024 * 1024)).toFixed(1)} MB). Maksimal ${maxSizeMB} MB per scene agar preview & export lancar.`);
+  }
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") resolve(reader.result);
+      else reject(new Error("Gagal membaca file video."));
+    };
+    reader.onerror = () => reject(new Error("Gagal membaca file video."));
+    reader.readAsDataURL(file);
+  });
+}
+

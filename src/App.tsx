@@ -377,13 +377,13 @@ export default function App() {
             (p) =>
               Boolean(p.voiceSampleDataUrl) ||
               p.photos.some((ph) => Boolean(ph.dataUrl)) ||
-              p.scenes.some((sc) => Boolean(sc.audioDataUrl || sc.customImageDataUrl))
+              p.scenes.some((sc) => Boolean(sc.audioDataUrl || sc.customImageDataUrl || sc.customVideoDataUrl))
           );
           const localHasMedia = currentLocal.some(
             (p) =>
               Boolean(p.voiceSampleDataUrl) ||
               p.photos.some((ph) => Boolean(ph.dataUrl)) ||
-              p.scenes.some((sc) => Boolean(sc.audioDataUrl || sc.customImageDataUrl))
+              p.scenes.some((sc) => Boolean(sc.audioDataUrl || sc.customImageDataUrl || sc.customVideoDataUrl))
           );
 
           const shouldUseIdb =

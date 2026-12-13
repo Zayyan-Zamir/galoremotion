@@ -8,6 +8,7 @@ import {
   ChevronUp,
   ClipboardCopy,
   ClipboardPaste,
+  Film,
   ImagePlus,
   KeyRound,
   Loader2,
@@ -60,7 +61,12 @@ import {
 import { buildScriptPrompt, parseScriptBundleResponse } from "../utils/aiRelay";
 import { postJson } from "../utils/apiClient";
 import { synthesizeChatterboxViaBrowserGradio } from "../utils/chatterboxClient";
-import { buildSceneImagePrompt, compressSceneImageFile } from "../utils/sceneImagePrompt";
+import {
+  buildSceneImagePrompt,
+  buildSceneVideoPrompt,
+  compressSceneImageFile,
+  readSceneVideoFileAsDataUrl,
+} from "../utils/sceneImagePrompt";
 import { AiRelayPanel } from "./AiRelayPanel";
 
 interface StepScriptAudioProps {
@@ -144,13 +150,29 @@ export function StepScriptAudio({
   const [promptPasteHintSceneId, setPromptPasteHintSceneId] = useState<string | null>(null);
   const [uploadingImageSceneId, setUploadingImageSceneId] = useState<string | null>(null);
 
+  const [copiedSceneVideoPromptId, setCopiedSceneVideoPromptId] = useState<string | null>(null);
+  const [pastedSceneVideoPromptId, setPastedSceneVideoPromptId] = useState<string | null>(null);
+  const [openVideoPromptSceneIds, setOpenVideoPromptSceneIds] = useState<Record<string, boolean>>({});
+  const [videoPromptPasteHintSceneId, setVideoPromptPasteHintSceneId] = useState<string | null>(null);
+  const [uploadingVideoSceneId, setUploadingVideoSceneId] = useState<string | null>(null);
+  const [videoUploadError, setVideoUploadError] = useState<{ sceneId: string; message: string } | null>(null);
+
   const getEffectiveScenePrompt = (sc: SceneItem, idx: number) =>
     sc.imagePrompt && sc.imagePrompt.trim()
       ? sc.imagePrompt
       : buildSceneImagePrompt(sc, idx, project, activeStyle);
 
+  const getEffectiveSceneVideoPrompt = (sc: SceneItem, idx: number) =>
+    sc.videoPrompt && sc.videoPrompt.trim()
+      ? sc.videoPrompt
+      : buildSceneVideoPrompt(sc, idx, project, activeStyle);
+
   const toggleScenePromptBox = (sceneId: string) => {
     setOpenPromptSceneIds((prev) => ({ ...prev, [sceneId]: !prev[sceneId] }));
+  };
+
+  const toggleSceneVideoPromptBox = (sceneId: string) => {
+    setOpenVideoPromptSceneIds((prev) => ({ ...prev, [sceneId]: !prev[sceneId] }));
   };
 
   const handleCopyScenePrompt = async (sc: SceneItem, idx: number) => {
@@ -182,6 +204,60 @@ export function StepScriptAudio({
     } catch {
       setOpenPromptSceneIds((prev) => ({ ...prev, [sc.id]: true }));
       setPromptPasteHintSceneId(sc.id);
+    }
+  };
+
+  const handleCopySceneVideoPrompt = async (sc: SceneItem, idx: number) => {
+    const promptText = getEffectiveSceneVideoPrompt(sc, idx);
+    try {
+      await navigator.clipboard.writeText(promptText);
+      setCopiedSceneVideoPromptId(sc.id);
+      setTimeout(() => setCopiedSceneVideoPromptId((prev) => (prev === sc.id ? null : prev)), 2500);
+    } catch {
+      setOpenVideoPromptSceneIds((prev) => ({ ...prev, [sc.id]: true }));
+      setVideoPromptPasteHintSceneId(sc.id);
+      setTimeout(() => setVideoPromptPasteHintSceneId((prev) => (prev === sc.id ? null : prev)), 3500);
+    }
+  };
+
+  const handlePasteSceneVideoPrompt = async (sc: SceneItem) => {
+    setVideoPromptPasteHintSceneId(null);
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (!clip.trim()) {
+        setOpenVideoPromptSceneIds((prev) => ({ ...prev, [sc.id]: true }));
+        setVideoPromptPasteHintSceneId(sc.id);
+        return;
+      }
+      updateScene(sc.id, { videoPrompt: clip.trim() });
+      setOpenVideoPromptSceneIds((prev) => ({ ...prev, [sc.id]: true }));
+      setPastedSceneVideoPromptId(sc.id);
+      setTimeout(() => setPastedSceneVideoPromptId((prev) => (prev === sc.id ? null : prev)), 2500);
+    } catch {
+      setOpenVideoPromptSceneIds((prev) => ({ ...prev, [sc.id]: true }));
+      setVideoPromptPasteHintSceneId(sc.id);
+    }
+  };
+
+  const handleUploadSceneVideo = async (e: ChangeEvent<HTMLInputElement>, sceneId: string) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setVideoUploadError(null);
+    setUploadingVideoSceneId(sceneId);
+    try {
+      const dataUrl = await readSceneVideoFileAsDataUrl(file);
+      updateScene(sceneId, {
+        customVideoDataUrl: dataUrl,
+        customVideoName: file.name || "flow-video.mp4",
+      });
+    } catch (err) {
+      setVideoUploadError({
+        sceneId,
+        message: err instanceof Error ? err.message : "Gagal mengunggah file video.",
+      });
+    } finally {
+      setUploadingVideoSceneId(null);
     }
   };
 
@@ -2286,16 +2362,187 @@ ${humanized}
                           />
                           <div className="min-w-0">
                             <p className="truncate text-xs font-extrabold text-[#bbf7d0]">
-                              Gambar Hasil Agent AI Aktif
+                              {scene.customVideoDataUrl
+                                ? "Gambar Referensi (Diganti Video Flow)"
+                                : "Gambar Hasil Agent AI Aktif"}
                             </p>
                             <p className="text-[10px] text-[#86efac]/80">
-                              Otomatis tampil di preview & export video untuk Scene {idx + 1}.
+                              {scene.customVideoDataUrl
+                                ? "Video Google Flow aktif di bawah dan menjadi visual utama Scene " + (idx + 1) + "."
+                                : `Otomatis tampil di preview & export video untuk Scene ${idx + 1}.`}
                             </p>
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => updateScene(scene.id, { customImageDataUrl: undefined })}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-[#141c31] px-2 py-1 text-[11px] font-bold text-[#cbd5e1] hover:border-[#ff2e93] hover:text-[#ff62ae]"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Hapus
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Per-Scene AI Video Agent Prompt (Google Flow / Veo Frames-to-Video) & Upload */}
+                  <div className="rounded-xl border border-[#a855f7]/30 bg-[#0a0818] p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-extrabold text-[#c084fc]">
+                          Prompt Video Agent AI
+                        </span>
+                        <span className="rounded-md bg-[#a855f7]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#d8b4fe]">
+                          Google Flow / Veo
+                        </span>
+                        {scene.videoPrompt?.trim() && (
+                          <span className="rounded-md bg-[#facc15]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#fde047]">
+                            Kustom
+                          </span>
+                        )}
+                        {scene.customVideoDataUrl && (
+                          <span className="rounded-md bg-[#22ff88]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#22ff88]">
+                            Video Terpasang
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleCopySceneVideoPrompt(scene, idx)}
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
+                            copiedSceneVideoPromptId === scene.id
+                              ? "border-[#22ff88]/60 bg-[#22ff88] text-[#060913]"
+                              : "border-[#00f0ff]/45 bg-[#00f0ff]/12 text-[#00f0ff] hover:bg-[#00f0ff] hover:text-[#060913]"
+                          }`}
+                          title="Salin prompt gerak Google Flow / Veo untuk menganimasikan gambar scene ini"
+                        >
+                          {copiedSceneVideoPromptId === scene.id ? (
+                            <Check className="h-3 w-3" />
+                          ) : (
+                            <ClipboardCopy className="h-3 w-3" />
+                          )}
+                          {copiedSceneVideoPromptId === scene.id ? "Disalin!" : "Salin Prompt"}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handlePasteSceneVideoPrompt(scene)}
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
+                            pastedSceneVideoPromptId === scene.id
+                              ? "border-[#22ff88]/60 bg-[#22ff88] text-[#060913]"
+                              : "border-[#ff2e93]/45 bg-[#ff2e93]/12 text-[#ff70b8] hover:bg-[#ff2e93] hover:text-white"
+                          }`}
+                          title="Tempel prompt video hasil racikan/editanmu"
+                        >
+                          {pastedSceneVideoPromptId === scene.id ? (
+                            <Check className="h-3 w-3" />
+                          ) : (
+                            <ClipboardPaste className="h-3 w-3" />
+                          )}
+                          {pastedSceneVideoPromptId === scene.id ? "Tertempel!" : "Tempel Prompt"}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleSceneVideoPromptBox(scene.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#141c31] px-2.5 py-1 text-[11px] font-bold text-[#cbd5e1] transition hover:border-[#a855f7] hover:text-white"
+                        >
+                          {openVideoPromptSceneIds[scene.id] ? (
+                            <ChevronUp className="h-3 w-3" />
+                          ) : (
+                            <ChevronDown className="h-3 w-3" />
+                          )}
+                          {openVideoPromptSceneIds[scene.id] ? "Tutup" : "Lihat / Edit"}
+                        </button>
+
+                        <label
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#22ff88]/40 bg-[#0d241b] px-2.5 py-1 text-[11px] font-extrabold text-[#bbf7d0] transition hover:bg-[#22ff88] hover:text-[#060913]"
+                          title="Unggah klip video (.mp4 / .webm) hasil generate dari Google Flow"
+                        >
+                          {uploadingVideoSceneId === scene.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Film className="h-3 w-3" />
+                          )}
+                          {scene.customVideoDataUrl ? "Ganti Video" : "Upload Video"}
+                          <input
+                            type="file"
+                            accept="video/mp4,video/webm,video/quicktime,video/*"
+                            onChange={(e) => handleUploadSceneVideo(e, scene.id)}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    {videoUploadError && videoUploadError.sceneId === scene.id && (
+                      <p className="mt-2 rounded-lg border border-[#ff2e93]/45 bg-[#2a0c1d] px-2.5 py-1.5 text-[11px] font-semibold text-[#ff8ac2]">
+                        {videoUploadError.message}
+                      </p>
+                    )}
+
+                    {openVideoPromptSceneIds[scene.id] && (
+                      <div className="mt-2.5 space-y-2 border-t border-white/10 pt-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-[#94a3b8]">
+                            Tempelkan ke Google Flow (Frames-to-Video) bersama gambar referensi Scene {idx + 1}:
+                          </span>
+                          {scene.videoPrompt?.trim() && (
+                            <button
+                              type="button"
+                              onClick={() => updateScene(scene.id, { videoPrompt: undefined })}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#94a3b8] hover:text-[#c084fc]"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              Reset ke Otomatis
+                            </button>
+                          )}
+                        </div>
+                        <textarea
+                          rows={4}
+                          value={getEffectiveSceneVideoPrompt(scene, idx)}
+                          onChange={(e) => updateScene(scene.id, { videoPrompt: e.target.value })}
+                          placeholder="Tempel atau sesuaikan prompt video Google Flow untuk scene ini..."
+                          className="w-full rounded-xl border border-white/15 bg-[#050811] px-3 py-2 font-mono text-[11px] leading-relaxed text-[#e2e8f0] focus:border-[#a855f7] focus:outline-none"
+                        />
+                        {videoPromptPasteHintSceneId === scene.id && (
+                          <p className="text-[11px] font-semibold text-[#fde047]">
+                            Browser membatasi akses clipboard otomatis — silakan tekan Ctrl+V / tahan-tempel langsung di kotak teks di atas.
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {scene.customVideoDataUrl && (
+                      <div className="mt-2.5 flex items-center justify-between gap-3 rounded-lg border border-[#22ff88]/30 bg-[#071912] p-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <video
+                            src={scene.customVideoDataUrl}
+                            muted
+                            loop
+                            playsInline
+                            autoPlay
+                            className="h-12 w-12 shrink-0 rounded-lg border border-white/15 bg-black object-cover"
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-extrabold text-[#bbf7d0]">
+                              Video Flow / Agent AI Aktif{scene.customVideoName ? ` · ${scene.customVideoName}` : ""}
+                            </p>
+                            <p className="text-[10px] text-[#86efac]/80">
+                              Otomatis diputar di preview & export video Scene {idx + 1} (audio bawaan di-mute).
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateScene(scene.id, {
+                              customVideoDataUrl: undefined,
+                              customVideoName: undefined,
+                            })
+                          }
                           className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-[#141c31] px-2 py-1 text-[11px] font-bold text-[#cbd5e1] hover:border-[#ff2e93] hover:text-[#ff62ae]"
                         >
                           <Trash2 className="h-3 w-3" />

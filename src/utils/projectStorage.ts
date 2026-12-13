@@ -25,6 +25,7 @@ function stripHeavyMediaForLocalFallback(projects: MotionProject[]): MotionProje
         sc.customImageDataUrl?.startsWith("data:") && sc.customImageDataUrl.length > 40000
           ? undefined
           : sc.customImageDataUrl,
+      customVideoDataUrl: undefined,
     })),
   }));
 }

@@ -33,6 +33,7 @@ export interface RenderContextData {
   watermarkText?: string;
   watermarkPosition?: WatermarkPosition;
   loadedImages: Map<string, HTMLImageElement>;
+  loadedVideos?: Map<string, HTMLVideoElement>;
   photoUrls: string[];
 }
 
@@ -1540,7 +1541,53 @@ export function renderMotionFrame(
     globalTime,
   };
 
-  // Uploaded scene image (Gambar Hasil Agent AI / Upload Gambar) ALWAYS takes highest priority
+  // Uploaded scene video (Google Flow / Video Agent AI) takes #1 priority
+  if (scene.customVideoDataUrl) {
+    const customVideoEl = data.loadedVideos?.get(scene.customVideoDataUrl);
+    if (customVideoEl && customVideoEl.readyState >= 2 && customVideoEl.videoWidth > 0) {
+      drawBackground(ctx, w, h, effectiveStyle, accentColor, globalTime, scene, data.sceneIndex);
+      const vRatio = customVideoEl.videoWidth / customVideoEl.videoHeight;
+      const boxRatio = w / h;
+      let dw = w;
+      let dh = h;
+      if (vRatio > boxRatio) {
+        dh = h;
+        dw = dh * vRatio;
+      } else {
+        dw = w;
+        dh = dw / vRatio;
+      }
+      ctx.drawImage(customVideoEl, (w - dw) / 2, (h - dh) / 2, dw, dh);
+
+      const topGrad = ctx.createLinearGradient(0, 0, 0, h * 0.22);
+      topGrad.addColorStop(0, "rgba(6, 9, 19, 0.52)");
+      topGrad.addColorStop(1, "rgba(6, 9, 19, 0)");
+      ctx.fillStyle = topGrad;
+      ctx.fillRect(0, 0, w, h * 0.22);
+
+      const botGrad = ctx.createLinearGradient(0, h * 0.65, 0, h);
+      botGrad.addColorStop(0, "rgba(6, 9, 19, 0)");
+      botGrad.addColorStop(1, "rgba(6, 9, 19, 0.68)");
+      ctx.fillStyle = botGrad;
+      ctx.fillRect(0, h * 0.65, w, h * 0.35);
+
+      drawTopHeader(ctx, w, h, safeData);
+      drawSubtitles(ctx, w, h, safeData);
+      drawWatermark(ctx, w, h, safeData);
+      return;
+    }
+
+    // While the video buffers, fall through to uploaded reference image if present, or show clean stage
+    if (!scene.customImageDataUrl) {
+      drawBackground(ctx, w, h, effectiveStyle, accentColor, globalTime, scene, data.sceneIndex);
+      drawTopHeader(ctx, w, h, safeData);
+      drawSubtitles(ctx, w, h, safeData);
+      drawWatermark(ctx, w, h, safeData);
+      return;
+    }
+  }
+
+  // Uploaded scene image (Gambar Hasil Agent AI / Upload Gambar) ALWAYS takes priority
   // over procedural @advanced or legacy customCode so uploaded character/scene images appear immediately.
   if (scene.customImageDataUrl) {
     const customSceneImg = data.loadedImages.get(scene.customImageDataUrl);

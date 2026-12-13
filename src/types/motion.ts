@@ -240,6 +240,9 @@ export interface SceneItem {
   customCodeRatio?: AspectRatio;
   imagePrompt?: string;
   customImageDataUrl?: string;
+  videoPrompt?: string;
+  customVideoDataUrl?: string;
+  customVideoName?: string;
   characterPose?: string;
 }
 

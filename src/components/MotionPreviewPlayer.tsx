@@ -39,6 +39,8 @@ export function MotionPreviewPlayer({
   const [muted, setMuted] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [loadedImages, setLoadedImages] = useState<Map<string, HTMLImageElement>>(() => new Map());
+  const [loadedVideos, setLoadedVideos] = useState<Map<string, HTMLVideoElement>>(() => new Map());
+  const [videoDrawTick, setVideoDrawTick] = useState(0);
 
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
   const lastSpokenSceneRef = useRef<number>(-1);
@@ -96,6 +98,46 @@ export function MotionPreviewPlayer({
       cancelled = true;
     };
   }, [project.photos, scenes]);
+
+  useEffect(() => {
+    const map = new Map<string, HTMLVideoElement>();
+    let cancelled = false;
+    const urls = new Set<string>();
+    scenes.forEach((sc) => {
+      if (sc.customVideoDataUrl) urls.add(sc.customVideoDataUrl);
+    });
+
+    urls.forEach((url) => {
+      const video = document.createElement("video");
+      video.muted = true;
+      video.loop = true;
+      video.playsInline = true;
+      video.preload = "auto";
+      video.crossOrigin = "anonymous";
+      const bump = () => {
+        if (!cancelled) setVideoDrawTick((v) => v + 1);
+      };
+      video.onloadeddata = bump;
+      video.onseeked = bump;
+      video.src = url;
+      video.load();
+      map.set(url, video);
+    });
+
+    setLoadedVideos(map);
+    return () => {
+      cancelled = true;
+      map.forEach((v) => {
+        try {
+          v.pause();
+          v.removeAttribute("src");
+          v.load();
+        } catch {
+          // ignore cleanup errors
+        }
+      });
+    };
+  }, [scenes]);
 
   useEffect(() => {
     if (seekSceneSignal && seekSceneSignal.index >= 0 && seekSceneSignal.index < sceneRanges.length) {
@@ -230,6 +272,59 @@ export function MotionPreviewPlayer({
     });
   }, [isPlaying, muted, project.sfxEnabled, project.sfxVolume, activeSceneInfo.index, currentTime, sceneRanges, sceneSfxCues, scenes.length]);
 
+  // Keep uploaded Flow scene video synced to playback/scrubbing timeline
+  useEffect(() => {
+    if (loadedVideos.size === 0) return;
+    const activeScene = scenes[activeSceneInfo.index];
+    const activeVideoUrl = !blankScreen ? activeScene?.customVideoDataUrl : undefined;
+    const range = sceneRanges[activeSceneInfo.index];
+    const localSec = range ? Math.max(0, currentTime - range.start) : 0;
+
+    loadedVideos.forEach((videoEl, url) => {
+      if (!activeVideoUrl || url !== activeVideoUrl) {
+        if (!videoEl.paused) {
+          try {
+            videoEl.pause();
+          } catch {
+            // ignore
+          }
+        }
+        return;
+      }
+
+      const vDur = Number.isFinite(videoEl.duration) && videoEl.duration > 0.1 ? videoEl.duration : 0;
+      const targetTime = vDur > 0 ? localSec % vDur : localSec;
+
+      if (isPlaying) {
+        if (vDur > 0 && Math.abs(videoEl.currentTime - targetTime) > 0.45 && !videoEl.seeking) {
+          try {
+            videoEl.currentTime = targetTime;
+          } catch {
+            // ignore
+          }
+        }
+        if (videoEl.paused) {
+          videoEl.play().catch(() => {});
+        }
+      } else {
+        if (!videoEl.paused) {
+          try {
+            videoEl.pause();
+          } catch {
+            // ignore
+          }
+        }
+        if (videoEl.readyState >= 1 && vDur > 0 && Math.abs(videoEl.currentTime - targetTime) > 0.05 && !videoEl.seeking) {
+          try {
+            videoEl.currentTime = targetTime;
+          } catch {
+            // ignore
+          }
+        }
+      }
+    });
+  }, [blankScreen, isPlaying, activeSceneInfo.index, currentTime, sceneRanges, scenes, loadedVideos]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -268,6 +363,7 @@ export function MotionPreviewPlayer({
       watermarkText: project.watermarkText,
       watermarkPosition: project.watermarkPosition,
       loadedImages,
+      loadedVideos,
       photoUrls: project.photos.map((p) => p.dataUrl),
     });
   }, [
@@ -290,6 +386,8 @@ export function MotionPreviewPlayer({
     project.watermarkPosition,
     project.photos,
     loadedImages,
+    loadedVideos,
+    videoDrawTick,
   ]);
 
   const frameClass =

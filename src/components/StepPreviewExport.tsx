@@ -225,7 +225,11 @@ export function StepPreviewExport({
   const hasPresetCharacter = charSpec.mode === "preset" && Boolean(charSpec.preset);
 
   const isSceneVisualReady = (s: SceneItem) =>
-    Boolean((s.customImageDataUrl && s.customImageDataUrl.trim()) || (s.customCode && s.customCode.trim()));
+    Boolean(
+      (s.customVideoDataUrl && s.customVideoDataUrl.trim()) ||
+        (s.customImageDataUrl && s.customImageDataUrl.trim()) ||
+        (s.customCode && s.customCode.trim())
+    );
 
   const animatedCount = useMemo(
     () => project.scenes.filter((s) => isSceneVisualReady(s)).length,
@@ -1196,26 +1200,45 @@ export function StepPreviewExport({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span
                     className={`rounded-lg px-2.5 py-0.5 text-[11px] font-extrabold ${
-                      currentScene.customImageDataUrl
-                        ? "bg-[#22ff88]/20 text-[#22ff88]"
-                        : isAdvancedSceneCode(currentScene.customCode)
+                      currentScene.customVideoDataUrl
+                        ? "bg-[#a855f7]/25 text-[#e9d5ff]"
+                        : currentScene.customImageDataUrl
                           ? "bg-[#22ff88]/20 text-[#22ff88]"
-                          : currentScene.customCode
-                            ? "bg-[#00f0ff]/20 text-[#00f0ff]"
-                            : "bg-white/10 text-[#cbd5e1]"
+                          : isAdvancedSceneCode(currentScene.customCode)
+                            ? "bg-[#22ff88]/20 text-[#22ff88]"
+                            : currentScene.customCode
+                              ? "bg-[#00f0ff]/20 text-[#00f0ff]"
+                              : "bg-white/10 text-[#cbd5e1]"
                     }`}
                   >
-                    {currentScene.customImageDataUrl
-                      ? "Gambar AI aktif"
-                      : isAdvancedSceneCode(currentScene.customCode)
-                        ? "@advanced siap"
-                        : currentScene.customCode
-                          ? "2D siap"
-                          : hasPresetCharacter && charSpec.preset
-                            ? `Karakter: ${charSpec.preset.name}`
-                            : "preset dasar"}
+                    {currentScene.customVideoDataUrl
+                      ? "Video Flow aktif"
+                      : currentScene.customImageDataUrl
+                        ? "Gambar AI aktif"
+                        : isAdvancedSceneCode(currentScene.customCode)
+                          ? "@advanced siap"
+                          : currentScene.customCode
+                            ? "2D siap"
+                            : hasPresetCharacter && charSpec.preset
+                              ? `Karakter: ${charSpec.preset.name}`
+                              : "preset dasar"}
                   </span>
-                  {currentScene.customImageDataUrl && (
+                  {currentScene.customVideoDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateCurrentScene({
+                          customVideoDataUrl: undefined,
+                          customVideoName: undefined,
+                        })
+                      }
+                      title="Hapus video upload agar kembali memakai gambar / animasi 2D"
+                      className="rounded-lg border border-white/15 bg-[#141c31] px-2 py-0.5 text-[10px] font-bold text-[#cbd5e1] transition hover:border-[#ff2e93] hover:text-[#ff70b8]"
+                    >
+                      Hapus video
+                    </button>
+                  )}
+                  {!currentScene.customVideoDataUrl && currentScene.customImageDataUrl && (
                     <button
                       type="button"
                       onClick={() => updateCurrentScene({ customImageDataUrl: undefined })}
@@ -1288,7 +1311,10 @@ export function StepPreviewExport({
                 />
               </div>
 
-              {hasPresetCharacter && charSpec.preset && !currentScene.customImageDataUrl && (
+              {hasPresetCharacter &&
+                charSpec.preset &&
+                !currentScene.customImageDataUrl &&
+                !currentScene.customVideoDataUrl && (
                 <div className="mt-3 rounded-xl border border-[#00f0ff]/25 bg-[#070d1b] p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="text-[11px] font-extrabold text-[#00f0ff]">
@@ -1457,7 +1483,9 @@ export function StepPreviewExport({
                   <div className="flex items-center justify-between text-xs font-extrabold text-[#f1f5f9]">
                     <span className={isActive ? "text-[#00f0ff]" : "text-[#cbd5e1]"}>
                       Scene {idx + 1}{" "}
-                      {sc.customImageDataUrl ? (
+                      {sc.customVideoDataUrl ? (
+                        <span className="ml-1 text-[10px] text-[#d8b4fe]">● Video Flow</span>
+                      ) : sc.customImageDataUrl ? (
                         <span className="ml-1 text-[10px] text-[#22ff88]">● Gambar AI</span>
                       ) : isAdv ? (
                         <span className="ml-1 text-[10px] text-[#22ff88]">● @adv</span>
