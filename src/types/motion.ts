@@ -290,7 +290,7 @@ export type VoiceName =
   | "Charon"
   | "Fenrir"
   | "Zephyr";
-export type TtsEngineMode = "auto" | "chatterbox" | "edge";
+export type TtsEngineMode = "auto" | "chatterbox" | "edge" | "elevenlabs";
 export type ChatterboxPresetId = "default" | "ekspresif" | "santai" | "tegas";
 export type ExportResolution = "720p" | "1080p";
 export type ProjectContentType = "motion" | "short_movie";
@@ -362,5 +362,7 @@ export interface MotionProject {
   sceneBatchSize?: number;
   photos: ProjectPhoto[];
   seo?: VideoSeoMetadata;
+  elevenLabsApiKey?: string;
+  elevenLabsVoiceId?: string;
   updatedAt: number;
 }

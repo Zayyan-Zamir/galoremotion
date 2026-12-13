@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, User } from "firebase/auth";
 import { ArrowLeft, Crown, FolderOpen, Loader2, LogOut, Play, Sparkles, X } from "lucide-react";
 import { AdminOrdersPage } from "./components/AdminOrdersPage";
+import { AiTokenModal } from "./components/AiTokenModal";
 import { ConfirmationPage, ConfirmationPrefill } from "./components/ConfirmationPage";
 import { LandingPage, MembershipTier } from "./components/LandingPage";
 import { MemberCheckoutModal, PENDING_GATEWAY_ORDER_KEY } from "./components/MemberCheckoutModal";
@@ -16,6 +17,7 @@ import { TrialExpiredView } from "./components/TrialExpiredView";
 import { TrialLoginView } from "./components/TrialLoginView";
 import { UserProfileMenu } from "./components/UserProfileMenu";
 import { BUILTIN_STYLES, createBlankProject, resolveCharacterSpec } from "./data/presets";
+import { useAiTokenBalance } from "./utils/tokenStorage";
 import {
   auth,
   ensureUserTrialRecord,
@@ -222,8 +224,12 @@ export default function App() {
   const [checkoutTab, setCheckoutTab] = useState<"register" | "login">("register");
   const [checkoutPlanId, setCheckoutPlanId] = useState<MembershipPlanId>("yearly");
   const [confirmationPrefill, setConfirmationPrefill] = useState<ConfirmationPrefill | null>(null);
+  const [tokenModalOpen, setTokenModalOpen] = useState(false);
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
   const [scriptError, setScriptError] = useState<string | null>(null);
+
+  const activeUserEmail = memberSession?.email || firebaseUser?.email || "";
+  const { balance: tokenBalance } = useAiTokenBalance(activeUserEmail);
 
   const syncSignedInUser = async (user: User) => {
     try {
@@ -918,6 +924,18 @@ export default function App() {
               </button>
             )}
 
+            {/* Token AI Pill Button (next to Profile) */}
+            <button
+              type="button"
+              onClick={() => setTokenModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#00f0ff]/50 bg-gradient-to-r from-[#08182b] to-[#0c1f36] px-2 py-1 text-xs font-black text-[#00f0ff] transition hover:border-[#00f0ff] hover:bg-[#0e2542] hover:shadow-[0_0_16px_rgba(0,240,255,0.4)] shrink-0 sm:px-2.5"
+              title="Isi Token AI"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[#22ff88]" />
+              <span className="font-mono tabular-nums text-[#f1f5f9]">{tokenBalance.toLocaleString("id-ID")}</span>
+              <span className="hidden sm:inline text-[11px] font-bold text-[#00f0ff]/85">Token</span>
+            </button>
+
             {(memberSession || firebaseUser) && !isTrialLoginRequired && (
               <UserProfileMenu
                 displayName={
@@ -937,6 +955,8 @@ export default function App() {
                 aiGeneratesToday={
                   usageStats.dayKey === getCurrentDayKey() ? usageStats.aiToday : 0
                 }
+                tokenBalance={tokenBalance}
+                onOpenTokenModal={() => setTokenModalOpen(true)}
                 onUpgradeToMember={() => handleRequestPaidMember("yearly")}
                 onGoConfirmation={() => openConfirmationView()}
                 onLogout={() => {
@@ -1306,6 +1326,14 @@ export default function App() {
         onClose={() => setCheckoutOpen(false)}
         onGoConfirmation={(prefill) => openConfirmationView(prefill)}
         onMemberActivated={handleMemberActivated}
+      />
+
+      <AiTokenModal
+        open={tokenModalOpen}
+        onClose={() => setTokenModalOpen(false)}
+        email={activeUserEmail}
+        fullName={memberSession?.fullName || firebaseUser?.displayName || ""}
+        onGoConfirmation={(prefill) => openConfirmationView(prefill)}
       />
 
       <OfflineIndicator />

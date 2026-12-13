@@ -616,6 +616,63 @@ async function synthesizeChatterboxIndonesianTts(params: {
   };
 }
 
+async function synthesizeElevenLabsTts(params: {
+  text: string;
+  apiKey: string;
+  voiceId?: string;
+  speakingStyle?: string;
+}): Promise<{ audioBase64: string; mimeType: string }> {
+  const apiKey = params.apiKey.trim();
+  if (!apiKey) {
+    throw new Error("API Key ElevenLabs belum diisi.");
+  }
+  const voiceId = (params.voiceId?.trim() || "21m00Tcm4TlvDq8ikWAM"); // Default to Rachel / standard voice if not specified
+  const text = params.text.trim();
+  if (!text) {
+    throw new Error("Teks narasi kosong.");
+  }
+
+  const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44105_128`;
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: {
+      "xi-api-key": apiKey,
+      "Content-Type": "application/json",
+      "Accept": "audio/mpeg",
+    },
+    body: JSON.stringify({
+      text,
+      model_id: "eleven_multilingual_v2",
+      voice_settings: {
+        stability: 0.5,
+        similarity_boost: 0.75,
+        style: 0.2,
+        use_speaker_boost: true,
+      },
+    }),
+    signal: AbortSignal.timeout(30000),
+  });
+
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => "");
+    if (resp.status === 401 || resp.status === 403) {
+      throw new Error("API Key ElevenLabs tidak valid atau kedaluwarsa.");
+    }
+    throw new Error(`ElevenLabs API HTTP ${resp.status}: ${errText.slice(0, 150) || "Gagal menghasilkan audio."}`);
+  }
+
+  const arrayBuf = await resp.arrayBuffer();
+  const buffer = Buffer.from(arrayBuf);
+  if (buffer.length < 100) {
+    throw new Error("Audio dari ElevenLabs kosong.");
+  }
+
+  return {
+    audioBase64: buffer.toString("base64"),
+    mimeType: "audio/mpeg",
+  };
+}
+
 function formatGeminiError(err: unknown): { status: number; message: string } {
   const msg = err instanceof Error ? err.message : String(err);
   if (msg.includes("403") || msg.includes("PERMISSION_DENIED") || msg.includes("API_KEY_INVALID")) {
@@ -648,7 +705,16 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
   };
 }
 
-type StoredPlanId = "monthly" | "yearly" | "credit_10" | "credit_20";
+type StoredPlanId =
+  | "monthly"
+  | "yearly"
+  | "credit_10"
+  | "credit_20"
+  | "token_1500"
+  | "token_3700"
+  | "token_8250"
+  | "token_17250"
+  | "token_35000";
 type StoredOrderStatus = "awaiting_payment" | "pending_verification" | "active" | "rejected";
 type GatewayProvider = "manual" | "tripay" | "duitku";
 
@@ -683,6 +749,8 @@ interface StoredMembershipOrder {
   memberPass?: string;
   creditsGranted?: number;
   creditsRemaining?: number;
+  tokensGranted?: number;
+  tokensRemaining?: number;
   gatewayProvider?: GatewayProvider;
   gatewayMethod?: string;
   gatewayReference?: string;
@@ -734,6 +802,46 @@ function getAllOrderablePlans() {
       price: 20000,
       note: "1 export = 2 kredit. Sekali beli kredit, akun aktif selamanya.",
       credits: 26,
+    },
+    {
+      id: "token_1500" as const,
+      name: "Paket Coba (1.500 Token AI)",
+      durationLabel: "1.500 Token AI · Tanpa kedaluwarsa",
+      price: 15000,
+      note: "≈ 5 video Standar atau 1 video High (per video 1 menit)",
+      tokens: 1500,
+    },
+    {
+      id: "token_3700" as const,
+      name: "Paket Hemat (3.700 + 200 Token Bonus)",
+      durationLabel: "3.900 Token AI · Hemat 5%",
+      price: 35000,
+      note: "≈ 12 video Standar atau 4 video High (per video 1 menit)",
+      tokens: 3900,
+    },
+    {
+      id: "token_8250" as const,
+      name: "Paket Populer (8.250 + 750 Token Bonus)",
+      durationLabel: "9.000 Token AI · Paling Laris (Hemat 9%)",
+      price: 75000,
+      note: "≈ 27 video Standar atau 9 video High (per video 1 menit)",
+      tokens: 9000,
+    },
+    {
+      id: "token_17250" as const,
+      name: "Paket Kreator (17.250 + 2.250 Token Bonus)",
+      durationLabel: "19.500 Token AI · Hemat 13%",
+      price: 150000,
+      note: "≈ 58 video Standar atau 19 video High (per video 1 menit)",
+      tokens: 19500,
+    },
+    {
+      id: "token_35000" as const,
+      name: "Paket Studio (35.000 + 5.000 Token Bonus)",
+      durationLabel: "40.000 Token AI · Hemat 14%",
+      price: 300000,
+      note: "≈ 118 video Standar atau 38 video High (per video 1 menit)",
+      tokens: 40000,
     },
   ];
 }
@@ -1171,6 +1279,8 @@ function toPublicOrderSummary(order: StoredMembershipOrder) {
     notes: order.notes,
     rejectionReason: order.rejectionReason,
     creditsGranted: order.creditsGranted,
+    tokensGranted: order.tokensGranted,
+    tokensRemaining: order.tokensRemaining,
     gatewayProvider: order.gatewayProvider,
     gatewayMethod: order.gatewayMethod,
     gatewayReference: order.gatewayReference,
@@ -1824,6 +1934,8 @@ async function createServer() {
         ttsMode = "auto",
         chatterboxPreset = "default",
         referenceAudioDataUrl = "",
+        elevenLabsApiKey = "",
+        elevenLabsVoiceId = "",
       } = req.body ?? {};
       if (!text || typeof text !== "string" || !text.trim()) {
         res.status(400).json({ error: "Teks narasi tidak boleh kosong." });
@@ -1844,11 +1956,13 @@ async function createServer() {
       ];
       const chosenVoice = validVoices.includes(voiceName) ? voiceName : "Kore";
       const normalizedMode =
-        ttsMode === "chatterbox"
-          ? "chatterbox"
-          : ttsMode === "edge" || ttsMode === "free"
-            ? "free"
-            : "auto";
+        ttsMode === "elevenlabs"
+          ? "elevenlabs"
+          : ttsMode === "chatterbox"
+            ? "chatterbox"
+            : ttsMode === "edge" || ttsMode === "free"
+              ? "free"
+              : "auto";
       const cleanPreset = typeof chatterboxPreset === "string" ? chatterboxPreset : "default";
       const hasReferenceSample =
         typeof referenceAudioDataUrl === "string" && referenceAudioDataUrl.startsWith("data:");
@@ -1856,16 +1970,20 @@ async function createServer() {
         ? crypto.createHash("sha1").update(referenceAudioDataUrl).digest("hex").slice(0, 16)
         : "";
 
-      // Check exact cache first (0 quota consumed; never serve poisoned Edge entry for Chatterbox)
+      // Check exact cache first (0 quota consumed)
       const exactKey = getTtsCacheKey(
         normalizedMode,
         chosenVoice,
         speakingStyle,
         trimmedText,
-        normalizedMode === "chatterbox" ? `${cleanPreset}:${refSig}` : ""
+        normalizedMode === "chatterbox"
+          ? `${cleanPreset}:${refSig}`
+          : normalizedMode === "elevenlabs"
+            ? `el:${elevenLabsVoiceId}`
+            : ""
       );
       const cachedExact = TTS_CACHE.get(exactKey);
-      if (cachedExact && (normalizedMode !== "chatterbox" || cachedExact.engine === "chatterbox")) {
+      if (cachedExact && (normalizedMode !== "chatterbox" && normalizedMode !== "elevenlabs" || cachedExact.engine === normalizedMode)) {
         res.json({
           audioBase64: cachedExact.audioBase64,
           mimeType: cachedExact.mimeType,
@@ -1874,6 +1992,31 @@ async function createServer() {
           fallbackUsed: false,
         });
         return;
+      }
+
+      // ElevenLabs mode
+      if (normalizedMode === "elevenlabs") {
+        try {
+          const elRes = await synthesizeElevenLabsTts({
+            text: trimmedText,
+            apiKey: elevenLabsApiKey || process.env.ELEVENLABS_API_KEY || "",
+            voiceId: elevenLabsVoiceId,
+            speakingStyle,
+          });
+          const entry: CachedTtsEntry = { ...elRes, engine: "chatterbox" };
+          setTtsCache(exactKey, entry);
+          res.json({
+            ...elRes,
+            engine: "chatterbox",
+            cached: false,
+            fallbackUsed: false,
+          });
+          return;
+        } catch (elErr) {
+          const elErrMsg = elErr instanceof Error ? elErr.message : String(elErr);
+          res.status(400).json({ error: elErrMsg });
+          return;
+        }
       }
 
       // Chatterbox Indonesia mode (unlimited open-source Indonesian + zero-shot voice cloning)
@@ -2142,8 +2285,15 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
     const rawPlanId = String(body.planId || "monthly").trim();
     const paymentChannel = String(body.paymentChannel || "").trim().toUpperCase();
     const planId: StoredPlanId =
-      rawPlanId === "yearly" || rawPlanId === "credit_10" || rawPlanId === "credit_20"
-        ? rawPlanId
+      rawPlanId === "yearly" ||
+      rawPlanId === "credit_10" ||
+      rawPlanId === "credit_20" ||
+      rawPlanId === "token_1500" ||
+      rawPlanId === "token_3700" ||
+      rawPlanId === "token_8250" ||
+      rawPlanId === "token_17250" ||
+      rawPlanId === "token_35000"
+        ? (rawPlanId as StoredPlanId)
         : "monthly";
 
     if (fullName.length < 2 || fullName.length > 80) {
@@ -2165,9 +2315,13 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
     const orders = readOrders();
     const orderCode = generateUniqueOrderCode(orders);
     const creditsGranted = "credits" in selectedPlan ? selectedPlan.credits : undefined;
+    const tokensGranted = "tokens" in selectedPlan ? selectedPlan.tokens : undefined;
     const gatewayCfg = getGatewayRuntimeConfig();
 
-    if (gatewayCfg.configured) {
+    const isTokenPackage = String(selectedPlan.id).startsWith("token_");
+    const wantsGateway = Boolean(paymentChannel && paymentChannel !== "MANUAL");
+
+    if (gatewayCfg.configured && wantsGateway && !isTokenPackage) {
       try {
         const invoice = await createGatewayInvoice({
           orderCode,
@@ -2194,6 +2348,7 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
           status: "awaiting_payment",
           createdAt: Date.now(),
           ...(creditsGranted ? { creditsGranted, creditsRemaining: creditsGranted } : {}),
+          ...(tokensGranted ? { tokensGranted, tokensRemaining: tokensGranted } : {}),
           ...invoice,
         };
 
@@ -2202,9 +2357,7 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
         res.json({ order: toPublicOrderSummary(newOrder) });
         return;
       } catch (gwErr) {
-        const msg = gwErr instanceof Error ? gwErr.message : "Gagal membuat tagihan Payment Gateway.";
-        res.status(502).json({ error: msg });
-        return;
+        console.warn("[RegisterOrder] Gateway invoice creation failed, falling back to manual transfer:", gwErr);
       }
     }
 
@@ -2223,6 +2376,7 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
       createdAt: Date.now(),
       gatewayProvider: "manual",
       ...(creditsGranted ? { creditsGranted, creditsRemaining: creditsGranted } : {}),
+      ...(tokensGranted ? { tokensGranted, tokensRemaining: tokensGranted } : {}),
     };
 
     orders.unshift(newOrder);
@@ -2422,6 +2576,12 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
         activatedAt: found.activatedAt || Date.now(),
         ...(typeof found.creditsRemaining === "number"
           ? { creditsRemaining: found.creditsRemaining }
+          : {}),
+        ...(typeof found.tokensRemaining === "number"
+          ? { tokensRemaining: found.tokensRemaining }
+          : {}),
+        ...(typeof found.tokensGranted === "number"
+          ? { tokensGranted: found.tokensGranted }
           : {}),
       },
     });

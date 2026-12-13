@@ -9,6 +9,7 @@ import {
   MessageCircle,
   Search,
   Send,
+  Sparkles,
   Upload,
   X,
 } from "lucide-react";
@@ -18,6 +19,7 @@ import {
   PaymentConfig,
 } from "../types/membership";
 import { getJson, postJson } from "../utils/apiClient";
+import { addAiTokens } from "../utils/tokenStorage";
 
 export interface ConfirmationPrefill {
   orderCode?: string;
@@ -25,6 +27,7 @@ export interface ConfirmationPrefill {
   whatsapp?: string;
   fullName?: string;
   amountPaid?: number;
+  planLabel?: string;
 }
 
 interface ConfirmationPageProps {
@@ -191,6 +194,13 @@ export function ConfirmationPage({
         query: statusQuery,
       });
       setCheckedOrder(data.order);
+      if (data.order.status === "active" && data.order.tokensGranted) {
+        addAiTokens(
+          data.order.tokensGranted,
+          `Pembelian ${data.order.planLabel || "Paket Token AI"}`,
+          data.order.email
+        );
+      }
     } catch (err) {
       setCheckedOrder(null);
       setStatusError(err instanceof Error ? err.message : "Order tidak ditemukan.");
@@ -211,6 +221,13 @@ export function ConfirmationPage({
         }
       );
       if (data.active && data.member) {
+        if (data.member.tokensGranted) {
+          addAiTokens(
+            data.member.tokensGranted,
+            `Pembelian ${data.member.planLabel || "Paket Token AI"}`,
+            data.member.email
+          );
+        }
         onMemberActivated(data.member);
       }
     } catch (err) {
@@ -350,6 +367,15 @@ export function ConfirmationPage({
                   className="rounded-xl border border-[#ff2e93]/55 bg-[#2a0c1d] px-4 py-3 text-xs font-bold text-[#ff8ac2]"
                 >
                   {submitError}
+                </div>
+              )}
+
+              {prefill?.planLabel && (
+                <div className="flex items-center gap-2 rounded-xl border border-[#00f0ff]/40 bg-[#08182b] px-3.5 py-2.5 text-xs text-[#a5f3fc]">
+                  <Sparkles className="h-4 w-4 shrink-0 text-[#00f0ff]" />
+                  <span>
+                    Konfirmasi Pesanan: <strong className="text-[#f1f5f9]">{prefill.planLabel}</strong>
+                  </span>
                 </div>
               )}
 
@@ -571,6 +597,15 @@ export function ConfirmationPage({
                   <span>{STATUS_META[checkedOrder.status].label}</span>
                   <span className="font-mono tabular-nums">{checkedOrder.orderCode}</span>
                 </div>
+                {checkedOrder.planLabel && (
+                  <p className="mt-1 font-bold text-[#f1f5f9]">{checkedOrder.planLabel}</p>
+                )}
+                {checkedOrder.tokensGranted ? (
+                  <p className="mt-1 flex items-center gap-1.5 font-bold text-[#00f0ff]">
+                    <Sparkles className="h-3.5 w-3.5 text-[#22ff88]" />
+                    <span>Total Token AI: {checkedOrder.tokensGranted.toLocaleString("id-ID")} token</span>
+                  </p>
+                ) : null}
                 <p className="mt-1 opacity-90">{STATUS_META[checkedOrder.status].desc}</p>
                 {checkedOrder.rejectionReason && (
                   <p className="mt-1 font-bold">Catatan: {checkedOrder.rejectionReason}</p>

@@ -615,6 +615,8 @@ ${humanized}
     ttsMode: TtsEngineMode;
     chatterboxPreset: ChatterboxPresetId;
     referenceAudioDataUrl?: string;
+    elevenLabsApiKey?: string;
+    elevenLabsVoiceId?: string;
   }): Promise<TtsApiResponse> => {
     const isCloning = payload.ttsMode === "chatterbox" && Boolean(payload.referenceAudioDataUrl);
     let serverData: TtsApiResponse = {};
@@ -729,6 +731,8 @@ ${humanized}
       ttsMode,
       chatterboxPreset,
       referenceAudioDataUrl: ttsMode === "chatterbox" ? project.voiceSampleDataUrl : undefined,
+      elevenLabsApiKey: project.elevenLabsApiKey,
+      elevenLabsVoiceId: project.elevenLabsVoiceId,
     });
     if (!data.audioBase64) {
       throw new Error("Suara tidak dihasilkan oleh server AI.");
@@ -1391,17 +1395,56 @@ ${humanized}
                 onChange={(e) => {
                   const val = e.target.value;
                   const next: TtsEngineMode =
-                    val === "chatterbox" ? "chatterbox" : val === "edge" ? "edge" : "auto";
+                    val === "chatterbox" ? "chatterbox" : val === "edge" ? "edge" : val === "elevenlabs" ? "elevenlabs" : "auto";
                   onUpdateProject({ ttsEngine: next });
                 }}
                 className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
               >
                 <option value="auto">Auto (Gemini + Cadangan Gratis)</option>
                 <option value="chatterbox">Chatterbox Indonesia (Gratis + Voice Clone)</option>
+                <option value="elevenlabs">ElevenLabs API (Pro)</option>
                 <option value="edge">Suara Cepat Gratis (Tanpa Limit)</option>
               </select>
             </div>
           </div>
+
+          {ttsMode === "elevenlabs" && (
+            <div className="rounded-2xl border border-[#00f0ff]/40 bg-[#071120] p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-[#00f0ff]" />
+                <span className="text-xs font-extrabold text-[#f1f5f9]">Konfigurasi API ElevenLabs</span>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-extrabold text-[#cbd5e1]">
+                    ElevenLabs API Key *
+                  </label>
+                  <input
+                    type="password"
+                    value={project.elevenLabsApiKey || ""}
+                    onChange={(e) => onUpdateProject({ elevenLabsApiKey: e.target.value })}
+                    placeholder="xi_api_key_..."
+                    className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2 text-xs font-mono text-[#00f0ff] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-extrabold text-[#cbd5e1]">
+                    Voice ID (Opsional, Default: Rachel)
+                  </label>
+                  <input
+                    type="text"
+                    value={project.elevenLabsVoiceId || ""}
+                    onChange={(e) => onUpdateProject({ elevenLabsVoiceId: e.target.value })}
+                    placeholder="21m00Tcm4TlvDq8ikWAM"
+                    className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2 text-xs font-mono text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
+                  />
+                </div>
+              </div>
+              <p className="text-[10px] text-[#94a3b8]">
+                API Key disimpan secara aman di proyekmu dan dikirim langsung ke ElevenLabs API. Kosongkan jika ingin memakai env server.
+              </p>
+            </div>
+          )}
 
           <div className="flex flex-col gap-3 border-t border-white/10 pt-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-2.5">

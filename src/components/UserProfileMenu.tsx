@@ -26,6 +26,8 @@ interface UserProfileMenuProps {
   trialExportsUsed: number;
   monthlyExportsCount: number;
   aiGeneratesToday: number;
+  tokenBalance?: number;
+  onOpenTokenModal?: () => void;
   onUpgradeToMember: () => void;
   onGoConfirmation: () => void;
   onLogout: () => void;
@@ -94,6 +96,8 @@ export function UserProfileMenu({
   trialExportsUsed,
   monthlyExportsCount,
   aiGeneratesToday,
+  tokenBalance = 0,
+  onOpenTokenModal,
   onUpgradeToMember,
   onGoConfirmation,
   onLogout,
@@ -283,6 +287,29 @@ export function UserProfileMenu({
             {/* Usage Stats */}
             <div className="mt-3.5 space-y-2 border-b border-white/10 pb-3.5 text-xs">
               <div className="flex items-center justify-between gap-2">
+                <span className="text-[#94a3b8] inline-flex items-center gap-1.5">
+                  <Sparkles className="h-3 w-3 text-[#00f0ff]" />
+                  Token AI Server
+                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono font-bold text-[#00f0ff] tabular-nums">
+                    {tokenBalance.toLocaleString("id-ID")}
+                  </span>
+                  {onOpenTokenModal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpen(false);
+                        onOpenTokenModal();
+                      }}
+                      className="rounded-md border border-[#00f0ff]/50 bg-[#00f0ff]/15 px-1.5 py-0.5 text-[10px] font-black text-[#a5f3fc] transition hover:bg-[#00f0ff] hover:text-[#060913]"
+                    >
+                      + Beli
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-[#94a3b8]">Export bulan ini</span>
                 <span className="font-mono font-bold text-[#f1f5f9] tabular-nums">{monthlyExportsCount}</span>
               </div>
@@ -298,6 +325,28 @@ export function UserProfileMenu({
 
             {/* Action Menu List */}
             <div className="mt-3.5 divide-y divide-white/10 overflow-hidden rounded-xl border border-white/15 bg-[#090e1c]">
+              {onOpenTokenModal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenTokenModal();
+                  }}
+                  className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition hover:bg-[#00f0ff]/10"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#00f0ff]/40 bg-[#00f0ff]/15 text-[#00f0ff]">
+                      <Sparkles className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <span className="text-xs font-extrabold text-[#f1f5f9]">Beli Token AI</span>
+                      <p className="text-[10px] text-[#94a3b8]">Mulai Rp15.000 · Tanpa kedaluwarsa</p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-[#00f0ff]" />
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => openModal("guide")}

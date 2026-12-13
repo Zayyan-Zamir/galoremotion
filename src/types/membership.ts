@@ -1,4 +1,11 @@
-export type MembershipPlanId = "monthly" | "yearly" | "credit_10" | "credit_20";
+import { AiTokenPackageId } from "./tokens";
+
+export type MembershipPlanId =
+  | "monthly"
+  | "yearly"
+  | "credit_10"
+  | "credit_20"
+  | AiTokenPackageId;
 
 export type MembershipOrderStatus =
   | "awaiting_payment"
@@ -65,6 +72,8 @@ export interface MembershipOrderSummary {
   notes?: string;
   rejectionReason?: string;
   creditsGranted?: number;
+  tokensGranted?: number;
+  tokensRemaining?: number;
   gatewayProvider?: GatewayProvider;
   gatewayMethod?: string;
   gatewayReference?: string;
@@ -89,4 +98,6 @@ export interface MemberSession {
   memberCode: string;
   activatedAt: number;
   creditsRemaining?: number;
+  tokensRemaining?: number;
+  tokensGranted?: number;
 }
