@@ -186,6 +186,9 @@ export interface IdeaPromptOptions {
   aspectRatio?: string;
   styleName?: string;
   styleTagline?: string;
+  characterMode?: "none" | "auto" | "preset";
+  characterName?: string;
+  characterDescription?: string;
 }
 
 export function buildCategoryIdeaInstructions(opts: IdeaPromptOptions): {
@@ -211,6 +214,13 @@ export function buildCategoryIdeaInstructions(opts: IdeaPromptOptions): {
       ? `Foto produk/referensi pengguna: ${opts.photoCount} foto tersedia (manfaatkan secara relevan di konsep visual).`
       : "Foto produk/referensi pengguna: 0 foto (andalkan ilustrasi 2D, tipografi kinetik, dan objek metafora nyata).";
 
+  const charLine =
+    opts.characterMode === "preset" && opts.characterName
+      ? `Karakter / Tokoh pilihan kreator: ${opts.characterName} (${opts.characterDescription || "karakter faceless konsisten"}) — hadirkan tokoh ini secara konsisten (WAJIB tetap faceless: kepala mulus tanpa mata, hidung, atau mulut).`
+      : opts.characterMode === "auto"
+        ? "Karakter / Tokoh: Otomatis — rancang tokoh faceless sesuai peran & konteks tiap scene, selaras dengan narator."
+        : "Karakter / Tokoh: Tanpa karakter — gunakan benda nyata & metafora visual, tanpa tokoh orang (kecuali alur cerita memaksa siluet faceless).";
+
   const isClayMovie = profile.key === "short_movie_clay";
 
   const systemInstruction = [
@@ -227,6 +237,7 @@ export function buildCategoryIdeaInstructions(opts: IdeaPromptOptions): {
 Konteks proyek Galore Motion:
 - Topik / kata kunci: ${topicLine}
 - Gaya visual aktif: ${styleContext}
+- ${charLine}
 - ${buildDurationPacingGuide(opts.durationPreset, opts.sceneCount)}
 ${opts.aspectRatio ? `- Rasio layar: ${opts.aspectRatio}\n` : ""}- ${photoLine}
 - ${noteLine}

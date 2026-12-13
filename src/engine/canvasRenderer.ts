@@ -1,4 +1,5 @@
-import { CameraMotion, SceneItem, SubtitlePosition, SubtitleStyle, VisualStyle, WatermarkPosition } from "../types/motion";
+import { CameraMotion, CharacterPreset, SceneItem, SubtitlePosition, SubtitleStyle, VisualStyle, WatermarkPosition } from "../types/motion";
+import { CharacterPose, drawFacelessCharacter } from "./characterRenderer";
 import {
   clamp01,
   drawIllustration2d,
@@ -28,6 +29,7 @@ export interface RenderContextData {
   subtitlePosition?: SubtitlePosition;
   subtitleScale?: number;
   illustration2dEnabled?: boolean;
+  character?: CharacterPreset;
   watermarkText?: string;
   watermarkPosition?: WatermarkPosition;
   loadedImages: Map<string, HTMLImageElement>;
@@ -2736,6 +2738,23 @@ export function renderMotionFrame(
       }
       ctx.restore();
     }
+  }
+
+  if (data.character && preset !== "chat_bubble" && !isCuratedDemo) {
+    const poses: CharacterPose[] = ["talk", "wave", "think", "walk"];
+    const activePose = poses[data.sceneIndex % poses.length];
+    const charH = Math.min(contentH * 0.34, h * 0.22);
+    const onLeft = data.sceneIndex % 2 === 1;
+    const charX = onLeft ? w * 0.14 : w * 0.86;
+    const charY = contentBottom - h * 0.015;
+    const slideShift = (1 - entry) * (onLeft ? -w * 0.08 : w * 0.08);
+    ctx.save();
+    ctx.globalAlpha = entry;
+    drawFacelessCharacter(ctx, charX + slideShift, charY, charH, globalTime, data.character, {
+      pose: activePose,
+      facing: onLeft ? 1 : -1,
+    });
+    ctx.restore();
   }
 
   ctx.restore();

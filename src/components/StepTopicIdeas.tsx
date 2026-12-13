@@ -15,6 +15,7 @@ import {
   Play,
   Sparkles,
   Trash2,
+  User,
 } from "lucide-react";
 import {
   ASPECT_RATIO_DIMENSIONS,
@@ -22,14 +23,18 @@ import {
   DURATION_PRESETS,
   estimateSceneCount,
   formatDurationLabel,
+  loadSavedCustomCharacters,
   MAX_SCENES,
+  resolveCharacterSpec,
   SAMPLE_LIBRARY_PHOTOS,
+  saveCustomCharacters,
 } from "../data/presets";
-import { AspectRatio, MotionProject, VideoIdea, VisualStyle } from "../types/motion";
+import { AspectRatio, CharacterPreset, MotionProject, VideoIdea, VisualStyle } from "../types/motion";
 import { buildIdeasPrompt, parseIdeasResponse } from "../utils/aiRelay";
 import { GALORE_GOALS } from "../utils/ideaPromptRules";
 import { postJson } from "../utils/apiClient";
 import { AiRelayPanel } from "./AiRelayPanel";
+import { CharacterPickerModal, CharacterThumbCanvas } from "./CharacterPickerModal";
 import { MotionPreviewPlayer } from "./MotionPreviewPlayer";
 import { StylePickerModal } from "./StylePickerModal";
 
@@ -121,7 +126,26 @@ export function StepTopicIdeas({
   );
   const [showRelay, setShowRelay] = useState(false);
   const [stylePickerOpen, setStylePickerOpen] = useState(false);
+  const [characterPickerOpen, setCharacterPickerOpen] = useState(false);
   const [copiedQuick, setCopiedQuick] = useState(false);
+
+  const mergedCustomCharacters = useMemo<CharacterPreset[]>(() => {
+    const map = new Map<string, CharacterPreset>();
+    loadSavedCustomCharacters().forEach((c) => map.set(c.id, c));
+    (project.customCharacters || []).forEach((c) => map.set(c.id, c));
+    return Array.from(map.values());
+  }, [project.customCharacters]);
+
+  const resolvedCharacter = useMemo(
+    () =>
+      resolveCharacterSpec({
+        characterId: project.characterId,
+        customCharacters: mergedCustomCharacters,
+        characterProfile: project.characterProfile,
+      }),
+    [project.characterId, mergedCustomCharacters, project.characterProfile]
+  );
+
   const isShortMovie =
     project.contentType === "short_movie" ||
     project.goal === "Short Movie 2D Clay (Faceless)" ||
@@ -160,6 +184,9 @@ export function StepTopicIdeas({
         aspectRatio: project.aspectRatio,
         styleName: activeStyle.name,
         styleTagline: activeStyle.tagline,
+        characterMode: resolvedCharacter.mode,
+        characterName: resolvedCharacter.name,
+        characterDescription: resolvedCharacter.description,
       });
       const ideas: VideoIdea[] = data.ideas || [];
       const defaultTitle = project.seriesTitle
@@ -873,6 +900,45 @@ export function StepTopicIdeas({
                     </div>
                   )}
                 </div>
+
+                {/* Karakter (berlaku untuk gaya visual apa pun, bisa custom) */}
+                <div className="rounded-2xl border border-white/15 bg-[#070912] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                      {resolvedCharacter.preset ? (
+                        <CharacterThumbCanvas
+                          character={resolvedCharacter.preset}
+                          width={64}
+                          height={64}
+                          className="h-9 w-9 shrink-0 rounded-xl border border-[#00f0ff]/40 object-cover"
+                        />
+                      ) : (
+                        <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#00f0ff]/35 bg-[#141c31] text-[#00f0ff]">
+                          {resolvedCharacter.mode === "auto" ? (
+                            <Sparkles className="h-4 w-4" />
+                          ) : (
+                            <User className="h-4 w-4" />
+                          )}
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-[#f1f5f9]">Karakter</p>
+                        <p className="truncate text-[11px] font-semibold text-[#94a3b8]">
+                          {resolvedCharacter.description}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setCharacterPickerOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#141c31] px-3 py-1.5 text-xs font-extrabold text-[#f1f5f9] transition hover:border-[#00f0ff] hover:text-[#00f0ff] whitespace-nowrap shrink-0"
+                    >
+                      <span>{resolvedCharacter.name}</span>
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
               </div>
 
               {/* Product Photo Upload Panel */}
@@ -1218,6 +1284,33 @@ export function StepTopicIdeas({
           });
         }}
         onClose={() => setStylePickerOpen(false)}
+      />
+
+      <CharacterPickerModal
+        open={characterPickerOpen}
+        selectedCharacterId={project.characterId || "none"}
+        customCharacters={mergedCustomCharacters}
+        onSelectCharacter={(id) => onUpdateProject({ characterId: id })}
+        onSaveCustomCharacter={(char) => {
+          const exists = mergedCustomCharacters.some((c) => c.id === char.id);
+          const nextList = exists
+            ? mergedCustomCharacters.map((c) => (c.id === char.id ? char : c))
+            : [char, ...mergedCustomCharacters];
+          saveCustomCharacters(nextList);
+          onUpdateProject({
+            customCharacters: nextList,
+            characterId: char.id,
+          });
+        }}
+        onDeleteCustomCharacter={(charId) => {
+          const nextList = mergedCustomCharacters.filter((c) => c.id !== charId);
+          saveCustomCharacters(nextList);
+          onUpdateProject({
+            customCharacters: nextList,
+            ...(project.characterId === charId ? { characterId: "none" } : {}),
+          });
+        }}
+        onClose={() => setCharacterPickerOpen(false)}
       />
     </div>
   );

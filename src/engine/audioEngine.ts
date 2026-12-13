@@ -1,4 +1,4 @@
-import { getExportDimensions } from "../data/presets";
+import { getExportDimensions, resolveCharacterSpec } from "../data/presets";
 import { ExportResolution, MotionProject, VisualStyle } from "../types/motion";
 import { renderMotionFrame } from "./canvasRenderer";
 import { resolveSceneSfxCues, scheduleSfxInAudioContext } from "./sfxEngine";
@@ -589,6 +589,7 @@ export async function exportProjectToVideo(
 
       const activeScene = project.scenes[activeIdx];
       const dur = Math.max(1, activeScene.durationSec);
+      const charSpec = resolveCharacterSpec(project);
       renderMotionFrame(ctx, dims.width, dims.height, {
         scene: activeScene,
         sceneIndex: activeIdx,
@@ -602,6 +603,7 @@ export async function exportProjectToVideo(
         subtitlePosition: project.subtitlePosition,
         subtitleScale: project.subtitleScale,
         illustration2dEnabled: project.illustration2dEnabled,
+        character: charSpec.preset,
         watermarkText: project.watermarkText,
         watermarkPosition: project.watermarkPosition,
         loadedImages,

@@ -10,6 +10,7 @@ import {
   VideoSeoMetadata,
   VisualStyle,
 } from "../types/motion";
+import { resolveCharacterSpec } from "../data/presets";
 import { buildCategoryIdeaInstructions } from "./ideaPromptRules";
 import { buildCategoryScriptInstructions } from "./scriptPromptRules";
 
@@ -65,6 +66,7 @@ const VALID_2D_IDS = new Set<Illustration2dId>([
 ]);
 
 export function buildIdeasPrompt(project: MotionProject, activeStyle?: VisualStyle): string {
+  const charSpec = resolveCharacterSpec(project);
   const topicToSend = project.seriesTitle
     ? `${project.topic || "Ide episode baru"} (Mode Seri: "${project.seriesTitle}" - Episode ${project.episodeNumber || 1}. Karakter/Latar: "${project.characterProfile || "-"}")`
     : project.topic;
@@ -79,6 +81,9 @@ export function buildIdeasPrompt(project: MotionProject, activeStyle?: VisualSty
     aspectRatio: project.aspectRatio,
     styleName: activeStyle?.name,
     styleTagline: activeStyle?.tagline,
+    characterMode: charSpec.mode,
+    characterName: charSpec.name,
+    characterDescription: charSpec.description,
   });
 
   return `(Perintah ini panjang dan diakhiri baris "=== AKHIR PERINTAH ===". Jika baris penutup tersebut TIDAK ada di bagian paling akhir, berarti teks terpotong saat ditempel: jangan kerjakan apa pun, cukup balas "PERINTAH TERPOTONG".)
@@ -114,6 +119,7 @@ export function buildScriptPrompt(
   activeStyle?: VisualStyle
 ): string {
   const isArtDirector = project.styleId === "art_director";
+  const charSpec = resolveCharacterSpec(project);
   const topicToSend = project.seriesTitle
     ? `${project.topic || project.title} (Mode Seri: "${project.seriesTitle}" - Episode ${project.episodeNumber || 1}. Karakter/Latar: "${project.characterProfile || "-"}")`
     : project.topic || project.title;
@@ -134,6 +140,9 @@ export function buildScriptPrompt(
     styleTagline: activeStyle?.tagline,
     isArtDirectorStyle: isArtDirector,
     includeSeo: true,
+    characterMode: charSpec.mode,
+    characterName: charSpec.name,
+    characterDescription: charSpec.description,
   });
 
   const artDirSnippet = isArtDirector

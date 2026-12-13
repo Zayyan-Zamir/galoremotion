@@ -1,5 +1,6 @@
 import {
   AspectRatio,
+  CharacterPreset,
   ChatterboxPresetId,
   ExportResolution,
   MotionProject,
@@ -405,6 +406,194 @@ export const BUILTIN_STYLES: VisualStyle[] = [
   },
 ];
 
+export const BUILTIN_CHARACTERS: CharacterPreset[] = [
+  {
+    id: "cowok_biasa",
+    name: "Cowok biasa",
+    description: "kaos polos, celana jeans, rambut pendek",
+    archetype: "cowok_biasa",
+    primaryColor: "#2AA89B",
+    secondaryColor: "#2C4875",
+    skinColor: "#F1C7A5",
+    hairOrHeadwearColor: "#1E1B18",
+  },
+  {
+    id: "cowok_modis",
+    name: "Cowok modis",
+    description: "rambut jambul, kaos putih, jaket terbuka, sneakers putih",
+    archetype: "cowok_modis",
+    primaryColor: "#8B5A2B",
+    secondaryColor: "#F8FAFC",
+    skinColor: "#F1C7A5",
+    hairOrHeadwearColor: "#2B211B",
+  },
+  {
+    id: "cowok_berjaket",
+    name: "Cowok berjaket",
+    description: "hoodie / jaket tertutup, celana jeans",
+    archetype: "cowok_berjaket",
+    primaryColor: "#1E293B",
+    secondaryColor: "#334155",
+    skinColor: "#F1C7A5",
+    hairOrHeadwearColor: "#1E1B18",
+  },
+  {
+    id: "cowok_muslim",
+    name: "Cowok muslim",
+    description: "baju koko putih, peci hitam, celana gelap",
+    archetype: "cowok_muslim",
+    primaryColor: "#F8FAFC",
+    secondaryColor: "#1E293B",
+    skinColor: "#F1C7A5",
+    hairOrHeadwearColor: "#111827",
+  },
+  {
+    id: "cewek_biasa",
+    name: "Cewek biasa",
+    description: "rambut panjang, atasan & rok panjang",
+    archetype: "cewek_biasa",
+    primaryColor: "#EC6E9F",
+    secondaryColor: "#9D174D",
+    skinColor: "#F5D0B5",
+    hairOrHeadwearColor: "#3B241A",
+  },
+  {
+    id: "cewek_modis",
+    name: "Cewek modis",
+    description: "rambut dicepol, jaket denim terbuka, celana hitam, sneakers putih",
+    archetype: "cewek_modis",
+    primaryColor: "#2563EB",
+    secondaryColor: "#111827",
+    skinColor: "#F5D0B5",
+    hairOrHeadwearColor: "#3B241A",
+  },
+  {
+    id: "cewek_berhijab",
+    name: "Cewek berhijab",
+    description: "hijab pink, atasan & gamis ungu",
+    archetype: "cewek_berhijab",
+    primaryColor: "#7E57C2",
+    secondaryColor: "#F48FB1",
+    skinColor: "#F5D0B5",
+    hairOrHeadwearColor: "#F48FB1",
+  },
+  {
+    id: "cewek_bercadar",
+    name: "Cewek bercadar",
+    description: "jilbab panjang, cadar & gamis serba hitam",
+    archetype: "cewek_bercadar",
+    primaryColor: "#111827",
+    secondaryColor: "#1F2937",
+    skinColor: "#F5D0B5",
+    hairOrHeadwearColor: "#0B0F19",
+  },
+  {
+    id: "stick_kurus",
+    name: "Stick man kurus",
+    description: "figur garis klasik, kepala bulat; cocok untuk suara cowok atau cewek",
+    archetype: "stick_kurus",
+    primaryColor: "#1E293B",
+    secondaryColor: "#00F0FF",
+    skinColor: "#F8FAFC",
+    hairOrHeadwearColor: "#1E293B",
+  },
+  {
+    id: "stick_berisi",
+    name: "Stick man berisi",
+    description: "badan bulat oranye, tangan & kaki tebal; cocok untuk suara cowok atau cewek",
+    archetype: "stick_berisi",
+    primaryColor: "#EA580C",
+    secondaryColor: "#1E293B",
+    skinColor: "#F8FAFC",
+    hairOrHeadwearColor: "#1E293B",
+  },
+  {
+    id: "stick_samping",
+    name: "Stick man samping",
+    description: "siluet datar dari samping, topi & tas punggung, gerakan paling luwes; cocok untuk suara cowok atau cewek",
+    archetype: "stick_samping",
+    primaryColor: "#F97316",
+    secondaryColor: "#B45309",
+    skinColor: "#FDBA74",
+    hairOrHeadwearColor: "#1E293B",
+  },
+];
+
+const CUSTOM_CHARACTERS_STORAGE_KEY = "galore_motion_custom_chars_v1";
+
+export function loadSavedCustomCharacters(): CharacterPreset[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_CHARACTERS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as CharacterPreset[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomCharacters(list: CharacterPreset[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(CUSTOM_CHARACTERS_STORAGE_KEY, JSON.stringify(list));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export interface ResolvedCharacterSpec {
+  mode: "none" | "auto" | "preset";
+  id: string;
+  name: string;
+  description: string;
+  preset?: CharacterPreset;
+}
+
+export function resolveCharacterSpec(
+  project?: Pick<MotionProject, "characterId" | "customCharacters" | "characterProfile"> | null
+): ResolvedCharacterSpec {
+  const id = (project?.characterId || "none").trim() || "none";
+  if (id === "none") {
+    return {
+      mode: "none",
+      id: "none",
+      name: "Tanpa karakter",
+      description: "default: benda & metafora visual, tanpa tokoh orang",
+    };
+  }
+  if (id === "auto") {
+    return {
+      mode: "auto",
+      id: "auto",
+      name: "Otomatis",
+      description: "AI merancang tokoh sesuai peran & konteks tiap scene, narator sesuai suara",
+    };
+  }
+  const projectCustoms = Array.isArray(project?.customCharacters) ? project.customCharacters : [];
+  const savedCustoms = loadSavedCustomCharacters();
+  const mergedMap = new Map<string, CharacterPreset>();
+  savedCustoms.forEach((c) => mergedMap.set(c.id, c));
+  projectCustoms.forEach((c) => mergedMap.set(c.id, c));
+  BUILTIN_CHARACTERS.forEach((c) => mergedMap.set(c.id, c));
+  const preset = mergedMap.get(id);
+  if (preset) {
+    return {
+      mode: "preset",
+      id: preset.id,
+      name: preset.name,
+      description: preset.description,
+      preset,
+    };
+  }
+  return {
+    mode: "none",
+    id: "none",
+    name: "Tanpa karakter",
+    description: "default: benda & metafora visual, tanpa tokoh orang",
+  };
+}
+
 export const VOICE_OPTIONS: { id: VoiceName; label: string; desc: string }[] = [
   { id: "Zubenelgenubi", label: "Zubenelgenubi — Santai & Ngobrol", desc: "Cocok untuk cerita, santai, dan gaya ngobrol natural" },
   { id: "Kore", label: "Kore — Hangat & Jelas", desc: "Cocok untuk edukasi, cerita, dan promo ramah" },
@@ -780,6 +969,8 @@ export function createBlankProject(): MotionProject {
     brandName: "@galoremotion",
     brandAccentOverride: "",
     subtitleStyle: "kapsul_melayang",
+    characterId: "none",
+    customCharacters: loadSavedCustomCharacters(),
     voiceName: "Kore",
     speakingStyle: "Clear, warm, conversational Indonesian content creator",
     ttsEngine: "auto",

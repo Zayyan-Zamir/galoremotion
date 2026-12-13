@@ -291,6 +291,31 @@ export type ChatterboxPresetId = "default" | "ekspresif" | "santai" | "tegas";
 export type ExportResolution = "720p" | "1080p";
 export type ProjectContentType = "motion" | "short_movie";
 
+export type CharacterArchetype =
+  | "cowok_biasa"
+  | "cowok_modis"
+  | "cowok_berjaket"
+  | "cowok_muslim"
+  | "cewek_biasa"
+  | "cewek_modis"
+  | "cewek_berhijab"
+  | "cewek_bercadar"
+  | "stick_kurus"
+  | "stick_berisi"
+  | "stick_samping";
+
+export interface CharacterPreset {
+  id: string;
+  name: string;
+  description: string;
+  archetype: CharacterArchetype;
+  primaryColor: string;
+  secondaryColor: string;
+  skinColor: string;
+  hairOrHeadwearColor?: string;
+  isCustom?: boolean;
+}
+
 export interface MotionProject {
   id: string;
   contentType?: ProjectContentType;
@@ -317,6 +342,8 @@ export interface MotionProject {
   playbackSpeed?: number;
   seriesTitle?: string;
   episodeNumber?: number;
+  characterId?: string;
+  customCharacters?: CharacterPreset[];
   characterProfile?: string;
   voiceName: VoiceName;
   speakingStyle: string;

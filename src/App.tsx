@@ -15,7 +15,7 @@ import { StepTopicIdeas } from "./components/StepTopicIdeas";
 import { TrialExpiredView } from "./components/TrialExpiredView";
 import { TrialLoginView } from "./components/TrialLoginView";
 import { UserProfileMenu } from "./components/UserProfileMenu";
-import { BUILTIN_STYLES, createBlankProject } from "./data/presets";
+import { BUILTIN_STYLES, createBlankProject, resolveCharacterSpec } from "./data/presets";
 import {
   auth,
   ensureUserTrialRecord,
@@ -573,10 +573,6 @@ export default function App() {
     navigatePath("/konfirmasi", "konfirmasi");
   };
 
-  const openPromoView = () => {
-    navigatePath("/promo", "promo");
-  };
-
   const handleStartTrial = () => {
     openStudioView(1, tier === "trial");
   };
@@ -648,6 +644,7 @@ export default function App() {
     setScriptError(null);
     setIsGeneratingScript(true);
     try {
+      const charSpec = resolveCharacterSpec(activeProject);
       const data = await postJson<{
         scenes?: SceneItem[];
         seo?: VideoSeoMetadata;
@@ -667,6 +664,9 @@ export default function App() {
         styleId: activeProject.styleId,
         styleName: activeStyle.name,
         styleTagline: activeStyle.tagline,
+        characterMode: charSpec.mode,
+        characterName: charSpec.name,
+        characterDescription: charSpec.description,
       });
       const scenes: SceneItem[] = (data.scenes || []).map((sc: SceneItem, idx: number) => ({
         ...sc,

@@ -1,3 +1,4 @@
+import { resolveCharacterSpec } from "../data/presets";
 import type { MotionProject, SceneItem, VisualStyle } from "../types/motion";
 
 const ASPECT_RATIO_LABELS: Record<string, string> = {
@@ -25,6 +26,8 @@ export function buildSceneImagePrompt(
     | "brandAccentOverride"
     | "seriesTitle"
     | "episodeNumber"
+    | "characterId"
+    | "customCharacters"
     | "characterProfile"
   >,
   activeStyle?: VisualStyle
@@ -33,6 +36,7 @@ export function buildSceneImagePrompt(
   const moodDesc = MOOD_LABELS[scene.sceneMood || "auto"] || MOOD_LABELS.auto;
   const isShortMovie = project.contentType === "short_movie";
   const isClayStyle = project.styleId === "claymation" || /clay/i.test(activeStyle?.name || "");
+  const charSpec = resolveCharacterSpec(project);
 
   const styleName = project.artDirectorStyle?.name || activeStyle?.name || "Modern Editorial Motion";
   const styleDesc =
@@ -72,6 +76,21 @@ export function buildSceneImagePrompt(
     `Aspect Ratio: ${ratioDesc}.`
   );
 
+  if (charSpec.mode === "preset" && charSpec.preset) {
+    lines.push(``);
+    lines.push(
+      `Consistent Character Design: "${charSpec.preset.name}" — ${charSpec.preset.description}.`
+    );
+    lines.push(
+      `Character Faceless Rule: MUST be strictly faceless (smooth rounded head with NO eyes, NO eyebrows, NO nose, NO mouth; express emotion purely through body posture, head tilt, and hand gestures).`
+    );
+  } else if (charSpec.mode === "auto") {
+    lines.push(``);
+    lines.push(
+      `Character Direction: Include a stylized faceless character fitting this scene role and story context (smooth rounded head with NO eyes, eyebrows, nose, or mouth).`
+    );
+  }
+
   if (isShortMovie || isClayStyle) {
     lines.push(``);
     if (project.seriesTitle?.trim()) {
@@ -80,16 +99,16 @@ export function buildSceneImagePrompt(
       );
     }
     if (project.characterProfile?.trim()) {
-      lines.push(`Consistent Character Design: ${project.characterProfile.trim()}.`);
+      lines.push(`Series Character / Setting Note: ${project.characterProfile.trim()}.`);
     }
     if (isClayStyle) {
       lines.push(
-        `Material & Character Rule: Tactile handcrafted stop-motion claymation miniature diorama. Characters MUST be faceless (smooth rounded clay head with NO eyes, eyebrows, nose, or mouth; express emotion purely through body posture, head tilt, and hand gestures).`
+        `Material & Character Rule: Tactile handcrafted stop-motion claymation miniature diorama. Characters MUST be faceless (smooth rounded clay head with NO eyes, eyebrows, nose, or mouth).`
       );
     }
-  } else {
+  } else if (charSpec.mode === "none") {
     lines.push(
-      `Character Rule: Keep visuals clean, symbolic, and faceless (no realistic human faces; focus on expressive objects, icons, hands, silhouettes, or clean diorama props).`
+      `Character Rule: No human characters — keep visuals clean and symbolic using expressive objects, icons, hands, or clean diorama props.`
     );
   }
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
-import { ASPECT_RATIO_DIMENSIONS } from "../data/presets";
+import { ASPECT_RATIO_DIMENSIONS, resolveCharacterSpec } from "../data/presets";
 import { AmbientMusicSynth } from "../engine/audioEngine";
 import { renderMotionFrame } from "../engine/canvasRenderer";
 import { playSfxLive, resolveSceneSfxCues } from "../engine/sfxEngine";
@@ -249,6 +249,8 @@ export function MotionPreviewPlayer({
       return;
     }
 
+    const charSpec = resolveCharacterSpec(project);
+
     renderMotionFrame(ctx, dims.width, dims.height, {
       scene,
       sceneIndex: activeSceneInfo.index,
@@ -262,6 +264,7 @@ export function MotionPreviewPlayer({
       subtitlePosition: project.subtitlePosition,
       subtitleScale: project.subtitleScale,
       illustration2dEnabled: project.illustration2dEnabled,
+      character: charSpec.preset,
       watermarkText: project.watermarkText,
       watermarkPosition: project.watermarkPosition,
       loadedImages,
@@ -281,6 +284,8 @@ export function MotionPreviewPlayer({
     project.subtitlePosition,
     project.subtitleScale,
     project.illustration2dEnabled,
+    project.characterId,
+    project.customCharacters,
     project.watermarkText,
     project.watermarkPosition,
     project.photos,

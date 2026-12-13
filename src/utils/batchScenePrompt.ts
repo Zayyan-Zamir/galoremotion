@@ -7,6 +7,7 @@ import type {
   SfxCue,
   VisualStyle,
 } from "../types/motion.ts";
+import { resolveCharacterSpec } from "../data/presets.ts";
 
 const FORBIDDEN_PATTERN =
   /\b(window|document|globalThis|fetch|XMLHttpRequest|WebSocket|EventSource|localStorage|sessionStorage|indexedDB|eval|Function|constructor|__proto__|prototype|import|require|Worker|SharedWorker|ServiceWorker|setTimeout|setInterval|requestAnimationFrame|HTMLElement|getImageData|putImageData)\b|Math\.random|\bnew\s+(?:Image|Audio)\b/;
@@ -126,12 +127,42 @@ Terapkan bahasa bentuk, pencahayaan, kedalaman bayangan, partikel atmosfer, dan 
 export interface BuildBatchPromptOptions {
   project: Pick<
     MotionProject,
-    "styleId" | "artDirectorStyle" | "brandAccentOverride" | "aspectRatio" | "scenes" | "subtitleStyle" | "subtitleScale"
+    | "styleId"
+    | "artDirectorStyle"
+    | "brandAccentOverride"
+    | "aspectRatio"
+    | "scenes"
+    | "subtitleStyle"
+    | "subtitleScale"
+    | "characterId"
+    | "customCharacters"
+    | "characterProfile"
   > & { goal?: string };
   activeStyle?: VisualStyle;
   sceneStartIndex: number;
   batchSize: number;
   revisionInstruction?: string;
+}
+
+function buildCharacterDirectiveBlock(
+  project: Pick<MotionProject, "characterId" | "customCharacters" | "characterProfile">
+): string {
+  const charSpec = resolveCharacterSpec(project);
+  if (charSpec.mode === "preset" && charSpec.preset) {
+    const p = charSpec.preset;
+    return `
+## Karakter Aktif Video Ini: "${p.name}" (WAJIB konsisten & tetap FACELESS)
+- Deskripsi wujud & pakaian: ${p.description}.
+- Warna ciri khas: baju/utama ${p.primaryColor}, aksen/bawahan ${p.secondaryColor}, kulit/kepala ${p.skinColor}${p.hairOrHeadwearColor ? `, rambut/penutup kepala ${p.hairOrHeadwearColor}` : ""}.
+${project.characterProfile?.trim() ? `- Catatan profil tokoh: ${project.characterProfile.trim()}\n` : ""}- ATURAN KERAS FACELESS: Gambar kepala karakter selalu mulus membulat TANPA mata, alis, hidung, maupun mulut (bila memakai cadar, gambar kerudung + kain cadar mulus tanpa menggambar bola mata). Ekspresikan akting lewat pose tangan, kemiringan kepala, dan interaksi dengan benda!`;
+  }
+  if (charSpec.mode === "auto") {
+    return `
+## Mode Karakter: Otomatis (Tokoh Faceless Adaptif)
+- Rancang figur karakter 2D FACELESS sesuai peran & konteks tiap scene, selaras dengan narasi.
+- ATURAN KERAS FACELESS: Kepala mulus membulat TANPA mata, alis, hidung, maupun mulut; tampilkan emosi dari siluet tubuh dan gestur tangan.`;
+  }
+  return "";
 }
 
 export function buildBatchScenePrompt(opts: BuildBatchPromptOptions): string {
@@ -150,6 +181,7 @@ export function buildBatchScenePrompt(opts: BuildBatchPromptOptions): string {
     /clay|short movie|film pendek/i.test(project.goal || "");
 
   const styleBlock = buildStyleDirectiveBlock(project, activeStyle);
+  const characterBlock = buildCharacterDirectiveBlock(project);
   const clayDirectorBlock = isClayShortMovie
     ? `
 ## Mode Film Pendek 2D Claymation (WAJIB FACELESS — bukan motion graphics biasa)
@@ -203,6 +235,7 @@ Kamu senior motion designer dan creative coder. Kamu menulis kode JavaScript HTM
 Kamu art director-nya: pilih pendekatan komposisi, pencahayaan, kedalaman panggung, sudut kamera, dan tempo yang paling kuat untuk isi tiap scene. Jangan bertanya, ambil keputusan kreatif yang berani. Jaga supaya semua scene terasa satu video (palet dan bahasa visual selaras).
 
 ${styleBlock}
+${characterBlock}
 ${clayDirectorBlock}
 ## Gaya = CARA menggambar, bukan ISI gambar
 - Dari arahan gaya ambil TEKNIKNYA saja: garis, isian, tekstur, palet, cahaya, kedalaman, tipografi, cara gerak, dan larangannya. Jangan mengulang komposisi yang sama antar scene.
@@ -428,7 +461,16 @@ export function buildBatchSceneFixPrompt(opts: {
   pastedText: string;
   project: Pick<
     MotionProject,
-    "styleId" | "artDirectorStyle" | "brandAccentOverride" | "aspectRatio" | "scenes" | "subtitleStyle" | "subtitleScale"
+    | "styleId"
+    | "artDirectorStyle"
+    | "brandAccentOverride"
+    | "aspectRatio"
+    | "scenes"
+    | "subtitleStyle"
+    | "subtitleScale"
+    | "characterId"
+    | "customCharacters"
+    | "characterProfile"
   > & { goal?: string };
   activeStyle?: VisualStyle;
   sceneStartIndex: number;

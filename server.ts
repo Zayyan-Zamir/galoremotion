@@ -1238,6 +1238,9 @@ async function createServer() {
         aspectRatio = "9:16",
         styleName = "",
         styleTagline = "",
+        characterMode = "none",
+        characterName = "",
+        characterDescription = "",
       } = req.body ?? {};
 
       const { systemInstruction, promptBody } = buildCategoryIdeaInstructions({
@@ -1250,6 +1253,10 @@ async function createServer() {
         aspectRatio: typeof aspectRatio === "string" ? aspectRatio : "9:16",
         styleName: typeof styleName === "string" ? styleName : "",
         styleTagline: typeof styleTagline === "string" ? styleTagline : "",
+        characterMode:
+          characterMode === "auto" || characterMode === "preset" ? characterMode : "none",
+        characterName: typeof characterName === "string" ? characterName : "",
+        characterDescription: typeof characterDescription === "string" ? characterDescription : "",
       });
 
       const response = await generateTextWithRetry({
@@ -1319,6 +1326,9 @@ async function createServer() {
         styleId = "",
         styleName = "",
         styleTagline = "",
+        characterMode = "none",
+        characterName = "",
+        characterDescription = "",
       } = req.body ?? {};
       if (!topic && !ideaTitle) {
         res.status(400).json({ error: "Topik atau ide video diperlukan untuk menyusun naskah." });
@@ -1376,6 +1386,10 @@ async function createServer() {
           isArtDirectorStyle: isArtDirectorStyle && isFirstBatch,
           includeSeo: isLastBatch,
           batchLabel: totalBatches > 1 ? `${b + 1}/${totalBatches} (Scene ${startNumber}-${endNumber} dari ${clampedScenes})` : "",
+          characterMode:
+            characterMode === "auto" || characterMode === "preset" ? characterMode : "none",
+          characterName: typeof characterName === "string" ? characterName : "",
+          characterDescription: typeof characterDescription === "string" ? characterDescription : "",
         });
 
         const sceneSchemaProperties = {

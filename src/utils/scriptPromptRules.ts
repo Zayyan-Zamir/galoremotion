@@ -115,6 +115,9 @@ export interface ScriptPromptOptions {
   isArtDirectorStyle?: boolean;
   includeSeo?: boolean;
   batchLabel?: string;
+  characterMode?: "none" | "auto" | "preset";
+  characterName?: string;
+  characterDescription?: string;
 }
 
 export function buildDurationWordBudget(durationPreset: string, sceneCount: number): {
@@ -164,6 +167,11 @@ export function buildCategoryScriptInstructions(opts: ScriptPromptOptions): {
       : opts.styleName
         ? `- Gaya visual studio aktif: ${opts.styleName}${opts.styleTagline ? ` (${opts.styleTagline})` : ""}`
         : "",
+    opts.characterMode === "preset" && opts.characterName
+      ? `- Karakter aktif: ${opts.characterName} (${opts.characterDescription || "karakter faceless konsisten"}) — hadirkan tokoh ini di panggung sebagai figur 2D FACELESS (tanpa mata, alis, hidung, atau mulut) berinteraksi dengan benda nyata.`
+      : opts.characterMode === "auto"
+        ? `- Karakter aktif: Otomatis — rancang tokoh 2D FACELESS yang pas dengan peran & konteks tiap scene, selaras dengan narator.`
+        : `- Karakter aktif: Tanpa karakter — fokus ke benda nyata & metafora visual, tanpa tokoh orang.`,
     `- Rasio video: ${opts.aspectRatio || "9:16"}`,
     `- Foto produk pengguna: ${photoCount} foto (${
       photoCount > 0
@@ -242,8 +250,12 @@ ${CONVERSATIONAL_CRAFT_RULES.map((r) => `- ${r}`).join("\n")}
 - "camera": arah gerak kamera panggung dari daftar: "push", "pull", "pan-left", "pan-right", "tilt-up", "tilt-down", "roll", "orbit", "crash", "handheld", "shake". ATURAN KETAT: dua scene berurutan DILARANG memakai "camera" yang sama! Pakai "crash" atau "shake" hanya untuk momen hook atau kejut (maksimal 1x tiap 4 scene), "orbit"/"push" untuk fokus penting, dan "pan-left"/"pan-right"/"tilt-up"/"tilt-down" untuk perpindahan alur.
 - "visualAction": ${
     isClayMovie
-      ? 'arahan adegan film pendek 1-2 kalimat: jenis shot (Wide/Medium/Close-up), aksi karakter 2D clay tanpa wajah (postur bahu, kemiringan kepala mulus, gerakan tangan plastisin), benda properti diorama, dan pencahayaan. WAJIB FACELESS: dilarang menggambar mata, alis, hidung, atau mulut pada karakter clay maupun benda.'
-      : 'deskripsikan 1 kalimat pendek tentang BENDA NYATA spesifik & gerakan 2D-nya sesuai kata kunci narasi (mis. "koin jatuh memantul masuk ke celengan tanah liat", "kartu checklist muncul satu per satu lalu dicentang"). WAJIB FACELESS: dilarang menampilkan manusia atau menggambar mata/hidung/mulut pada benda apa pun; wujudkan tindakan manusia lewat benda nyata (sepatu melangkah, alarm berdering, cangkir kopi, laptop, buku).'
+      ? `arahan adegan film pendek 1-2 kalimat: jenis shot (Wide/Medium/Close-up), aksi karakter 2D clay tanpa wajah${opts.characterMode === "preset" && opts.characterName ? ` (${opts.characterName}: ${opts.characterDescription || ""})` : ""} (postur bahu, kemiringan kepala mulus, gerakan tangan plastisin), benda properti diorama, dan pencahayaan. WAJIB FACELESS: dilarang menggambar mata, alis, hidung, atau mulut pada karakter clay maupun benda.`
+      : opts.characterMode === "preset" && opts.characterName
+        ? `deskripsikan 1 kalimat pendek adegan karakter 2D FACELESS "${opts.characterName}" (${opts.characterDescription || ""}) yang berpose/berinteraksi dengan BENDA NYATA sesuai kata kunci narasi (mis. menunjuk grafik, memegang cangkir, melangkah). WAJIB FACELESS: kepala mulus tanpa mata, alis, hidung, atau mulut.`
+        : opts.characterMode === "auto"
+          ? 'deskripsikan 1 kalimat pendek adegan tokoh 2D FACELESS sesuai peran scene yang berinteraksi dengan BENDA NYATA sesuai narasi. WAJIB FACELESS: tanpa mata, alis, hidung, atau mulut.'
+          : 'deskripsikan 1 kalimat pendek tentang BENDA NYATA spesifik & gerakan 2D-nya sesuai kata kunci narasi (mis. "koin jatuh memantul masuk ke celengan tanah liat", "kartu checklist muncul satu per satu lalu dicentang"). WAJIB FACELESS: dilarang menampilkan manusia atau menggambar mata/hidung/mulut pada benda apa pun; wujudkan tindakan manusia lewat benda nyata (sepatu melangkah, alarm berdering, cangkir kopi, laptop, buku).'
   }
 - "visualCue": kosongkan "" atau isi subjudul penonton sangat singkat 2-4 kata (hanya untuk preset "kinetic_type" atau "quote_callout"). DILARANG menulis instruksi teknis seperti animasi/zoom/ikon/latar di visualCue.
 - "motionPreset": ${
