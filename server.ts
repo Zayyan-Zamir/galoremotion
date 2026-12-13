@@ -2798,6 +2798,23 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
     res.status(404).json({ error: "assetlinks.json belum dipasang di public/.well-known/assetlinks.json" });
   });
 
+  // Always serve .apk files directly as downloadable Android packages
+  app.get("/*.apk", (req: Request, res: Response, next: NextFunction) => {
+    const safeName = path.basename(req.path);
+    const candidates = [
+      path.resolve(__dirname, "public", safeName),
+      path.resolve(__dirname, "dist", safeName),
+    ];
+    for (const filePath of candidates) {
+      if (fs.existsSync(filePath)) {
+        res.setHeader("Content-Type", "application/vnd.android.package-archive");
+        res.download(filePath, safeName);
+        return;
+      }
+    }
+    next();
+  });
+
   if (process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
@@ -2807,7 +2824,11 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, "dist");
+    const publicPath = path.resolve(__dirname, "public");
     app.use(express.static(distPath, { dotfiles: "allow" }));
+    if (fs.existsSync(publicPath)) {
+      app.use(express.static(publicPath, { dotfiles: "allow" }));
+    }
     app.get("*", (_req: Request, res: Response) => {
       res.sendFile(path.join(distPath, "index.html"));
     });
