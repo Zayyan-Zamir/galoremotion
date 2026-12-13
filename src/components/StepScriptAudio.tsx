@@ -1441,7 +1441,7 @@ ${humanized}
                 </div>
               </div>
               <p className="text-[10px] text-[#94a3b8]">
-                API Key disimpan secara aman di proyekmu dan dikirim langsung ke ElevenLabs API. Kosongkan jika ingin memakai env server.
+                Jika <code className="text-[#00f0ff]">ELEVENLABS_API_KEY</code> sudah didaftarkan di file <code className="text-[#00f0ff]">.env</code> server VPS kamu, kolom di atas boleh dikosongkan.
               </p>
             </div>
           )}
