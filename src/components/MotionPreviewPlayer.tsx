@@ -294,9 +294,11 @@ export function MotionPreviewPlayer({
 
       const vDur = Number.isFinite(videoEl.duration) && videoEl.duration > 0.1 ? videoEl.duration : 0;
       const targetTime = vDur > 0 ? localSec % vDur : localSec;
+      const rawDiff = Math.abs(videoEl.currentTime - targetTime);
+      const loopDiff = vDur > 0 ? Math.min(rawDiff, Math.abs(vDur - rawDiff)) : rawDiff;
 
       if (isPlaying) {
-        if (vDur > 0 && Math.abs(videoEl.currentTime - targetTime) > 0.45 && !videoEl.seeking) {
+        if (vDur > 0 && loopDiff > 0.45 && !videoEl.seeking) {
           try {
             videoEl.currentTime = targetTime;
           } catch {

@@ -1545,7 +1545,6 @@ export function renderMotionFrame(
   if (scene.customVideoDataUrl) {
     const customVideoEl = data.loadedVideos?.get(scene.customVideoDataUrl);
     if (customVideoEl && customVideoEl.readyState >= 2 && customVideoEl.videoWidth > 0) {
-      drawBackground(ctx, w, h, effectiveStyle, accentColor, globalTime, scene, data.sceneIndex);
       const vRatio = customVideoEl.videoWidth / customVideoEl.videoHeight;
       const boxRatio = w / h;
       let dw = w;
