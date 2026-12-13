@@ -1219,10 +1219,10 @@ ${humanized}
           </button>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
-          <div className="grid flex-1 gap-4 sm:grid-cols-3">
+        <div className="mt-4 space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             {ttsMode === "chatterbox" ? (
-              <div>
+              <div className="min-w-0">
                 <label htmlFor="chatterbox-preset" className="mb-1.5 block text-xs font-extrabold text-[#cbd5e1]">
                   Gaya Narator Chatterbox
                 </label>
@@ -1242,7 +1242,7 @@ ${humanized}
                 </select>
               </div>
             ) : (
-              <div>
+              <div className="min-w-0">
                 <label htmlFor="voice-select" className="mb-1.5 block text-xs font-extrabold text-[#cbd5e1]">
                   Suara Narator AI
                 </label>
@@ -1280,7 +1280,7 @@ ${humanized}
               </div>
             )}
 
-            <div>
+            <div className="min-w-0">
               <label htmlFor="speaking-style" className="mb-1.5 block text-xs font-extrabold text-[#cbd5e1]">
                 Pembawaan Suara
               </label>
@@ -1298,7 +1298,7 @@ ${humanized}
               </select>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label htmlFor="tts-mode" className="mb-1.5 block text-xs font-extrabold text-[#cbd5e1]">
                 Mesin Suara (Hemat Kuota)
               </label>
@@ -1320,10 +1320,12 @@ ${humanized}
             </div>
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-extrabold text-[#cbd5e1]">Tempo / Kecepatan Narasi:</span>
-              <div className="flex items-center gap-1.5">
+          <div className="flex flex-col gap-3 border-t border-white/10 pt-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="text-xs font-extrabold text-[#cbd5e1] whitespace-nowrap">
+                Tempo / Kecepatan Narasi:
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
                 {[
                   { label: "0.85x", hint: "Santai", val: 0.85 },
                   { label: "1.0x", hint: "Normal", val: 1.0 },
@@ -1337,66 +1339,66 @@ ${humanized}
                       key={spd.label}
                       type="button"
                       onClick={() => onUpdateProject({ playbackSpeed: spd.val })}
-                      className={`rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-extrabold tabular-nums transition whitespace-nowrap ${
                         active
                           ? "border-[#22ff88] bg-[#22ff88] text-[#060913] shadow-[0_0_10px_rgba(34,255,136,0.3)]"
                           : "border-white/15 bg-[#070912] text-[#94a3b8] hover:border-white/35 hover:text-white"
                       }`}
                     >
-                      {spd.label} <span className="text-[10px] opacity-75 font-normal">({spd.hint})</span>
+                      {spd.label} <span className="text-[10px] font-normal opacity-75">({spd.hint})</span>
                     </button>
                   );
                 })}
               </div>
+              <span className="text-[11px] font-semibold text-[#94a3b8]">
+                *Mengatur ritme dan tempo pemutaran narator video
+              </span>
             </div>
-            <span className="text-[11px] font-semibold text-[#94a3b8]">
-              *Mengatur ritme dan tempo pemutaran narator video
-            </span>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            {viewMode === "all" && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setShowScriptRelay((v) => !v)}
-                  className="galore-btn inline-flex items-center gap-2 rounded-xl border-white/20 bg-[#141c31] px-4 py-2.5 text-xs font-extrabold text-[#f1f5f9] hover:border-[#ff2e93] whitespace-nowrap shrink-0"
-                >
-                  <ClipboardPaste className="h-4 w-4 text-[#ff2e93]" />
-                  {showScriptRelay ? "Tutup Relay Naskah" : "Salin / Tempel Naskah AI"}
-                </button>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {viewMode === "all" && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowScriptRelay((v) => !v)}
+                    className="galore-btn inline-flex items-center gap-2 rounded-xl border-white/20 bg-[#141c31] px-4 py-2.5 text-xs font-extrabold text-[#f1f5f9] hover:border-[#ff2e93] whitespace-nowrap shrink-0"
+                  >
+                    <ClipboardPaste className="h-4 w-4 text-[#ff2e93]" />
+                    {showScriptRelay ? "Tutup Relay Naskah" : "Salin / Tempel Naskah AI"}
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={handleGenerateAll2d}
-                  disabled={isBatchDrawing2d || project.scenes.length === 0}
-                  className="galore-btn inline-flex items-center gap-2 rounded-xl border-[#22ff88]/55 bg-[#0d241b] px-4 py-2.5 text-xs font-extrabold text-[#bbf7d0] hover:bg-[#22ff88] hover:text-[#060913] disabled:opacity-50 whitespace-nowrap shrink-0"
-                >
-                  {isBatchDrawing2d ? <Loader2 className="h-4 w-4 animate-spin" /> : <Brush className="h-4 w-4" />}
-                  {isBatchDrawing2d
-                    ? "Menggambar 2D..."
-                    : project.scenes.some((s) => !s.customCode)
-                      ? "Animasikan Semua Scene 2D (AI)"
-                      : "Gambar Ulang Semua 2D (AI)"}
-                </button>
-              </>
-            )}
+                  <button
+                    type="button"
+                    onClick={handleGenerateAll2d}
+                    disabled={isBatchDrawing2d || project.scenes.length === 0}
+                    className="galore-btn inline-flex items-center gap-2 rounded-xl border-[#22ff88]/55 bg-[#0d241b] px-4 py-2.5 text-xs font-extrabold text-[#bbf7d0] hover:bg-[#22ff88] hover:text-[#060913] disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    {isBatchDrawing2d ? <Loader2 className="h-4 w-4 animate-spin" /> : <Brush className="h-4 w-4" />}
+                    {isBatchDrawing2d
+                      ? "Menggambar 2D..."
+                      : project.scenes.some((s) => !s.customCode)
+                        ? "Animasikan Semua Scene 2D (AI)"
+                        : "Gambar Ulang Semua 2D (AI)"}
+                  </button>
+                </>
+              )}
 
-            <button
-              type="button"
-              onClick={handleGenerateAllVoices}
-              disabled={isBatchGenerating || project.scenes.length === 0}
-              className="galore-btn inline-flex items-center gap-2 rounded-xl border-[#00f0ff]/70 bg-[#00f0ff] px-5 py-2.5 text-sm font-extrabold text-[#060913] shadow-[0_0_20px_rgba(0,240,255,0.4)] disabled:opacity-50 whitespace-nowrap shrink-0"
-            >
-              {isBatchGenerating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Volume2 className="h-4 w-4" />}
-              {isBatchGenerating
-                ? "Membuat Suara AI..."
-                : readyVoices > 0 && readyVoices < project.scenes.length
-                ? `Isi ${project.scenes.length - readyVoices} Scene Kosong`
-                : ttsMode === "chatterbox"
-                  ? "Generate Chatterbox ID"
-                  : `Generate suara ${project.voiceName}`}
-            </button>
+              <button
+                type="button"
+                onClick={handleGenerateAllVoices}
+                disabled={isBatchGenerating || project.scenes.length === 0}
+                className="galore-btn inline-flex items-center gap-2 rounded-xl border-[#00f0ff]/70 bg-[#00f0ff] px-5 py-2.5 text-sm font-extrabold text-[#060913] shadow-[0_0_20px_rgba(0,240,255,0.4)] disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                {isBatchGenerating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Volume2 className="h-4 w-4" />}
+                {isBatchGenerating
+                  ? "Membuat Suara AI..."
+                  : readyVoices > 0 && readyVoices < project.scenes.length
+                  ? `Isi ${project.scenes.length - readyVoices} Scene Kosong`
+                  : ttsMode === "chatterbox"
+                    ? "Generate Chatterbox ID"
+                    : `Generate suara ${project.voiceName}`}
+              </button>
+            </div>
           </div>
         </div>
 
