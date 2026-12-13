@@ -45,7 +45,10 @@ export function computeWordTimingsForPrompt(scene: SceneItem): SceneWordTiming[]
   }
 
   const dur = Math.max(1.2, Number(scene.durationSec) || 4);
-  const rawText = (scene.narasi || scene.headline || "").trim();
+  const rawText = (scene.narasi || scene.headline || "")
+    .replace(/\((?:mendesah|tertawa|berbisik|sedih|batuk|marah|ngos-ngosan|jeda)\)/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (!rawText) return [];
 
   const tokens = rawText.split(/\s+/).filter(Boolean);

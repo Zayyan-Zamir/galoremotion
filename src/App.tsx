@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, User } from "firebase/auth";
 import { ArrowLeft, Crown, FolderOpen, Loader2, LogOut, Play, Sparkles, X } from "lucide-react";
 import { AdminOrdersPage } from "./components/AdminOrdersPage";
@@ -27,9 +27,18 @@ import {
 import { MemberSession, MembershipPlanId } from "./types/membership";
 import { ArtDirectorSpec, MotionProject, SceneItem, VideoIdea, VideoSeoMetadata, VisualStyle } from "./types/motion";
 import { getJson, postJson } from "./utils/apiClient";
+import {
+  LEGACY_STORAGE_KEY,
+  loadActiveProjectIdSync,
+  loadActiveStepSync,
+  loadProjectsFromIndexedDB,
+  loadProjectsFromLocalSync,
+  saveActiveSessionMeta,
+  saveProjectsToIndexedDB,
+  saveProjectsToLocalFallback,
+  STORAGE_KEY,
+} from "./utils/projectStorage";
 
-const STORAGE_KEY = "galore_motion_projects_v1";
-const LEGACY_STORAGE_KEY = "satset_motion_projects_v1";
 const MEMBER_SESSION_KEY = "galore_motion_member_v1";
 const TRIAL_EXPORTS_STORAGE_KEY = "galore_motion_trial_exports_v1";
 const TRIAL_STARTED_STORAGE_KEY = "galore_motion_trial_started_v1";
@@ -111,28 +120,17 @@ function resolveInitialView(): AppView {
 }
 
 export default function App() {
-  const [projects, setProjects] = useState<MotionProject[]>(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const userProjects = parsed
-            .filter((p: Partial<MotionProject>) => !p?.id || !SEEDED_SAMPLE_IDS.has(p.id))
-            .map((p: Partial<MotionProject>) => ({
-              ...createBlankProject(),
-              ...p,
-            }));
-          if (userProjects.length > 0) {
-            return userProjects;
-          }
-        }
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return [createBlankProject()];
-  });
+  const hadLocalStorageRef = useRef<boolean>(
+    typeof window !== "undefined" &&
+      Boolean(localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY))
+  );
+  const [projects, setProjects] = useState<MotionProject[]>(() =>
+    loadProjectsFromLocalSync(SEEDED_SAMPLE_IDS, createBlankProject)
+  );
+  const [idbHydrated, setIdbHydrated] = useState(false);
+  const userMutatedProjectsRef = useRef(false);
+  const latestProjectsRef = useRef(projects);
+  latestProjectsRef.current = projects;
 
   const [memberSession, setMemberSession] = useState<MemberSession | null>(() => {
     try {
@@ -208,8 +206,17 @@ export default function App() {
     typeof window !== "undefined" ? window.location.search : ""
   );
   const [view, setView] = useState<AppView>(resolveInitialView);
-  const [activeProjectId, setActiveProjectId] = useState<string>(() => projects[0]?.id ?? "");
-  const [step, setStep] = useState<StudioStep>(1);
+  const [activeProjectId, setActiveProjectId] = useState<string>(() =>
+    loadActiveProjectIdSync(projects)
+  );
+  const [step, setStep] = useState<StudioStep>(() => {
+    const savedStep = loadActiveStepSync();
+    const initialProj = projects.find((p) => p.id === loadActiveProjectIdSync(projects)) || projects[0];
+    if (savedStep > 2 && (!initialProj || initialProj.scenes.length === 0)) {
+      return 1;
+    }
+    return savedStep;
+  });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutTab, setCheckoutTab] = useState<"register" | "login">("register");
@@ -356,13 +363,93 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Hydrate full projects (including audio & images) from IndexedDB on startup
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(projects));
-    } catch {
-      // ignore quota errors
-    }
-  }, [projects]);
+    let cancelled = false;
+    loadProjectsFromIndexedDB(SEEDED_SAMPLE_IDS, createBlankProject)
+      .then((idbProjects) => {
+        if (cancelled) return;
+        if (idbProjects && idbProjects.length > 0 && !userMutatedProjectsRef.current) {
+          const currentLocal = latestProjectsRef.current;
+          const idbMaxUpdated = Math.max(...idbProjects.map((p) => p.updatedAt || 0));
+          const localMaxUpdated = Math.max(...currentLocal.map((p) => p.updatedAt || 0));
+          const idbHasMedia = idbProjects.some(
+            (p) =>
+              Boolean(p.voiceSampleDataUrl) ||
+              p.photos.some((ph) => Boolean(ph.dataUrl)) ||
+              p.scenes.some((sc) => Boolean(sc.audioDataUrl || sc.customImageDataUrl))
+          );
+          const localHasMedia = currentLocal.some(
+            (p) =>
+              Boolean(p.voiceSampleDataUrl) ||
+              p.photos.some((ph) => Boolean(ph.dataUrl)) ||
+              p.scenes.some((sc) => Boolean(sc.audioDataUrl || sc.customImageDataUrl))
+          );
+
+          const shouldUseIdb =
+            !hadLocalStorageRef.current ||
+            idbMaxUpdated >= localMaxUpdated ||
+            (idbHasMedia && !localHasMedia);
+
+          if (shouldUseIdb) {
+            setProjects(idbProjects);
+            const restoredId = loadActiveProjectIdSync(idbProjects);
+            setActiveProjectId(restoredId);
+            const restoredProj = idbProjects.find((p) => p.id === restoredId) || idbProjects[0];
+            const savedStep = loadActiveStepSync();
+            if (savedStep <= 2 || (restoredProj && restoredProj.scenes.length > 0)) {
+              setStep(savedStep);
+            }
+          }
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIdbHydrated(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Autosave projects continuously to both IndexedDB (lossless) & localStorage (sync fallback)
+  useEffect(() => {
+    saveProjectsToLocalFallback(projects);
+    if (!idbHydrated && !userMutatedProjectsRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      void saveProjectsToIndexedDB(projects);
+    }, 150);
+
+    return () => window.clearTimeout(timer);
+  }, [projects, idbHydrated]);
+
+  // Flush autosave immediately if tab hides, refreshes, or closes
+  useEffect(() => {
+    const flushSave = () => {
+      const current = latestProjectsRef.current;
+      saveProjectsToLocalFallback(current);
+      if (idbHydrated || userMutatedProjectsRef.current) {
+        void saveProjectsToIndexedDB(current);
+      }
+      saveActiveSessionMeta(activeProjectId, step);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flushSave();
+    };
+    window.addEventListener("pagehide", flushSave);
+    window.addEventListener("beforeunload", flushSave);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flushSave);
+      window.removeEventListener("beforeunload", flushSave);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [idbHydrated, activeProjectId, step]);
+
+  // Persist active project ID & current studio step across refreshes
+  useEffect(() => {
+    saveActiveSessionMeta(activeProjectId, step);
+  }, [activeProjectId, step]);
 
   useEffect(() => {
     try {
@@ -441,6 +528,7 @@ export default function App() {
 
   const updateActiveProject = (patch: Partial<MotionProject>) => {
     if (!activeProject) return;
+    userMutatedProjectsRef.current = true;
     setProjects((prev) =>
       prev.map((p) => (p.id === activeProject.id ? { ...p, ...patch, updatedAt: Date.now() } : p))
     );
@@ -608,6 +696,7 @@ export default function App() {
       setDrawerOpen(true);
       return;
     }
+    userMutatedProjectsRef.current = true;
     const blank = createBlankProject();
     setProjects((prev) => [blank, ...prev]);
     setActiveProjectId(blank.id);
@@ -626,6 +715,7 @@ export default function App() {
       return;
     }
 
+    userMutatedProjectsRef.current = true;
     if (canReplaceStarter) {
       const merged: MotionProject = { ...imported, id: projects[0].id };
       setProjects([merged]);
@@ -644,6 +734,7 @@ export default function App() {
       if (trialProjectLimitReached) setDrawerOpen(true);
       return;
     }
+    userMutatedProjectsRef.current = true;
     const copy: MotionProject = {
       ...activeProject,
       id: `proj-${Date.now()}`,
@@ -659,6 +750,7 @@ export default function App() {
       if (trialProjectLimitReached) setDrawerOpen(true);
       return;
     }
+    userMutatedProjectsRef.current = true;
     const nextEp = (activeProject.episodeNumber || 1) + 1;
     const seriesTitle =
       activeProject.seriesTitle?.trim() ||
@@ -683,6 +775,7 @@ export default function App() {
   };
 
   const handleDeleteProject = (id: string) => {
+    userMutatedProjectsRef.current = true;
     setProjects((prev) => {
       const filtered = prev.filter((p) => p.id !== id);
       if (filtered.length === 0) {
@@ -1177,17 +1270,6 @@ export default function App() {
               className="hover:text-[#00f0ff]"
             >
               Konfirmasi Pembayaran
-            </a>
-            <span aria-hidden="true">·</span>
-            <a
-              href="/promo"
-              onClick={(e) => {
-                e.preventDefault();
-                openPromoView();
-              }}
-              className="hover:text-[#00f0ff]"
-            >
-              Video Promo
             </a>
           </div>
         </div>

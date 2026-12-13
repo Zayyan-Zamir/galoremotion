@@ -272,7 +272,11 @@ async function synthesizeFreeIndonesianTts(
     speed = "0.92";
   }
 
-  const chunks = splitTtsChunks(text.slice(0, 1800), 175);
+  const cleanedForEdge = text
+    .replace(/\((?:mendesah|tertawa|berbisik|sedih|batuk|marah|ngos-ngosan|jeda)\)/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const chunks = splitTtsChunks(cleanedForEdge.slice(0, 1800), 175);
   if (chunks.length === 0) {
     throw new Error("Teks narasi kosong.");
   }
@@ -1813,7 +1817,17 @@ async function createServer() {
       }
 
       const trimmedText = text.trim();
-      const validVoices = ["Kore", "Puck", "Charon", "Fenrir", "Zephyr"];
+      const validVoices = [
+        "Zubenelgenubi",
+        "Kore",
+        "Aoede",
+        "Leda",
+        "Orus",
+        "Puck",
+        "Charon",
+        "Fenrir",
+        "Zephyr",
+      ];
       const chosenVoice = validVoices.includes(voiceName) ? voiceName : "Kore";
       const normalizedMode =
         ttsMode === "chatterbox"
@@ -1910,6 +1924,10 @@ async function createServer() {
 
       // Auto mode: Try Gemini TTS (with 25s timeout guard), fallback seamlessly to Free Indonesian TTS
       try {
+        const hasExpressionCue = /\((?:mendesah|tertawa|berbisik|sedih|batuk|marah|ngos-ngosan|jeda)\)/i.test(trimmedText);
+        const effectiveStyle = hasExpressionCue
+          ? `${speakingStyle}. Perform any parenthetical cues like (mendesah), (tertawa), (berbisik), (sedih), (batuk), (marah) naturally as vocal acting without reading the parentheses aloud.`
+          : speakingStyle;
         const response = await Promise.race([
           generateTtsWithRetry({
             contents: [
@@ -1919,7 +1937,7 @@ async function createServer() {
                   {
                     text: trimmedText,
                     speechMetadata: {
-                      style: speakingStyle,
+                      style: effectiveStyle,
                     },
                   },
                 ],

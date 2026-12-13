@@ -623,6 +623,14 @@ export function LandingPage({
     () => BUILTIN_STYLES.find((s) => s.id === "papercut") || BUILTIN_STYLES[1],
     []
   );
+  const featuredStyles = useMemo(() => {
+    const pool = [...BUILTIN_STYLES];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    return pool.slice(0, 6);
+  }, []);
 
   return (
     <div className="space-y-14 overflow-x-clip pb-10 sm:space-y-16">
@@ -726,7 +734,7 @@ export function LandingPage({
         </div>
 
         <div className="grid grid-cols-3 items-stretch gap-x-2.5 gap-y-5 sm:gap-x-5 sm:gap-y-8 lg:gap-x-6">
-          {BUILTIN_STYLES.map((st, idx) => {
+          {featuredStyles.map((st, idx) => {
             const isActive = hoveredDemoId === st.id;
             const isEven = idx % 2 === 1;
             return (

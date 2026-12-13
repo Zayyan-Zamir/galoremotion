@@ -276,7 +276,16 @@ export type SubtitlePosition =
 export type WatermarkPosition = "top_left" | "top_right" | "bottom_left" | "bottom_right";
 
 export type MusicMood = "none" | "lofi" | "upbeat" | "ambient";
-export type VoiceName = "Kore" | "Puck" | "Charon" | "Fenrir" | "Zephyr";
+export type VoiceName =
+  | "Zubenelgenubi"
+  | "Kore"
+  | "Aoede"
+  | "Leda"
+  | "Orus"
+  | "Puck"
+  | "Charon"
+  | "Fenrir"
+  | "Zephyr";
 export type TtsEngineMode = "auto" | "chatterbox" | "edge";
 export type ChatterboxPresetId = "default" | "ekspresif" | "santai" | "tegas";
 export type ExportResolution = "720p" | "1080p";

@@ -1028,7 +1028,11 @@ function drawSubtitles(
   h: number,
   data: RenderContextData
 ) {
-  const narasi = typeof data.scene?.narasi === "string" ? data.scene.narasi.trim() : "";
+  const rawNarasi = typeof data.scene?.narasi === "string" ? data.scene.narasi.trim() : "";
+  const narasi = rawNarasi
+    .replace(/\((?:mendesah|tertawa|berbisik|sedih|batuk|marah|ngos-ngosan|jeda)\)/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (data.subtitleStyle === "off" || !narasi) return;
 
   const words = narasi.split(/\s+/).filter(Boolean);

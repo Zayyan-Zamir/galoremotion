@@ -27,6 +27,7 @@ import {
 import {
   CHATTERBOX_PRESETS,
   DEFAULT_SEC_PER_SCENE,
+  DIRECTOR_EXPRESSION_TAGS,
   MAX_SCENES,
   SPEAKING_STYLES,
   VOICE_OPTIONS,
@@ -270,6 +271,7 @@ ${humanized}
   const [isRecordingCloneSample, setIsRecordingCloneSample] = useState(false);
   const [isProcessingCloneSample, setIsProcessingCloneSample] = useState(false);
   const [isPlayingCloneSample, setIsPlayingCloneSample] = useState(false);
+  const [isPreviewingVoice, setIsPreviewingVoice] = useState(false);
 
   const ttsMode: TtsEngineMode = project.ttsEngine || "auto";
   const chatterboxPreset: ChatterboxPresetId = project.chatterboxPreset || "default";
@@ -595,6 +597,45 @@ ${humanized}
       throw new Error(serverData.error || `Gagal membuat suara (${resStatus}).`);
     }
     return serverData;
+  };
+
+  const handlePreviewSelectedVoice = async () => {
+    if (isPreviewingVoice) {
+      audioPreviewRef.current?.pause();
+      setIsPreviewingVoice(false);
+      return;
+    }
+    setAudioError(null);
+    setIsPreviewingVoice(true);
+    try {
+      const data = await requestTtsWithCloneSupport({
+        text: "Halo! Ini contoh suara narator untuk video animasi kamu.",
+        voiceName: project.voiceName,
+        speakingStyle: project.speakingStyle,
+        ttsMode: ttsMode === "chatterbox" ? "chatterbox" : ttsMode === "edge" ? "edge" : "auto",
+        chatterboxPreset,
+        referenceAudioDataUrl: ttsMode === "chatterbox" ? project.voiceSampleDataUrl : undefined,
+      });
+      if (!data.audioBase64) {
+        throw new Error("Contoh suara gagal dibuat.");
+      }
+      const url = `data:${data.mimeType || "audio/wav"};base64,${data.audioBase64}`;
+      audioPreviewRef.current?.pause();
+      const audio = new Audio(url);
+      audio.playbackRate = project.playbackSpeed || 1.0;
+      audioPreviewRef.current = audio;
+      audio.onended = () => setIsPreviewingVoice(false);
+      audio.onerror = () => setIsPreviewingVoice(false);
+      await audio.play();
+    } catch (err) {
+      setIsPreviewingVoice(false);
+      setAudioError(err instanceof Error ? err.message : "Gagal memutar contoh suara.");
+    }
+  };
+
+  const appendExpressionTag = (scene: SceneItem, tag: string) => {
+    const base = scene.narasi.trimEnd();
+    updateScene(scene.id, { narasi: base ? `${base} ${tag}` : tag });
   };
 
   const generateVoiceForScene = async (scene: SceneItem): Promise<{ scene: SceneItem; res: TtsApiResponse }> => {
@@ -1178,27 +1219,6 @@ ${humanized}
           </button>
         </div>
 
-        {/* Galore VPS & VoiceStudio Guide Banner */}
-        <div className="mt-4 rounded-xl border border-[#00f0ff]/30 bg-[#071321] p-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <div className="rounded-lg bg-[#00f0ff]/20 p-2 text-[#00f0ff] mt-0.5">
-                <ShieldCheck className="h-4 w-4" />
-              </div>
-              <div>
-                <h4 className="text-xs font-extrabold text-[#00f0ff]">
-                  Info Server VPS Galore & VoiceStudio / Chatterbox
-                </h4>
-                <p className="mt-1 text-[11px] leading-relaxed text-[#cbd5e1]">
-                  • <b>Spek VPS (4 CPU / 4 GB RAM / 80 GB Disk):</b> Cukup untuk menjalankan aplikasi Web/Node.js Galore Motion dan proxy API. Namun untuk <em>Self-hosted VoiceStudio / Chatterbox</em> (model AI berat), spek 4GB RAM tanpa GPU dedicated sangat padat/rawan Out-Of-Memory. Disarankan menggunakan <b>API Key Gemini / LADIZ AI Gateway</b> atau opsi <em>Suara Cepat Gratis (Tanpa Limit)</em>.<br />
-                  • <b>Zubenelgenubi Voice:</b> Tersedia di pilihan suara narator (Santai & Ngobrol natural untuk video pendek).<br />
-                  • <b>Salin Prompt Scene:</b> Tersedia tombol di setiap scene untuk menyalin prompt teks ke agent AI image generator (Midjourney/Gemini/DALL-E).
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
         <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
           <div className="grid flex-1 gap-4 sm:grid-cols-3">
             {ttsMode === "chatterbox" ? (
@@ -1226,18 +1246,37 @@ ${humanized}
                 <label htmlFor="voice-select" className="mb-1.5 block text-xs font-extrabold text-[#cbd5e1]">
                   Suara Narator AI
                 </label>
-                <select
-                  id="voice-select"
-                  value={project.voiceName}
-                  onChange={(e) => onUpdateProject({ voiceName: e.target.value as VoiceName })}
-                  className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
-                >
-                  {VOICE_OPTIONS.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center gap-2">
+                  <select
+                    id="voice-select"
+                    value={project.voiceName}
+                    onChange={(e) => onUpdateProject({ voiceName: e.target.value as VoiceName })}
+                    className="w-full min-w-0 rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                  >
+                    {VOICE_OPTIONS.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handlePreviewSelectedVoice}
+                    title="Putar contoh suara narator terpilih"
+                    aria-label="Putar contoh suara narator"
+                    className={`inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border transition ${
+                      isPreviewingVoice
+                        ? "border-[#ff2e93] bg-[#ff2e93] text-white"
+                        : "border-[#00f0ff]/40 bg-[#070912] text-[#00f0ff] hover:bg-[#00f0ff] hover:text-[#060913]"
+                    }`}
+                  >
+                    {isPreviewingVoice ? (
+                      <Square className="h-3.5 w-3.5 fill-current" />
+                    ) : (
+                      <Play className="h-4 w-4 fill-current translate-x-0.5" />
+                    )}
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1721,6 +1760,23 @@ ${humanized}
                 </div>
 
                 <div className="mt-3 space-y-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-extrabold tracking-wide text-[#94a3b8]">
+                      Tag Ekspresi:
+                    </span>
+                    {DIRECTOR_EXPRESSION_TAGS.map((item) => (
+                      <button
+                        key={item.tag}
+                        type="button"
+                        onClick={() => appendExpressionTag(scene, item.tag)}
+                        title={`Sisipkan ${item.tag} untuk akting suara AI (otomatis tersembunyi di subtitle)`}
+                        className="rounded-lg border border-[#00f0ff]/30 bg-[#070d1b] px-2 py-0.5 text-[11px] font-bold text-[#00f0ff] transition hover:border-[#00f0ff] hover:bg-[#00f0ff] hover:text-[#060913]"
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+
                   <textarea
                     rows={2}
                     value={scene.narasi}

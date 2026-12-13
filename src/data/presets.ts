@@ -405,20 +405,37 @@ export const BUILTIN_STYLES: VisualStyle[] = [
   },
 ];
 
-export const VOICE_OPTIONS: { id: VoiceName | string; label: string; desc: string }[] = [
+export const VOICE_OPTIONS: { id: VoiceName; label: string; desc: string }[] = [
   { id: "Zubenelgenubi", label: "Zubenelgenubi — Santai & Ngobrol", desc: "Cocok untuk cerita, santai, dan gaya ngobrol natural" },
   { id: "Kore", label: "Kore — Hangat & Jelas", desc: "Cocok untuk edukasi, cerita, dan promo ramah" },
+  { id: "Aoede", label: "Aoede — Ekspresif & Storyteller", desc: "Emosional, luwes untuk dongeng & short movie" },
+  { id: "Leda", label: "Leda — Lembut & ASMR", desc: "Halus, menenangkan, cocok untuk narasi intim" },
+  { id: "Orus", label: "Orus — Akrab & Conversational", desc: "Seperti teman ngobrol sehari-hari yang tegas" },
+  { id: "Fenrir", label: "Fenrir — Tegas, Dalam & Sinematik", desc: "Berat, sinematik untuk hook kuat dan callout penting" },
   { id: "Puck", label: "Puck — Energik & Muda", desc: "Tempo cepat, antusias untuk konten harian & UMKM" },
-  { id: "Charon", label: "Charon — Berwibawa", desc: "Dalam dan meyakinkan untuk fakta & motivasi" },
-  { id: "Fenrir", label: "Fenrir — Tegas & Lugas", desc: "Cocok untuk hook kuat dan callout penting" },
-  { id: "Zephyr", label: "Zephyr — Tenang & Lembut", desc: "Alunan santai untuk refleksi dan storytelling" },
+  { id: "Charon", label: "Charon — Berwibawa & Berita", desc: "Dalam dan meyakinkan untuk fakta, berita & motivasi" },
+  { id: "Zephyr", label: "Zephyr — Tenang & Cerah", desc: "Alunan santai dan jernih untuk refleksi" },
 ];
 
 export const SPEAKING_STYLES: { id: string; label: string }[] = [
   { id: "Clear, warm, conversational Indonesian content creator", label: "Santai & Mengalir" },
   { id: "Upbeat, enthusiastic Indonesian promo narrator", label: "Energik Promosi" },
   { id: "Calm, reflective, intimate Indonesian storyteller", label: "Tenang & Reflektif" },
-  { id: "Crisp, informative Indonesian educator", label: "Profesional Edukatif" },
+  { id: "Crisp, informative Indonesian educator", label: "Profesional Edukatif (Berita)" },
+  { id: "Dramatic, cinematic, high-stakes Indonesian film narrator", label: "Dramatis & Sinematik" },
+  { id: "Soft, intimate, whispered Indonesian voiceover", label: "Berbisik (Rahasia / ASMR)" },
+  { id: "Emotional, melancholic, sad Indonesian storyteller", label: "Sedih & Emosional" },
+  { id: "Intense, firm, fiery Indonesian delivery", label: "Tegas & Marah" },
+  { id: "Breathless, urgent, panting Indonesian voiceover", label: "Ngos-ngosan / Panik" },
+];
+
+export const DIRECTOR_EXPRESSION_TAGS: { label: string; tag: string }[] = [
+  { label: "+ Mendesah", tag: "(mendesah)" },
+  { label: "+ Tertawa", tag: "(tertawa)" },
+  { label: "+ Berbisik", tag: "(berbisik)" },
+  { label: "+ Sedih", tag: "(sedih)" },
+  { label: "+ Batuk", tag: "(batuk)" },
+  { label: "+ Marah", tag: "(marah)" },
 ];
 
 export const CHATTERBOX_PRESETS: {

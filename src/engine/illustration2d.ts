@@ -1311,7 +1311,10 @@ function cleanWordToken(w: string): string {
 
 export function computeSceneWordTimings(scene: SceneItem): SceneWordTiming[] {
   const dur = Math.max(1.2, Number(scene.durationSec) || 4);
-  const rawText = (scene.narasi || scene.headline || "").trim();
+  const rawText = (scene.narasi || scene.headline || "")
+    .replace(/\((?:mendesah|tertawa|berbisik|sedih|batuk|marah|ngos-ngosan|jeda)\)/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (!rawText) return [];
 
   if (Array.isArray(scene.wordTimings) && scene.wordTimings.length > 0) {
@@ -1460,8 +1463,12 @@ export function runCustomSceneCode(
   const subOff = options?.subtitleStyle === "off";
   const words = sceneForCaption && !subOff ? computeSceneWordTimings(sceneForCaption) : [];
   const subScale = Math.max(0.7, Math.min(1.4, options?.subtitleScale ?? 1));
+  const cleanCaptionText = (sceneForCaption?.narasi || sceneForCaption?.headline || "")
+    .replace(/\((?:mendesah|tertawa|berbisik|sedih|batuk|marah|ngos-ngosan|jeda)\)/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   const caption = {
-    text: subOff ? "" : (sceneForCaption?.narasi || sceneForCaption?.headline || ""),
+    text: subOff ? "" : cleanCaptionText,
     words,
     size: subOff ? 0 : Math.round(29 * subScale),
     maxWidth: 600,
