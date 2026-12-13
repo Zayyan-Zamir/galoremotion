@@ -1997,10 +1997,12 @@ async function createServer() {
       // ElevenLabs mode
       if (normalizedMode === "elevenlabs") {
         try {
+          const resolvedApiKey = (elevenLabsApiKey || process.env.ELEVENLABS_API_KEY || "").trim();
+          const resolvedVoiceId = (elevenLabsVoiceId || process.env.ELEVENLABS_VOICE_ID || "").trim();
           const elRes = await synthesizeElevenLabsTts({
             text: trimmedText,
-            apiKey: elevenLabsApiKey || process.env.ELEVENLABS_API_KEY || "",
-            voiceId: elevenLabsVoiceId,
+            apiKey: resolvedApiKey,
+            voiceId: resolvedVoiceId,
             speakingStyle,
           });
           const entry: CachedTtsEntry = { ...elRes, engine: "chatterbox" };
