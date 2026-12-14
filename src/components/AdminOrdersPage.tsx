@@ -7,6 +7,7 @@ import {
   Loader2,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   XCircle,
 } from "lucide-react";
 import { AdminMembershipOrder, MembershipOrderStatus } from "../types/membership";
@@ -42,6 +43,11 @@ export function AdminOrdersPage({ onBackBeranda }: AdminOrdersPageProps) {
   const [busyCode, setBusyCode] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [previewProof, setPreviewProof] = useState<string | null>(null);
+  const [grantEmail, setGrantEmail] = useState("");
+  const [grantAmount, setGrantAmount] = useState("1500");
+  const [grantNote, setGrantNote] = useState("Bonus Token AI dari Admin");
+  const [isGranting, setIsGranting] = useState(false);
+  const [grantSuccess, setGrantSuccess] = useState<string | null>(null);
 
   const fetchOrders = useCallback(async (keyToUse: string) => {
     setError(null);
@@ -119,6 +125,34 @@ export function AdminOrdersPage({ onBackBeranda }: AdminOrdersPageProps) {
       setError(err instanceof Error ? err.message : "Gagal menolak order.");
     } finally {
       setBusyCode(null);
+    }
+  };
+
+  const handleGrantTokens = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setGrantSuccess(null);
+    const email = grantEmail.trim();
+    const amount = Number(grantAmount);
+    if (!email || !Number.isFinite(amount) || amount < 1) {
+      setError("Masukkan email valid dan jumlah token minimal 1.");
+      return;
+    }
+    setIsGranting(true);
+    try {
+      const data = await postJson<{ ok: boolean; email: string; balance: number }>(
+        "/api/admin/tokens/grant",
+        { email, amount, note: grantNote.trim() || "Bonus Token AI dari Admin" },
+        { "x-admin-key": activeAdminKey }
+      );
+      setGrantSuccess(
+        `Berhasil menambahkan ${Math.round(amount).toLocaleString("id-ID")} token ke ${data.email} (Saldo baru: ${data.balance.toLocaleString("id-ID")} token).`
+      );
+      setGrantEmail("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal menambahkan token.");
+    } finally {
+      setIsGranting(false);
     }
   };
 
@@ -215,6 +249,56 @@ export function AdminOrdersPage({ onBackBeranda }: AdminOrdersPageProps) {
         </form>
       ) : (
         <div className="space-y-4">
+          {/* Manual Token AI Grant Card */}
+          <form onSubmit={handleGrantTokens} className="galore-card space-y-3 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-[#00f0ff]" />
+                <h2 className="font-[var(--font-display)] text-sm font-extrabold text-[#f1f5f9]">
+                  Kirim / Tambah Token AI ke Akun (Untuk ElevenLabs Pro &amp; AI Server)
+                </h2>
+              </div>
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-[1.4fr_0.7fr_1.2fr_auto]">
+              <input
+                type="email"
+                required
+                value={grantEmail}
+                onChange={(e) => setGrantEmail(e.target.value)}
+                placeholder="Email user (mis. nama@gmail.com)"
+                className="rounded-xl border border-white/15 bg-[#070912] px-3 py-2 text-xs text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+              />
+              <input
+                type="number"
+                min={1}
+                max={1000000}
+                required
+                value={grantAmount}
+                onChange={(e) => setGrantAmount(e.target.value)}
+                placeholder="1500"
+                className="rounded-xl border border-white/15 bg-[#070912] px-3 py-2 text-xs font-mono text-[#00f0ff] focus:border-[#00f0ff] focus:outline-none"
+              />
+              <input
+                type="text"
+                value={grantNote}
+                onChange={(e) => setGrantNote(e.target.value)}
+                placeholder="Keterangan"
+                className="rounded-xl border border-white/15 bg-[#070912] px-3 py-2 text-xs text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={isGranting}
+                className="galore-btn inline-flex items-center justify-center gap-1.5 rounded-xl border-[#00f0ff]/70 bg-[#00f0ff] px-4 py-2 text-xs font-extrabold text-[#060913] disabled:opacity-50 whitespace-nowrap"
+              >
+                {isGranting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                Kirim Token
+              </button>
+            </div>
+            {grantSuccess && (
+              <p className="text-xs font-bold text-[#22ff88]">{grantSuccess}</p>
+            )}
+          </form>
+
           {/* Filter Tabs */}
           <div className="flex flex-wrap gap-1.5 rounded-2xl border border-white/15 bg-[#070912] p-1.5">
             {FILTER_TABS.map((t) => {

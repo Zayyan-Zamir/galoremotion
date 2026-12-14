@@ -84,4 +84,16 @@ export const TOKEN_COSTS = {
   generateScript: 50,
   generateBatchAdvanced: 250,
   generateVisualImage: 100,
+  elevenlabsMinPerVoice: 10,
+  elevenlabsCharsPerToken: 10,
 };
+
+export function estimateElevenLabsTokens(text: string): number {
+  const len = text.trim().length;
+  if (!len) return TOKEN_COSTS.elevenlabsMinPerVoice;
+  return Math.max(
+    TOKEN_COSTS.elevenlabsMinPerVoice,
+    Math.ceil(len / TOKEN_COSTS.elevenlabsCharsPerToken)
+  );
+}
+

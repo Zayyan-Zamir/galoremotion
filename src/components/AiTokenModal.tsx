@@ -183,9 +183,10 @@ export function AiTokenModal({
               {/* Informative Blue Callout Box */}
               <div className="rounded-2xl border border-[#00f0ff]/30 bg-[#08182b] p-3.5 text-xs leading-relaxed text-[#bae6fd]">
                 <p>
-                  <strong className="text-[#00f0ff]">Langgananmu tetap berlaku penuh.</strong> Token AI hanya untuk{" "}
-                  <strong>Generate Otomatis di server</strong> (animasi JS <code>@advanced</code> per scene, visual AI otomatis).
-                  Cara biasa (<span className="text-[#22ff88]">salin prompt ke Claude / ChatGPT / Gemini</span>) tetap gratis.
+                  <strong className="text-[#00f0ff]">Langgananmu tetap berlaku penuh.</strong> Token AI digunakan untuk{" "}
+                  <strong>Suara ElevenLabs Pro</strong> &amp; <strong>Generate Otomatis di server</strong> (animasi JS{" "}
+                  <code>@advanced</code> per scene, visual AI otomatis). Cara biasa (
+                  <span className="text-[#22ff88]">salin prompt ke AI atau suara Gratis / Chatterbox</span>) tetap gratis.
                 </p>
               </div>
 

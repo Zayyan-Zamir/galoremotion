@@ -12,6 +12,7 @@ import {
   ImagePlus,
   KeyRound,
   Loader2,
+  Lock,
   Mic,
   Play,
   Plus,
@@ -60,6 +61,7 @@ import {
   VisualStyle,
   VoiceName,
 } from "../types/motion";
+import { auth } from "../firebase";
 import { buildScriptPrompt, parseScriptBundleResponse } from "../utils/aiRelay";
 import { getJson, postJson } from "../utils/apiClient";
 import { synthesizeChatterboxViaBrowserGradio } from "../utils/chatterboxClient";
@@ -69,6 +71,7 @@ import {
   compressSceneImageFile,
   readSceneVideoFileAsDataUrl,
 } from "../utils/sceneImagePrompt";
+import { applyServerTokenState, syncAiTokensFromServer } from "../utils/tokenStorage";
 import { AiRelayPanel } from "./AiRelayPanel";
 
 interface StepScriptAudioProps {
@@ -80,6 +83,10 @@ interface StepScriptAudioProps {
   onGenerateScriptFromIdea: (idea: VideoIdea | null) => Promise<void>;
   onClearScriptError: () => void;
   isGeneratingScript: boolean;
+  tokenBalance?: number;
+  activeUserEmail?: string;
+  memberCode?: string;
+  onOpenTokenModal?: () => void;
   onBack: () => void;
   onNext: () => void;
 }
@@ -134,6 +141,10 @@ export function StepScriptAudio({
   onGenerateScriptFromIdea,
   onClearScriptError,
   isGeneratingScript,
+  tokenBalance = 0,
+  activeUserEmail = "",
+  memberCode = "",
+  onOpenTokenModal,
   onBack,
   onNext,
 }: StepScriptAudioProps) {
@@ -522,12 +533,14 @@ ${humanized}
     code?: string;
     canTryBrowserGradio?: boolean;
     gradioBaseUrl?: string;
+    tokensUsed?: number;
+    tokenBalance?: number;
   }
 
   const formatEngineNotice = (res: TtsApiResponse, count: number): string => {
     const engineLabel =
       res.engine === "elevenlabs"
-        ? `ElevenLabs AI (${selectedElevenVoiceName})`
+        ? `ElevenLabs Pro (${selectedElevenVoiceName})`
         : res.engine === "chatterbox"
           ? project.voiceSampleDataUrl
             ? "Chatterbox Indonesia (Voice Cloning Aktif)"
@@ -537,7 +550,16 @@ ${humanized}
               ? "Suara Indonesia Gratis (cadangan otomatis saat server sibuk)"
               : "Suara Indonesia Gratis (tanpa kuota Gemini)"
             : "Gemini AI TTS";
-    const cacheTag = res.cached ? " · Dari Cache Server (0 kuota)" : " · Hemat Kuota";
+    const cacheTag =
+      res.engine === "elevenlabs"
+        ? res.cached
+          ? " · Dari Cache Server (0 token)"
+          : typeof res.tokensUsed === "number"
+            ? ` · -${res.tokensUsed} Token AI`
+            : ""
+        : res.cached
+          ? " · Dari Cache Server (0 kuota)"
+          : " · Hemat Kuota";
     return `Suara untuk ${count} scene siap via ${engineLabel}${cacheTag}.`;
   };
 
@@ -660,10 +682,27 @@ ${humanized}
     let resStatus = 500;
 
     try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (payload.ttsMode === "elevenlabs" && auth.currentUser) {
+        try {
+          const idToken = await auth.currentUser.getIdToken();
+          if (idToken) headers.Authorization = `Bearer ${idToken}`;
+        } catch {
+          // fallback to memberCode
+        }
+      }
       const res = await fetch("/api/gemini/tts", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        headers,
+        body: JSON.stringify({
+          ...payload,
+          ...(payload.ttsMode === "elevenlabs"
+            ? {
+                userEmail: activeUserEmail,
+                memberCode,
+              }
+            : {}),
+        }),
       });
       resOk = res.ok;
       resStatus = res.status;
@@ -676,6 +715,11 @@ ${humanized}
       if (!isCloning) {
         throw new Error("Gagal terhubung ke server. Periksa koneksi internet lalu coba lagi.");
       }
+    }
+
+    if (typeof serverData.tokenBalance === "number" && activeUserEmail) {
+      applyServerTokenState(activeUserEmail, serverData.tokenBalance);
+      void syncAiTokensFromServer(activeUserEmail);
     }
 
     if (resOk && serverData.audioBase64 && (!isCloning || serverData.engine === "chatterbox")) {
@@ -715,15 +759,25 @@ ${humanized}
     }
 
     if (!resOk) {
+      if (serverData.code === "TOKEN_REQUIRED" || resStatus === 402) {
+        onOpenTokenModal?.();
+      }
       throw new Error(serverData.error || `Gagal membuat suara (${resStatus}).`);
     }
     return serverData;
   };
 
+  const hasElevenLabsToken = tokenBalance > 0;
+
   const handlePreviewSelectedVoice = async () => {
     if (isPreviewingVoice) {
       audioPreviewRef.current?.pause();
       setIsPreviewingVoice(false);
+      return;
+    }
+    if (ttsMode === "elevenlabs" && !hasElevenLabsToken) {
+      setAudioError("Suara ElevenLabs Pro khusus pemilik Token AI. Silakan isi Token AI terlebih dahulu.");
+      onOpenTokenModal?.();
       return;
     }
     setAudioError(null);
@@ -880,6 +934,11 @@ ${humanized}
 
   const handleGenerateSingleVoice = async (scene: SceneItem) => {
     if (!scene.narasi.trim()) return;
+    if (ttsMode === "elevenlabs" && !hasElevenLabsToken) {
+      setAudioError("Suara ElevenLabs Pro khusus pemilik Token AI. Silakan isi Token AI terlebih dahulu.");
+      onOpenTokenModal?.();
+      return;
+    }
     setAudioError(null);
     setOwnSuccessMsg(null);
     setVoiceNotice(null);
@@ -902,6 +961,12 @@ ${humanized}
   const handleGenerateAllVoices = async () => {
     const scenesWithText = project.scenes.filter((s) => s.narasi.trim().length > 0);
     if (scenesWithText.length === 0) return;
+
+    if (ttsMode === "elevenlabs" && !hasElevenLabsToken) {
+      setAudioError("Suara ElevenLabs Pro khusus pemilik Token AI. Silakan isi Token AI terlebih dahulu.");
+      onOpenTokenModal?.();
+      return;
+    }
 
     setAudioError(null);
     setOwnSuccessMsg(null);
@@ -1488,11 +1553,67 @@ ${humanized}
               >
                 <option value="auto">Auto (Gemini + Cadangan Gratis)</option>
                 <option value="chatterbox">Chatterbox Indonesia (Gratis + Voice Clone)</option>
-                <option value="elevenlabs">ElevenLabs API (Pro)</option>
+                <option value="elevenlabs">
+                  {hasElevenLabsToken
+                    ? "ElevenLabs API (Pro · Pakai Token AI)"
+                    : "ElevenLabs API (Pro · Khusus Token AI)"}
+                </option>
                 <option value="edge">Suara Cepat Gratis (Tanpa Limit)</option>
               </select>
             </div>
           </div>
+
+          {ttsMode === "elevenlabs" && (
+            <div
+              className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5 text-xs ${
+                hasElevenLabsToken
+                  ? "border-[#00f0ff]/35 bg-[#071525] text-[#bae6fd]"
+                  : "border-[#ff2e93]/45 bg-[#240b19] text-[#fbcfe8]"
+              }`}
+            >
+              <div className="flex items-start gap-2.5">
+                {hasElevenLabsToken ? (
+                  <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#00f0ff]" />
+                ) : (
+                  <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#ff8ac2]" />
+                )}
+                <div>
+                  <p className="font-extrabold text-[#f1f5f9]">
+                    {hasElevenLabsToken
+                      ? `ElevenLabs Pro Aktif · Saldo ${tokenBalance.toLocaleString("id-ID")} Token AI`
+                      : "ElevenLabs Pro Khusus Pemilik Token AI"}
+                  </p>
+                  <p className="mt-0.5 text-[11px] opacity-85">
+                    {hasElevenLabsToken
+                      ? "Biaya ±10–25 token per scene (minimal 10 token, putar ulang teks sama gratis dari cache)."
+                      : "Mesin suara premium ElevenLabs hanya aktif jika akun kamu memiliki saldo Token AI. Isi Token AI dulu atau pakai suara Gratis / Chatterbox."}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {!hasElevenLabsToken && (
+                  <button
+                    type="button"
+                    onClick={() => onUpdateProject({ ttsEngine: "chatterbox" })}
+                    className="rounded-xl border border-white/20 bg-[#141c31] px-3 py-1.5 text-[11px] font-extrabold text-[#f1f5f9] hover:border-[#22ff88]"
+                  >
+                    Pakai Suara Gratis
+                  </button>
+                )}
+                {onOpenTokenModal && (
+                  <button
+                    type="button"
+                    onClick={onOpenTokenModal}
+                    className="galore-btn inline-flex items-center gap-1.5 rounded-xl border-[#00f0ff]/70 bg-[#00f0ff] px-3.5 py-1.5 text-[11px] font-extrabold text-[#060913] shadow-[0_0_14px_rgba(0,240,255,0.3)]"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {hasElevenLabsToken ? "Tambah Token" : "Isi Token AI Sekarang"}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-col gap-3 border-t border-white/10 pt-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-2.5">

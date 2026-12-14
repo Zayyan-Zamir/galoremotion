@@ -1182,6 +1182,10 @@ export default function App() {
                 onGenerateScriptFromIdea={handleGenerateScriptFromIdea}
                 onClearScriptError={() => setScriptError(null)}
                 isGeneratingScript={isGeneratingScript}
+                tokenBalance={tokenBalance}
+                activeUserEmail={activeUserEmail}
+                memberCode={memberSession?.memberCode}
+                onOpenTokenModal={() => setTokenModalOpen(true)}
                 onBack={() => goToStep(1)}
                 onNext={() => goToStep(3)}
               />
@@ -1197,6 +1201,10 @@ export default function App() {
                 onGenerateScriptFromIdea={handleGenerateScriptFromIdea}
                 onClearScriptError={() => setScriptError(null)}
                 isGeneratingScript={isGeneratingScript}
+                tokenBalance={tokenBalance}
+                activeUserEmail={activeUserEmail}
+                memberCode={memberSession?.memberCode}
+                onOpenTokenModal={() => setTokenModalOpen(true)}
                 onBack={() => goToStep(2)}
                 onNext={() => goToStep(4)}
               />

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { auth } from "../firebase";
 import { AiTokenHistoryItem } from "../types/tokens";
 
 const TOKEN_STORAGE_KEY_PREFIX = "galore_motion_ai_tokens_v1";
@@ -13,22 +14,13 @@ function resolveStorageKey(prefix: string, email?: string): string {
 export function getAiTokenBalance(email?: string): number {
   if (typeof window === "undefined") return 0;
   try {
-    const key = resolveStorageKey(TOKEN_STORAGE_KEY_PREFIX, email);
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    if (!cleanEmail) return 0;
+    const key = resolveStorageKey(TOKEN_STORAGE_KEY_PREFIX, cleanEmail);
     const val = localStorage.getItem(key);
     if (val !== null) {
       const parsed = Number(val);
       if (Number.isFinite(parsed) && parsed >= 0) return parsed;
-    }
-    // Check if guest key has balance if email is new
-    if (email) {
-      const guestVal = localStorage.getItem(`${TOKEN_STORAGE_KEY_PREFIX}_guest`);
-      if (guestVal !== null) {
-        const guestParsed = Number(guestVal);
-        if (Number.isFinite(guestParsed) && guestParsed > 0) {
-          localStorage.setItem(key, String(guestParsed));
-          return guestParsed;
-        }
-      }
     }
   } catch {
     // fallback
@@ -39,7 +31,9 @@ export function getAiTokenBalance(email?: string): number {
 export function getAiTokenHistory(email?: string): AiTokenHistoryItem[] {
   if (typeof window === "undefined") return [];
   try {
-    const key = resolveStorageKey(TOKEN_HISTORY_STORAGE_KEY_PREFIX, email);
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    if (!cleanEmail) return [];
+    const key = resolveStorageKey(TOKEN_HISTORY_STORAGE_KEY_PREFIX, cleanEmail);
     const raw = localStorage.getItem(key);
     if (raw) {
       const parsed = JSON.parse(raw);
@@ -51,16 +45,78 @@ export function getAiTokenHistory(email?: string): AiTokenHistoryItem[] {
   return [];
 }
 
+export function applyServerTokenState(
+  email: string | undefined,
+  balance: number,
+  history?: AiTokenHistoryItem[]
+): number {
+  if (typeof window === "undefined") return 0;
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  const safeBalance = Math.max(0, Math.round(Number(balance) || 0));
+  if (!cleanEmail) return 0;
+
+  try {
+    localStorage.setItem(resolveStorageKey(TOKEN_STORAGE_KEY_PREFIX, cleanEmail), String(safeBalance));
+    if (Array.isArray(history)) {
+      localStorage.setItem(
+        resolveStorageKey(TOKEN_HISTORY_STORAGE_KEY_PREFIX, cleanEmail),
+        JSON.stringify(history.slice(0, 60))
+      );
+    }
+    window.dispatchEvent(
+      new CustomEvent(TOKEN_UPDATE_EVENT, { detail: { balance: safeBalance, email: cleanEmail } })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+  return safeBalance;
+}
+
+export async function syncAiTokensFromServer(email?: string): Promise<number> {
+  if (typeof window === "undefined") return 0;
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  if (!cleanEmail) return 0;
+
+  try {
+    const headers: Record<string, string> = {};
+    const currentUser = auth.currentUser;
+    if (currentUser) {
+      try {
+        const idToken = await currentUser.getIdToken();
+        if (idToken) headers.Authorization = `Bearer ${idToken}`;
+      } catch {
+        // fallback to email query
+      }
+    }
+    const resp = await fetch(`/api/tokens/balance?email=${encodeURIComponent(cleanEmail)}`, {
+      headers,
+    });
+    if (!resp.ok) return getAiTokenBalance(cleanEmail);
+    const data = (await resp.json()) as {
+      balance?: number;
+      history?: AiTokenHistoryItem[];
+    };
+    if (typeof data.balance === "number") {
+      return applyServerTokenState(cleanEmail, data.balance, data.history);
+    }
+  } catch {
+    // offline fallback to cached local snapshot
+  }
+  return getAiTokenBalance(cleanEmail);
+}
+
 export function addAiTokens(amount: number, description: string, email?: string): number {
   if (typeof window === "undefined") return 0;
-  const current = getAiTokenBalance(email);
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  if (!cleanEmail) return 0;
+  const current = getAiTokenBalance(cleanEmail);
   const next = Math.max(0, current + amount);
   try {
-    const key = resolveStorageKey(TOKEN_STORAGE_KEY_PREFIX, email);
+    const key = resolveStorageKey(TOKEN_STORAGE_KEY_PREFIX, cleanEmail);
     localStorage.setItem(key, String(next));
 
-    const historyKey = resolveStorageKey(TOKEN_HISTORY_STORAGE_KEY_PREFIX, email);
-    const history = getAiTokenHistory(email);
+    const historyKey = resolveStorageKey(TOKEN_HISTORY_STORAGE_KEY_PREFIX, cleanEmail);
+    const history = getAiTokenHistory(cleanEmail);
     const newItem: AiTokenHistoryItem = {
       id: `tok-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       type: "topup",
@@ -72,7 +128,7 @@ export function addAiTokens(amount: number, description: string, email?: string)
     const nextHistory = [newItem, ...history].slice(0, 50);
     localStorage.setItem(historyKey, JSON.stringify(nextHistory));
 
-    window.dispatchEvent(new CustomEvent(TOKEN_UPDATE_EVENT, { detail: { balance: next, email } }));
+    window.dispatchEvent(new CustomEvent(TOKEN_UPDATE_EVENT, { detail: { balance: next, email: cleanEmail } }));
   } catch {
     // ignore
   }
@@ -81,15 +137,17 @@ export function addAiTokens(amount: number, description: string, email?: string)
 
 export function consumeAiTokens(amount: number, description: string, email?: string): boolean {
   if (typeof window === "undefined") return false;
-  const current = getAiTokenBalance(email);
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  if (!cleanEmail) return false;
+  const current = getAiTokenBalance(cleanEmail);
   if (current < amount) return false;
   const next = Math.max(0, current - amount);
   try {
-    const key = resolveStorageKey(TOKEN_STORAGE_KEY_PREFIX, email);
+    const key = resolveStorageKey(TOKEN_STORAGE_KEY_PREFIX, cleanEmail);
     localStorage.setItem(key, String(next));
 
-    const historyKey = resolveStorageKey(TOKEN_HISTORY_STORAGE_KEY_PREFIX, email);
-    const history = getAiTokenHistory(email);
+    const historyKey = resolveStorageKey(TOKEN_HISTORY_STORAGE_KEY_PREFIX, cleanEmail);
+    const history = getAiTokenHistory(cleanEmail);
     const newItem: AiTokenHistoryItem = {
       id: `tok-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       type: "usage",
@@ -101,7 +159,7 @@ export function consumeAiTokens(amount: number, description: string, email?: str
     const nextHistory = [newItem, ...history].slice(0, 50);
     localStorage.setItem(historyKey, JSON.stringify(nextHistory));
 
-    window.dispatchEvent(new CustomEvent(TOKEN_UPDATE_EVENT, { detail: { balance: next, email } }));
+    window.dispatchEvent(new CustomEvent(TOKEN_UPDATE_EVENT, { detail: { balance: next, email: cleanEmail } }));
     return true;
   } catch {
     return false;
@@ -113,6 +171,7 @@ export function useAiTokenBalance(email?: string): {
   history: AiTokenHistoryItem[];
   addTokens: (amount: number, description: string) => number;
   consumeTokens: (amount: number, description: string) => boolean;
+  refreshFromServer: () => Promise<number>;
 } {
   const [balance, setBalance] = useState<number>(() => getAiTokenBalance(email));
   const [history, setHistory] = useState<AiTokenHistoryItem[]>(() => getAiTokenHistory(email));
@@ -120,6 +179,9 @@ export function useAiTokenBalance(email?: string): {
   useEffect(() => {
     setBalance(getAiTokenBalance(email));
     setHistory(getAiTokenHistory(email));
+    if (email) {
+      void syncAiTokensFromServer(email);
+    }
   }, [email]);
 
   useEffect(() => {
@@ -128,11 +190,17 @@ export function useAiTokenBalance(email?: string): {
       setHistory(getAiTokenHistory(email));
     };
 
+    const handleFocus = () => {
+      if (email) void syncAiTokensFromServer(email);
+    };
+
     window.addEventListener(TOKEN_UPDATE_EVENT, handleUpdate);
     window.addEventListener("storage", handleUpdate);
+    window.addEventListener("focus", handleFocus);
     return () => {
       window.removeEventListener(TOKEN_UPDATE_EVENT, handleUpdate);
       window.removeEventListener("storage", handleUpdate);
+      window.removeEventListener("focus", handleFocus);
     };
   }, [email]);
 
@@ -141,5 +209,6 @@ export function useAiTokenBalance(email?: string): {
     history,
     addTokens: (amt, desc) => addAiTokens(amt, desc, email),
     consumeTokens: (amt, desc) => consumeAiTokens(amt, desc, email),
+    refreshFromServer: () => syncAiTokensFromServer(email),
   };
 }

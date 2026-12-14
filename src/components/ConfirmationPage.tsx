@@ -19,7 +19,7 @@ import {
   PaymentConfig,
 } from "../types/membership";
 import { getJson, postJson } from "../utils/apiClient";
-import { addAiTokens } from "../utils/tokenStorage";
+import { syncAiTokensFromServer } from "../utils/tokenStorage";
 
 export interface ConfirmationPrefill {
   orderCode?: string;
@@ -195,11 +195,7 @@ export function ConfirmationPage({
       });
       setCheckedOrder(data.order);
       if (data.order.status === "active" && data.order.tokensGranted) {
-        addAiTokens(
-          data.order.tokensGranted,
-          `Pembelian ${data.order.planLabel || "Paket Token AI"}`,
-          data.order.email
-        );
+        void syncAiTokensFromServer(data.order.email);
       }
     } catch (err) {
       setCheckedOrder(null);
@@ -221,13 +217,7 @@ export function ConfirmationPage({
         }
       );
       if (data.active && data.member) {
-        if (data.member.tokensGranted) {
-          addAiTokens(
-            data.member.tokensGranted,
-            `Pembelian ${data.member.planLabel || "Paket Token AI"}`,
-            data.member.email
-          );
-        }
+        await syncAiTokensFromServer(data.member.email);
         onMemberActivated(data.member);
       }
     } catch (err) {

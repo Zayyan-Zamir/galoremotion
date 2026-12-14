@@ -22,6 +22,7 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = path.resolve(__dirname, "data");
 const MEMBERSHIPS_FILE = path.join(DATA_DIR, "memberships.json");
+const TOKEN_WALLETS_FILE = path.join(DATA_DIR, "token-wallets.json");
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -1348,6 +1349,282 @@ function writeOrders(orders: StoredMembershipOrder[]): void {
   fs.renameSync(tmpFile, MEMBERSHIPS_FILE);
 }
 
+interface TokenHistoryEntry {
+  id: string;
+  type: "topup" | "usage";
+  amount: number;
+  description: string;
+  timestamp: number;
+  balanceAfter: number;
+  orderCode?: string;
+}
+
+interface ServerTokenWallet {
+  email: string;
+  balance: number;
+  creditedOrderCodes: string[];
+  history: TokenHistoryEntry[];
+  updatedAt: number;
+}
+
+function normalizeEmailKey(email: string): string {
+  return String(email || "").trim().toLowerCase();
+}
+
+function readTokenWallets(): Record<string, ServerTokenWallet> {
+  try {
+    if (!fs.existsSync(TOKEN_WALLETS_FILE)) return {};
+    const raw = fs.readFileSync(TOKEN_WALLETS_FILE, "utf8");
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, ServerTokenWallet>;
+    }
+    return {};
+  } catch {
+    return {};
+  }
+}
+
+function writeTokenWallets(wallets: Record<string, ServerTokenWallet>): void {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  const tmpFile = `${TOKEN_WALLETS_FILE}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(wallets, null, 2), "utf8");
+  fs.renameSync(tmpFile, TOKEN_WALLETS_FILE);
+}
+
+function ensureWalletEntry(
+  wallets: Record<string, ServerTokenWallet>,
+  emailKey: string
+): ServerTokenWallet {
+  if (!wallets[emailKey]) {
+    wallets[emailKey] = {
+      email: emailKey,
+      balance: 0,
+      creditedOrderCodes: [],
+      history: [],
+      updatedAt: Date.now(),
+    };
+  }
+  if (!Array.isArray(wallets[emailKey].creditedOrderCodes)) {
+    wallets[emailKey].creditedOrderCodes = [];
+  }
+  if (!Array.isArray(wallets[emailKey].history)) {
+    wallets[emailKey].history = [];
+  }
+  return wallets[emailKey];
+}
+
+function syncTokenOrdersForEmail(rawEmail: string): ServerTokenWallet {
+  const emailKey = normalizeEmailKey(rawEmail);
+  if (!emailKey) {
+    return { email: "", balance: 0, creditedOrderCodes: [], history: [], updatedAt: Date.now() };
+  }
+  const wallets = readTokenWallets();
+  const wallet = ensureWalletEntry(wallets, emailKey);
+  const orders = readOrders();
+  let changed = false;
+
+  for (const order of orders) {
+    if (
+      order.status === "active" &&
+      normalizeEmailKey(order.email) === emailKey &&
+      typeof order.tokensGranted === "number" &&
+      order.tokensGranted > 0 &&
+      !wallet.creditedOrderCodes.includes(order.orderCode)
+    ) {
+      const grant = Math.round(order.tokensGranted);
+      wallet.balance = Math.max(0, wallet.balance + grant);
+      wallet.creditedOrderCodes.push(order.orderCode);
+      wallet.history.unshift({
+        id: `tok-${order.orderCode}-${Date.now()}`,
+        type: "topup",
+        amount: grant,
+        description: `Pembelian ${order.planLabel || "Paket Token AI"} (${order.orderCode})`,
+        timestamp: order.activatedAt || Date.now(),
+        balanceAfter: wallet.balance,
+        orderCode: order.orderCode,
+      });
+      wallet.history = wallet.history.slice(0, 60);
+      wallet.updatedAt = Date.now();
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    writeTokenWallets(wallets);
+  }
+  return wallet;
+}
+
+function creditTokensToWallet(
+  rawEmail: string,
+  amount: number,
+  description: string
+): ServerTokenWallet {
+  const emailKey = normalizeEmailKey(rawEmail);
+  const cleanAmount = Math.max(1, Math.round(amount));
+  const wallet = syncTokenOrdersForEmail(emailKey);
+  const wallets = readTokenWallets();
+  const target = ensureWalletEntry(wallets, emailKey);
+  if (target.balance < wallet.balance) {
+    target.balance = wallet.balance;
+    target.creditedOrderCodes = wallet.creditedOrderCodes;
+    target.history = wallet.history;
+  }
+  target.balance = Math.max(0, target.balance + cleanAmount);
+  target.history.unshift({
+    id: `tok-${Date.now()}-${crypto.randomBytes(2).toString("hex")}`,
+    type: "topup",
+    amount: cleanAmount,
+    description,
+    timestamp: Date.now(),
+    balanceAfter: target.balance,
+  });
+  target.history = target.history.slice(0, 60);
+  target.updatedAt = Date.now();
+  writeTokenWallets(wallets);
+  return target;
+}
+
+function deductTokensFromWallet(
+  rawEmail: string,
+  amount: number,
+  description: string
+): { ok: boolean; balance: number; wallet: ServerTokenWallet } {
+  const emailKey = normalizeEmailKey(rawEmail);
+  const cleanAmount = Math.max(1, Math.round(amount));
+  const synced = syncTokenOrdersForEmail(emailKey);
+  if (synced.balance < cleanAmount) {
+    return { ok: false, balance: synced.balance, wallet: synced };
+  }
+  const wallets = readTokenWallets();
+  const target = ensureWalletEntry(wallets, emailKey);
+  target.balance = Math.max(0, target.balance - cleanAmount);
+  target.history.unshift({
+    id: `tok-${Date.now()}-${crypto.randomBytes(2).toString("hex")}`,
+    type: "usage",
+    amount: cleanAmount,
+    description,
+    timestamp: Date.now(),
+    balanceAfter: target.balance,
+  });
+  target.history = target.history.slice(0, 60);
+  target.updatedAt = Date.now();
+  writeTokenWallets(wallets);
+  return { ok: true, balance: target.balance, wallet: target };
+}
+
+let cachedFirebaseWebApiKey: string | null = null;
+function getFirebaseWebApiKey(): string {
+  if (cachedFirebaseWebApiKey !== null) return cachedFirebaseWebApiKey;
+  const envKey = process.env.FIREBASE_WEB_API_KEY?.trim();
+  if (envKey) {
+    cachedFirebaseWebApiKey = envKey;
+    return envKey;
+  }
+  try {
+    const cfgPath = path.resolve(__dirname, "firebase-applet-config.json");
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, "utf8")) as { apiKey?: string };
+      if (parsed.apiKey) {
+        cachedFirebaseWebApiKey = String(parsed.apiKey).trim();
+        return cachedFirebaseWebApiKey;
+      }
+    }
+  } catch {
+    // ignore missing config
+  }
+  cachedFirebaseWebApiKey = "";
+  return "";
+}
+
+const VERIFIED_FIREBASE_TOKEN_CACHE = new Map<string, { email: string; expiresAt: number }>();
+
+async function verifyFirebaseIdTokenEmail(idToken: string): Promise<string | null> {
+  const token = idToken.trim();
+  if (!token) return null;
+  const hash = crypto.createHash("sha256").update(token).digest("hex");
+  const now = Date.now();
+  const cached = VERIFIED_FIREBASE_TOKEN_CACHE.get(hash);
+  if (cached && cached.expiresAt > now) {
+    return cached.email;
+  }
+
+  const apiKey = getFirebaseWebApiKey();
+  if (!apiKey) return null;
+
+  try {
+    const resp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken: token }),
+        signal: AbortSignal.timeout(5000),
+      }
+    );
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as {
+      users?: { email?: string; emailVerified?: boolean; disabled?: boolean }[];
+    };
+    const user = data.users?.[0];
+    if (!user || user.disabled || !user.email) return null;
+    const email = normalizeEmailKey(user.email);
+    if (!email) return null;
+    VERIFIED_FIREBASE_TOKEN_CACHE.set(hash, { email, expiresAt: now + 3 * 60 * 1000 });
+    if (VERIFIED_FIREBASE_TOKEN_CACHE.size > 400) {
+      const oldest = VERIFIED_FIREBASE_TOKEN_CACHE.keys().next().value;
+      if (oldest) VERIFIED_FIREBASE_TOKEN_CACHE.delete(oldest);
+    }
+    return email;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveVerifiedUserEmail(req: Request): Promise<string | null> {
+  // 1. Firebase ID Token in Authorization header
+  const authHeader = String(req.header("authorization") || "").trim();
+  if (authHeader.toLowerCase().startsWith("bearer ")) {
+    const idToken = authHeader.slice(7).trim();
+    const firebaseEmail = await verifyFirebaseIdTokenEmail(idToken);
+    if (firebaseEmail) return firebaseEmail;
+  }
+
+  // 2. Active Member Session (email + server-issued memberCode)
+  const rawEmail = normalizeEmailKey(
+    String(req.body?.userEmail || req.query?.email || "")
+  );
+  const rawMemberCode = String(
+    req.body?.memberCode || req.header("x-member-code") || ""
+  )
+    .trim()
+    .toUpperCase();
+
+  if (rawEmail && rawMemberCode) {
+    const orders = readOrders();
+    const matched = orders.find(
+      (o) =>
+        o.status === "active" &&
+        normalizeEmailKey(o.email) === rawEmail &&
+        typeof o.memberPass === "string" &&
+        timingSafeEqualsText(o.memberPass.toUpperCase(), rawMemberCode)
+    );
+    if (matched) return rawEmail;
+  }
+
+  // 3. Admin Key bypass for direct admin testing
+  const configuredAdmin = process.env.ADMIN_KEY?.trim();
+  const providedAdmin = String(req.header("x-admin-key") || "").trim();
+  if (configuredAdmin && providedAdmin && timingSafeEqualsText(providedAdmin, configuredAdmin) && rawEmail) {
+    return rawEmail;
+  }
+
+  return null;
+}
+
 function toPublicOrderSummary(order: StoredMembershipOrder) {
   return {
     orderCode: order.orderCode,
@@ -2078,7 +2355,7 @@ async function createServer() {
         process.env.ELEVENLABS_VOICE_ID?.trim() ||
         "21m00Tcm4TlvDq8ikWAM";
 
-      // Check exact cache first (0 quota consumed)
+      // Check exact cache first for non-ElevenLabs engines (0 quota consumed)
       const exactKey = getTtsCacheKey(
         normalizedMode,
         chosenVoice,
@@ -2092,9 +2369,9 @@ async function createServer() {
       );
       const cachedExact = TTS_CACHE.get(exactKey);
       if (
+        normalizedMode !== "elevenlabs" &&
         cachedExact &&
-        ((normalizedMode !== "chatterbox" && normalizedMode !== "elevenlabs") ||
-          cachedExact.engine === normalizedMode)
+        (normalizedMode !== "chatterbox" || cachedExact.engine === normalizedMode)
       ) {
         res.json({
           audioBase64: cachedExact.audioBase64,
@@ -2106,8 +2383,55 @@ async function createServer() {
         return;
       }
 
-      // ElevenLabs mode (uses server ELEVENLABS_API_KEY)
+      // ElevenLabs Pro mode (strictly gated to verified users with Token AI balance)
       if (normalizedMode === "elevenlabs") {
+        const verifiedEmail = await resolveVerifiedUserEmail(req);
+        if (!verifiedEmail) {
+          res.status(401).json({
+            error:
+              "Suara ElevenLabs Pro khusus pengguna dengan Token AI. Silakan masuk akun atau aktifkan Member terlebih dahulu.",
+            code: "AUTH_REQUIRED",
+          });
+          return;
+        }
+
+        const wallet = syncTokenOrdersForEmail(verifiedEmail);
+        const elevenCost = Math.max(10, Math.ceil(trimmedText.length / 10));
+
+        // Cached audio still requires an active positive token balance, but costs 0 extra tokens to replay
+        if (cachedExact && cachedExact.engine === "elevenlabs") {
+          if (wallet.balance <= 0) {
+            res.status(402).json({
+              error:
+                "Suara ElevenLabs Pro khusus pemilik Token AI. Saldo token Anda 0. Silakan isi Token AI terlebih dahulu.",
+              code: "TOKEN_REQUIRED",
+              requiredTokens: elevenCost,
+              balance: wallet.balance,
+            });
+            return;
+          }
+          res.json({
+            audioBase64: cachedExact.audioBase64,
+            mimeType: cachedExact.mimeType,
+            engine: cachedExact.engine,
+            cached: true,
+            fallbackUsed: false,
+            tokensUsed: 0,
+            tokenBalance: wallet.balance,
+          });
+          return;
+        }
+
+        if (wallet.balance < elevenCost) {
+          res.status(402).json({
+            error: `Suara ElevenLabs Pro khusus pemilik Token AI. Butuh ${elevenCost} token, saldo kamu saat ini ${wallet.balance.toLocaleString("id-ID")} token. Silakan isi Token AI terlebih dahulu.`,
+            code: "TOKEN_REQUIRED",
+            requiredTokens: elevenCost,
+            balance: wallet.balance,
+          });
+          return;
+        }
+
         try {
           const resolvedApiKey = (
             (typeof elevenLabsApiKey === "string" ? elevenLabsApiKey : "") ||
@@ -2122,11 +2446,21 @@ async function createServer() {
           });
           const entry: CachedTtsEntry = { ...elRes, engine: "elevenlabs" };
           setTtsCache(exactKey, entry);
+
+          const snippet = trimmedText.slice(0, 34) + (trimmedText.length > 34 ? "..." : "");
+          const deducted = deductTokensFromWallet(
+            verifiedEmail,
+            elevenCost,
+            `Suara ElevenLabs Pro (${snippet})`
+          );
+
           res.json({
             ...elRes,
             engine: "elevenlabs",
             cached: false,
             fallbackUsed: false,
+            tokensUsed: elevenCost,
+            tokenBalance: deducted.balance,
           });
           return;
         } catch (elErr) {
@@ -2681,6 +3015,8 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
       return;
     }
 
+    const wallet = syncTokenOrdersForEmail(found.email);
+
     res.json({
       active: true,
       member: {
@@ -2694,13 +3030,28 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
         ...(typeof found.creditsRemaining === "number"
           ? { creditsRemaining: found.creditsRemaining }
           : {}),
-        ...(typeof found.tokensRemaining === "number"
-          ? { tokensRemaining: found.tokensRemaining }
-          : {}),
+        tokensRemaining: wallet.balance,
         ...(typeof found.tokensGranted === "number"
           ? { tokensGranted: found.tokensGranted }
           : {}),
       },
+    });
+  });
+
+  // 9a-bis. Read Server Token AI Wallet Balance & History for an Email
+  app.get("/api/tokens/balance", async (req: Request, res: Response) => {
+    const verifiedEmail = await resolveVerifiedUserEmail(req);
+    const queryEmail = normalizeEmailKey(String(req.query.email || ""));
+    const targetEmail = verifiedEmail || queryEmail;
+    if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+      res.json({ email: "", balance: 0, history: [] });
+      return;
+    }
+    const wallet = syncTokenOrdersForEmail(targetEmail);
+    res.json({
+      email: wallet.email,
+      balance: wallet.balance,
+      history: wallet.history,
     });
   });
 
@@ -2795,6 +3146,7 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
                 rejectionReason: undefined,
               };
               writeOrders(orders);
+              syncTokenOrdersForEmail(orders[idx].email);
               return orders[idx];
             }
           }
@@ -2830,6 +3182,7 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
                 rejectionReason: undefined,
               };
               writeOrders(orders);
+              syncTokenOrdersForEmail(orders[idx].email);
               return orders[idx];
             }
           }
@@ -2940,6 +3293,7 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
           rejectionReason: undefined,
         };
         writeOrders(orders);
+        syncTokenOrdersForEmail(orders[idx].email);
       }
     }
 
@@ -3016,6 +3370,7 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
           rejectionReason: undefined,
         };
         writeOrders(orders);
+        syncTokenOrdersForEmail(orders[idx].email);
       }
     }
 
@@ -3053,7 +3408,30 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
       rejectionReason: undefined,
     };
     writeOrders(orders);
+    syncTokenOrdersForEmail(orders[idx].email);
     res.json({ order: orders[idx] });
+  });
+
+  app.post("/api/admin/tokens/grant", (req: Request, res: Response) => {
+    if (!requireAdminKey(req, res)) return;
+    const email = normalizeEmailKey(String(req.body?.email || ""));
+    const amount = Math.round(Number(req.body?.amount));
+    const note = String(req.body?.note || "Bonus Token AI dari Admin").trim().slice(0, 120);
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: "Masukkan email akun yang valid." });
+      return;
+    }
+    if (!Number.isFinite(amount) || amount < 1 || amount > 1_000_000) {
+      res.status(400).json({ error: "Jumlah token harus antara 1 sampai 1.000.000." });
+      return;
+    }
+    const wallet = creditTokensToWallet(email, amount, note || "Bonus Token AI dari Admin");
+    res.json({
+      ok: true,
+      email: wallet.email,
+      balance: wallet.balance,
+      history: wallet.history,
+    });
   });
 
   app.post("/api/admin/orders/:orderCode/reject", (req: Request, res: Response) => {
