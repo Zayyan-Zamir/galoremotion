@@ -164,7 +164,7 @@ async function generateTtsWithRetry(
 interface CachedTtsEntry {
   audioBase64: string;
   mimeType: string;
-  engine: "gemini" | "chatterbox" | "free";
+  engine: "gemini" | "chatterbox" | "free" | "elevenlabs";
 }
 
 const TTS_CACHE = new Map<string, CachedTtsEntry>();
@@ -616,6 +616,85 @@ async function synthesizeChatterboxIndonesianTts(params: {
   };
 }
 
+interface ElevenLabsVoiceItem {
+  id: string;
+  name: string;
+  label: string;
+  category: string;
+}
+
+let elevenLabsVoicesCache: { expiresAt: number; voices: ElevenLabsVoiceItem[] } | null = null;
+
+async function fetchElevenLabsVoicesFromServer(forceRefresh = false): Promise<{
+  configured: boolean;
+  voices: ElevenLabsVoiceItem[];
+}> {
+  const apiKey = process.env.ELEVENLABS_API_KEY?.trim() || "";
+  if (!apiKey) {
+    return { configured: false, voices: [] };
+  }
+
+  if (!forceRefresh && elevenLabsVoicesCache && Date.now() < elevenLabsVoicesCache.expiresAt) {
+    return { configured: true, voices: elevenLabsVoicesCache.voices };
+  }
+
+  const resp = await fetch("https://api.elevenlabs.io/v1/voices", {
+    headers: {
+      "xi-api-key": apiKey,
+      Accept: "application/json",
+    },
+    signal: AbortSignal.timeout(12000),
+  });
+
+  if (!resp.ok) {
+    throw new Error(`Gagal memuat daftar suara ElevenLabs (HTTP ${resp.status}).`);
+  }
+
+  const json = (await resp.json()) as {
+    voices?: Array<{
+      voice_id?: string;
+      name?: string;
+      category?: string;
+      labels?: Record<string, string>;
+    }>;
+  };
+
+  const list: ElevenLabsVoiceItem[] = (Array.isArray(json.voices) ? json.voices : [])
+    .filter((v) => v.voice_id && v.name)
+    .map((v) => {
+      const id = String(v.voice_id);
+      const name = String(v.name);
+      const category = String(v.category || "premade");
+      const labels = v.labels || {};
+      const descParts = [labels.gender, labels.accent, labels.description || labels.use_case]
+        .filter((x) => typeof x === "string" && x.trim().length > 0)
+        .slice(0, 2);
+      const suffix =
+        descParts.length > 0
+          ? descParts.join(", ")
+          : category === "cloned"
+            ? "Voice Clone"
+            : category === "generated"
+              ? "Voice Design"
+              : "ElevenLabs";
+      return {
+        id,
+        name,
+        label: `${name} — ${suffix}`,
+        category,
+      };
+    });
+
+  if (list.length > 0) {
+    elevenLabsVoicesCache = {
+      expiresAt: Date.now() + 5 * 60 * 1000,
+      voices: list,
+    };
+  }
+
+  return { configured: true, voices: list };
+}
+
 async function synthesizeElevenLabsTts(params: {
   text: string;
   apiKey: string;
@@ -624,29 +703,41 @@ async function synthesizeElevenLabsTts(params: {
 }): Promise<{ audioBase64: string; mimeType: string }> {
   const apiKey = params.apiKey.trim();
   if (!apiKey) {
-    throw new Error("API Key ElevenLabs belum diisi.");
+    throw new Error("ELEVENLABS_API_KEY belum diatur di file .env server VPS.");
   }
-  const voiceId = (params.voiceId?.trim() || "21m00Tcm4TlvDq8ikWAM"); // Default to Rachel / standard voice if not specified
+  const voiceId = params.voiceId?.trim() || process.env.ELEVENLABS_VOICE_ID?.trim() || "21m00Tcm4TlvDq8ikWAM";
   const text = params.text.trim();
   if (!text) {
     throw new Error("Teks narasi kosong.");
   }
 
-  const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44105_128`;
+  const styleLower = (params.speakingStyle || "").toLowerCase();
+  const stability =
+    styleLower.includes("dramatic") || styleLower.includes("emotional") || styleLower.includes("upbeat")
+      ? 0.38
+      : styleLower.includes("calm") || styleLower.includes("crisp")
+        ? 0.62
+        : 0.5;
+  const styleBoost =
+    styleLower.includes("dramatic") || styleLower.includes("upbeat") || styleLower.includes("intense")
+      ? 0.35
+      : 0.15;
+
+  const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`;
   const resp = await fetch(url, {
     method: "POST",
     headers: {
       "xi-api-key": apiKey,
       "Content-Type": "application/json",
-      "Accept": "audio/mpeg",
+      Accept: "audio/mpeg",
     },
     body: JSON.stringify({
       text,
       model_id: "eleven_multilingual_v2",
       voice_settings: {
-        stability: 0.5,
-        similarity_boost: 0.75,
-        style: 0.2,
+        stability,
+        similarity_boost: 0.78,
+        style: styleBoost,
         use_speaker_boost: true,
       },
     }),
@@ -656,7 +747,7 @@ async function synthesizeElevenLabsTts(params: {
   if (!resp.ok) {
     const errText = await resp.text().catch(() => "");
     if (resp.status === 401 || resp.status === 403) {
-      throw new Error("API Key ElevenLabs tidak valid atau kedaluwarsa.");
+      throw new Error("API Key ElevenLabs di server tidak valid atau kuota habis.");
     }
     throw new Error(`ElevenLabs API HTTP ${resp.status}: ${errText.slice(0, 150) || "Gagal menghasilkan audio."}`);
   }
@@ -1924,7 +2015,19 @@ async function createServer() {
     }
   });
 
-  // 3. Generate Indonesian Narrator Speech (Cache + Gemini TTS + Chatterbox Indonesia + Free Fallback)
+  // 2c. List available ElevenLabs voices from server ELEVENLABS_API_KEY
+  app.get("/api/elevenlabs/voices", async (req: Request, res: Response) => {
+    try {
+      const refresh = req.query.refresh === "1";
+      const result = await fetchElevenLabsVoicesFromServer(refresh);
+      res.json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Gagal memuat daftar suara ElevenLabs.";
+      res.status(502).json({ configured: Boolean(process.env.ELEVENLABS_API_KEY?.trim()), voices: [], error: msg });
+    }
+  });
+
+  // 3. Generate Indonesian Narrator Speech (Cache + Gemini TTS + Chatterbox Indonesia + ElevenLabs + Free Fallback)
   app.post("/api/gemini/tts", async (req: Request, res: Response) => {
     try {
       const {
@@ -1970,6 +2073,11 @@ async function createServer() {
         ? crypto.createHash("sha1").update(referenceAudioDataUrl).digest("hex").slice(0, 16)
         : "";
 
+      const resolvedElevenVoiceId =
+        (typeof elevenLabsVoiceId === "string" && elevenLabsVoiceId.trim()) ||
+        process.env.ELEVENLABS_VOICE_ID?.trim() ||
+        "21m00Tcm4TlvDq8ikWAM";
+
       // Check exact cache first (0 quota consumed)
       const exactKey = getTtsCacheKey(
         normalizedMode,
@@ -1979,11 +2087,15 @@ async function createServer() {
         normalizedMode === "chatterbox"
           ? `${cleanPreset}:${refSig}`
           : normalizedMode === "elevenlabs"
-            ? `el:${elevenLabsVoiceId}`
+            ? `el:${resolvedElevenVoiceId}`
             : ""
       );
       const cachedExact = TTS_CACHE.get(exactKey);
-      if (cachedExact && (normalizedMode !== "chatterbox" && normalizedMode !== "elevenlabs" || cachedExact.engine === normalizedMode)) {
+      if (
+        cachedExact &&
+        ((normalizedMode !== "chatterbox" && normalizedMode !== "elevenlabs") ||
+          cachedExact.engine === normalizedMode)
+      ) {
         res.json({
           audioBase64: cachedExact.audioBase64,
           mimeType: cachedExact.mimeType,
@@ -1994,22 +2106,25 @@ async function createServer() {
         return;
       }
 
-      // ElevenLabs mode
+      // ElevenLabs mode (uses server ELEVENLABS_API_KEY)
       if (normalizedMode === "elevenlabs") {
         try {
-          const resolvedApiKey = (elevenLabsApiKey || process.env.ELEVENLABS_API_KEY || "").trim();
-          const resolvedVoiceId = (elevenLabsVoiceId || process.env.ELEVENLABS_VOICE_ID || "").trim();
+          const resolvedApiKey = (
+            (typeof elevenLabsApiKey === "string" ? elevenLabsApiKey : "") ||
+            process.env.ELEVENLABS_API_KEY ||
+            ""
+          ).trim();
           const elRes = await synthesizeElevenLabsTts({
             text: trimmedText,
             apiKey: resolvedApiKey,
-            voiceId: resolvedVoiceId,
+            voiceId: resolvedElevenVoiceId,
             speakingStyle,
           });
-          const entry: CachedTtsEntry = { ...elRes, engine: "chatterbox" };
+          const entry: CachedTtsEntry = { ...elRes, engine: "elevenlabs" };
           setTtsCache(exactKey, entry);
           res.json({
             ...elRes,
-            engine: "chatterbox",
+            engine: "elevenlabs",
             cached: false,
             fallbackUsed: false,
           });

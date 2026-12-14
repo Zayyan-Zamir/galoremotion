@@ -29,6 +29,8 @@ import {
   CHATTERBOX_PRESETS,
   DEFAULT_SEC_PER_SCENE,
   DIRECTOR_EXPRESSION_TAGS,
+  ELEVENLABS_DEFAULT_VOICES,
+  ElevenLabsVoiceOption,
   MAX_SCENES,
   SPEAKING_STYLES,
   VOICE_OPTIONS,
@@ -59,7 +61,7 @@ import {
   VoiceName,
 } from "../types/motion";
 import { buildScriptPrompt, parseScriptBundleResponse } from "../utils/aiRelay";
-import { postJson } from "../utils/apiClient";
+import { getJson, postJson } from "../utils/apiClient";
 import { synthesizeChatterboxViaBrowserGradio } from "../utils/chatterboxClient";
 import {
   buildSceneImagePrompt,
@@ -350,9 +352,18 @@ ${humanized}
   const [isProcessingCloneSample, setIsProcessingCloneSample] = useState(false);
   const [isPlayingCloneSample, setIsPlayingCloneSample] = useState(false);
   const [isPreviewingVoice, setIsPreviewingVoice] = useState(false);
+  const [elevenLabsVoices, setElevenLabsVoices] = useState<ElevenLabsVoiceOption[]>(ELEVENLABS_DEFAULT_VOICES);
+  const [isLoadingElevenVoices, setIsLoadingElevenVoices] = useState(false);
+  const elevenVoicesFetchedRef = useRef(false);
 
   const ttsMode: TtsEngineMode = project.ttsEngine || "auto";
   const chatterboxPreset: ChatterboxPresetId = project.chatterboxPreset || "default";
+  const activeElevenLabsVoiceId =
+    project.elevenLabsVoiceId && elevenLabsVoices.some((v) => v.id === project.elevenLabsVoiceId)
+      ? project.elevenLabsVoiceId
+      : elevenLabsVoices[0]?.id || "21m00Tcm4TlvDq8ikWAM";
+  const selectedElevenVoiceName =
+    elevenLabsVoices.find((v) => v.id === activeElevenLabsVoiceId)?.name || "ElevenLabs";
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const cloneSampleRecorderRef = useRef<MediaRecorder | null>(null);
@@ -362,6 +373,29 @@ ${humanized}
   const studioLevelRafRef = useRef<number | null>(null);
   const studioAudioCtxRef = useRef<AudioContext | null>(null);
   const audioPreviewRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    if (ttsMode !== "elevenlabs" || elevenVoicesFetchedRef.current) return;
+    let cancelled = false;
+    setIsLoadingElevenVoices(true);
+    getJson<{ configured: boolean; voices: ElevenLabsVoiceOption[] }>("/api/elevenlabs/voices")
+      .then((res) => {
+        if (cancelled) return;
+        elevenVoicesFetchedRef.current = true;
+        if (Array.isArray(res?.voices) && res.voices.length > 0) {
+          setElevenLabsVoices(res.voices);
+        }
+      })
+      .catch(() => {
+        // Keep curated default ElevenLabs voices as fallback
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingElevenVoices(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ttsMode]);
 
   useEffect(() => {
     return () => {
@@ -481,7 +515,7 @@ ${humanized}
   interface TtsApiResponse {
     audioBase64?: string;
     mimeType?: string;
-    engine?: "gemini" | "chatterbox" | "free" | "edge";
+    engine?: "gemini" | "chatterbox" | "free" | "edge" | "elevenlabs";
     cached?: boolean;
     fallbackUsed?: boolean;
     error?: string;
@@ -492,15 +526,17 @@ ${humanized}
 
   const formatEngineNotice = (res: TtsApiResponse, count: number): string => {
     const engineLabel =
-      res.engine === "chatterbox"
-        ? project.voiceSampleDataUrl
-          ? "Chatterbox Indonesia (Voice Cloning Aktif)"
-          : "Chatterbox Indonesia (Tanpa Limit)"
-        : res.engine === "free" || res.engine === "edge"
-          ? res.fallbackUsed
-            ? "Suara Indonesia Gratis (cadangan otomatis saat server sibuk)"
-            : "Suara Indonesia Gratis (tanpa kuota Gemini)"
-          : "Gemini AI TTS";
+      res.engine === "elevenlabs"
+        ? `ElevenLabs AI (${selectedElevenVoiceName})`
+        : res.engine === "chatterbox"
+          ? project.voiceSampleDataUrl
+            ? "Chatterbox Indonesia (Voice Cloning Aktif)"
+            : "Chatterbox Indonesia (Tanpa Limit)"
+          : res.engine === "free" || res.engine === "edge"
+            ? res.fallbackUsed
+              ? "Suara Indonesia Gratis (cadangan otomatis saat server sibuk)"
+              : "Suara Indonesia Gratis (tanpa kuota Gemini)"
+            : "Gemini AI TTS";
     const cacheTag = res.cached ? " · Dari Cache Server (0 kuota)" : " · Hemat Kuota";
     return `Suara untuk ${count} scene siap via ${engineLabel}${cacheTag}.`;
   };
@@ -697,9 +733,10 @@ ${humanized}
         text: "Halo! Ini contoh suara narator untuk video animasi kamu.",
         voiceName: project.voiceName,
         speakingStyle: project.speakingStyle,
-        ttsMode: ttsMode === "chatterbox" ? "chatterbox" : ttsMode === "edge" ? "edge" : "auto",
+        ttsMode,
         chatterboxPreset,
         referenceAudioDataUrl: ttsMode === "chatterbox" ? project.voiceSampleDataUrl : undefined,
+        elevenLabsVoiceId: ttsMode === "elevenlabs" ? activeElevenLabsVoiceId : undefined,
       });
       if (!data.audioBase64) {
         throw new Error("Contoh suara gagal dibuat.");
@@ -731,8 +768,7 @@ ${humanized}
       ttsMode,
       chatterboxPreset,
       referenceAudioDataUrl: ttsMode === "chatterbox" ? project.voiceSampleDataUrl : undefined,
-      elevenLabsApiKey: project.elevenLabsApiKey,
-      elevenLabsVoiceId: project.elevenLabsVoiceId,
+      elevenLabsVoiceId: ttsMode === "elevenlabs" ? activeElevenLabsVoiceId : undefined,
     });
     if (!data.audioBase64) {
       throw new Error("Suara tidak dihasilkan oleh server AI.");
@@ -899,7 +935,13 @@ ${humanized}
         const chunk = targetScenes.slice(c * CHUNK_SIZE, (c + 1) * CHUNK_SIZE);
         if (totalChunks > 1) {
           setVoiceNotice(
-            `Membuat suara narator ${ttsMode === "chatterbox" ? "Chatterbox Indonesia" : "AI"} (bagian ${c + 1}/${totalChunks}, ${chunk.length} scene)...`
+            `Membuat suara narator ${
+              ttsMode === "chatterbox"
+                ? "Chatterbox Indonesia"
+                : ttsMode === "elevenlabs"
+                  ? "ElevenLabs AI"
+                  : "AI"
+            } (bagian ${c + 1}/${totalChunks}, ${chunk.length} scene)...`
           );
         }
 
@@ -920,6 +962,7 @@ ${humanized}
           ttsMode,
           chatterboxPreset,
           referenceAudioDataUrl: ttsMode === "chatterbox" ? project.voiceSampleDataUrl : undefined,
+          elevenLabsVoiceId: ttsMode === "elevenlabs" ? activeElevenLabsVoiceId : undefined,
         });
         lastRes = res;
 
@@ -1328,6 +1371,49 @@ ${humanized}
                   ))}
                 </select>
               </div>
+            ) : ttsMode === "elevenlabs" ? (
+              <div className="min-w-0">
+                <label htmlFor="voice-select" className="mb-1.5 flex items-center justify-between gap-2 text-xs font-extrabold text-[#cbd5e1]">
+                  <span>Suara Narator ElevenLabs</span>
+                  {isLoadingElevenVoices && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#00f0ff]">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      Memuat...
+                    </span>
+                  )}
+                </label>
+                <div className="flex items-center gap-2">
+                  <select
+                    id="voice-select"
+                    value={activeElevenLabsVoiceId}
+                    onChange={(e) => onUpdateProject({ elevenLabsVoiceId: e.target.value })}
+                    className="w-full min-w-0 rounded-xl border border-[#00f0ff]/40 bg-[#070912] px-3.5 py-2.5 text-sm font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                  >
+                    {elevenLabsVoices.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handlePreviewSelectedVoice}
+                    title="Putar contoh suara ElevenLabs terpilih"
+                    aria-label="Putar contoh suara ElevenLabs"
+                    className={`inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border transition ${
+                      isPreviewingVoice
+                        ? "border-[#ff2e93] bg-[#ff2e93] text-white"
+                        : "border-[#00f0ff]/40 bg-[#070912] text-[#00f0ff] hover:bg-[#00f0ff] hover:text-[#060913]"
+                    }`}
+                  >
+                    {isPreviewingVoice ? (
+                      <Square className="h-3.5 w-3.5 fill-current" />
+                    ) : (
+                      <Play className="h-4 w-4 fill-current translate-x-0.5" />
+                    )}
+                  </button>
+                </div>
+              </div>
             ) : (
               <div className="min-w-0">
                 <label htmlFor="voice-select" className="mb-1.5 block text-xs font-extrabold text-[#cbd5e1]">
@@ -1408,44 +1494,6 @@ ${humanized}
             </div>
           </div>
 
-          {ttsMode === "elevenlabs" && (
-            <div className="rounded-2xl border border-[#00f0ff]/40 bg-[#071120] p-4 space-y-3">
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-[#00f0ff]" />
-                <span className="text-xs font-extrabold text-[#f1f5f9]">Konfigurasi API ElevenLabs</span>
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-[11px] font-extrabold text-[#cbd5e1]">
-                    ElevenLabs API Key *
-                  </label>
-                  <input
-                    type="password"
-                    value={project.elevenLabsApiKey || ""}
-                    onChange={(e) => onUpdateProject({ elevenLabsApiKey: e.target.value })}
-                    placeholder="xi_api_key_..."
-                    className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2 text-xs font-mono text-[#00f0ff] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-extrabold text-[#cbd5e1]">
-                    Voice ID (Opsional, Default: Rachel)
-                  </label>
-                  <input
-                    type="text"
-                    value={project.elevenLabsVoiceId || ""}
-                    onChange={(e) => onUpdateProject({ elevenLabsVoiceId: e.target.value })}
-                    placeholder="21m00Tcm4TlvDq8ikWAM"
-                    className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2 text-xs font-mono text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
-                  />
-                </div>
-              </div>
-              <p className="text-[10px] text-[#94a3b8]">
-                Jika <code className="text-[#00f0ff]">ELEVENLABS_API_KEY</code> sudah didaftarkan di file <code className="text-[#00f0ff]">.env</code> server VPS kamu, kolom di atas boleh dikosongkan.
-              </p>
-            </div>
-          )}
-
           <div className="flex flex-col gap-3 border-t border-white/10 pt-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="text-xs font-extrabold text-[#cbd5e1] whitespace-nowrap">
@@ -1522,7 +1570,9 @@ ${humanized}
                   ? `Isi ${project.scenes.length - readyVoices} Scene Kosong`
                   : ttsMode === "chatterbox"
                     ? "Generate Chatterbox ID"
-                    : `Generate suara ${project.voiceName}`}
+                    : ttsMode === "elevenlabs"
+                      ? `Generate suara ${selectedElevenVoiceName}`
+                      : `Generate suara ${project.voiceName}`}
               </button>
             </div>
           </div>
