@@ -44,9 +44,16 @@ import {
   parseBatchSceneJsResponse,
 } from "../utils/batchScenePrompt";
 import { downloadPromptTxt, splitPromptIntoTwoParts } from "../utils/promptRelayHelper";
+import {
+  deriveDefaultThumbnailOptions,
+  GeneratedThumbnailResult,
+  renderViralThumbnailToDataUrl,
+  ViralThumbnailOptions,
+} from "../utils/thumbnailGenerator";
 import { MembershipTier } from "./LandingPage";
 import { MotionPreviewPlayer } from "./MotionPreviewPlayer";
 import { StylePickerModal } from "./StylePickerModal";
+import { ViralThumbnailCard } from "./ViralThumbnailCard";
 
 const ACCENT_SWATCHES = [
   { label: "Bawaan Gaya", value: "" },
@@ -154,6 +161,13 @@ export function StepPreviewExport({
   const [activeQuickPanel, setActiveQuickPanel] = useState<"subtitle" | "logo" | null>(null);
   const [stylePickerOpen, setStylePickerOpen] = useState(false);
 
+  // Auto-generated viral thumbnail state
+  const [thumbOptions, setThumbOptions] = useState<ViralThumbnailOptions>(() =>
+    deriveDefaultThumbnailOptions(project)
+  );
+  const [thumbResult, setThumbResult] = useState<GeneratedThumbnailResult | null>(null);
+  const [isRenderingThumb, setIsRenderingThumb] = useState(false);
+
   const safeSceneIdx = Math.max(0, Math.min(Math.max(0, project.scenes.length - 1), activeSceneIndex));
   const currentScene = project.scenes[safeSceneIdx] || null;
 
@@ -213,6 +227,56 @@ export function StepPreviewExport({
       cancelled = true;
     };
   }, [project.photos, project.scenes]);
+
+  // Reset thumbnail defaults when switching project
+  useEffect(() => {
+    setThumbOptions(deriveDefaultThumbnailOptions(project));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.id]);
+
+  // Render crisp viral thumbnail whenever project visual/options update or video export finishes
+  useEffect(() => {
+    if (project.scenes.length === 0) {
+      setThumbResult(null);
+      return;
+    }
+    let cancelled = false;
+    const delay = exportedUrl ? 20 : 160;
+    const timer = window.setTimeout(async () => {
+      setIsRenderingThumb(true);
+      try {
+        const res = await renderViralThumbnailToDataUrl(project, activeStyle, thumbOptions);
+        if (!cancelled) {
+          setThumbResult(res);
+        }
+      } catch {
+        // ignore transient render error
+      } finally {
+        if (!cancelled) {
+          setIsRenderingThumb(false);
+        }
+      }
+    }, delay);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    project,
+    activeStyle,
+    thumbOptions,
+    exportedUrl,
+  ]);
+
+  const handleDownloadThumbnail = () => {
+    if (!thumbResult?.dataUrl) return;
+    const safeName = (project.title || "galore-motion").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    const a = document.createElement("a");
+    a.href = thumbResult.dataUrl;
+    a.download = `${safeName}-thumbnail-${thumbResult.ratio.replace(":", "x")}.png`;
+    a.click();
+  };
 
   const totalSec = project.scenes.reduce((acc, s) => acc + (s.durationSec || 4), 0);
   const ratioMeta = ASPECT_RATIO_DIMENSIONS[project.aspectRatio];
@@ -1500,6 +1564,20 @@ export function StepPreviewExport({
             })}
           </div>
 
+          {/* Viral Thumbnail Studio (auto-generated ready-to-upload cover) */}
+          {project.scenes.length > 0 && (
+            <ViralThumbnailCard
+              project={project}
+              options={thumbOptions}
+              onChangeOptions={(patch) => setThumbOptions((prev) => ({ ...prev, ...patch }))}
+              onResetDefaults={() => setThumbOptions(deriveDefaultThumbnailOptions(project))}
+              onDownload={handleDownloadThumbnail}
+              thumbnailResult={thumbResult}
+              isRendering={isRenderingThumb}
+              isPostExport={Boolean(exportedUrl && !isExporting)}
+            />
+          )}
+
           {/* Ready-to-Upload SEO & Caption Pack */}
           {project.seo && (
             <div className="mt-6 rounded-2xl border border-white/15 bg-[#0a0f1e] p-5">
@@ -1789,15 +1867,40 @@ export function StepPreviewExport({
             )}
 
             {exportedUrl && !isExporting && (
-              <div className="mt-4 rounded-xl border border-[#22ff88]/50 bg-[#0b1f1a] p-3.5 text-xs text-[#d1fae5]">
+              <div className="mt-4 space-y-3 rounded-xl border border-[#22ff88]/50 bg-[#0b1f1a] p-3.5 text-xs text-[#d1fae5]">
                 <div className="flex items-center gap-2 font-extrabold text-[#22ff88]">
                   <CheckCircle2 className="h-4 w-4 shrink-0" />
                   Video {exportedUrl.badge} selesai ({exportedUrl.sizeMb} MB)
                 </div>
+
+                {thumbResult && (
+                  <div className="flex items-center gap-3 rounded-lg border border-white/15 bg-[#071112] p-2">
+                    <img
+                      src={thumbResult.dataUrl}
+                      alt="Thumbnail Siap Upload"
+                      className="h-14 w-auto max-w-[84px] shrink-0 rounded border border-white/15 object-cover"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-extrabold text-[#f1f5f9]">Thumbnail Viral Siap</p>
+                      <p className="text-[10px] text-[#94a3b8]">
+                        {thumbResult.width} × {thumbResult.height} px · PNG
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleDownloadThumbnail}
+                        className="mt-1 inline-flex items-center gap-1 font-extrabold text-[#22ff88] underline hover:text-[#00f0ff]"
+                      >
+                        <Download className="h-3 w-3" />
+                        Unduh Thumbnail (.png)
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <a
                   href={exportedUrl.url}
                   download={`${(project.title || "galore-motion").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${resolution}.${exportedUrl.ext}`}
-                  className="mt-2 inline-flex items-center gap-1.5 font-extrabold text-[#00f0ff] underline"
+                  className="inline-flex items-center gap-1.5 font-extrabold text-[#00f0ff] underline"
                 >
                   <Download className="h-3.5 w-3.5" />
                   Unduh ulang file .{exportedUrl.ext}
