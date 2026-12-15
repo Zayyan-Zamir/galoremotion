@@ -317,6 +317,7 @@ function drawShapeWithStyle(
     style.id === "crayon" || style.id === "scribble3d" || style.pattern === "crayon_pastel";
   const isModern3d = style.pattern === "modern_3d_soft";
   const isHud = style.pattern === "hud_scan";
+  const isNeonTubes = style.pattern === "neon_tubes";
 
   if (style.strokeStyle === "cutout_shadow") {
     ctx.save();
@@ -367,19 +368,42 @@ function drawShapeWithStyle(
     build();
     ctx.stroke();
   } else if (style.strokeStyle === "neon_glow") {
-    ctx.shadowColor = `${fill}99`;
-    ctx.shadowBlur = isHud ? 18 : 14;
-    ctx.fillStyle = fill;
-    build();
-    ctx.fill();
-    ctx.shadowColor = "transparent";
-    if (isHud) {
-      drawSoft3dSheenOverlay(ctx, build);
+    if (isNeonTubes) {
+      const tubeColor = strokeOverride || fill;
+      ctx.fillStyle = `${tubeColor}14`;
+      build();
+      ctx.fill();
+
+      ctx.globalCompositeOperation = "lighter";
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.shadowColor = tubeColor;
+      ctx.shadowBlur = 16;
+      ctx.strokeStyle = tubeColor;
+      ctx.lineWidth = 4.5;
+      build();
+      ctx.stroke();
+
+      ctx.shadowBlur = 4;
+      ctx.strokeStyle = "#FFFFFF";
+      ctx.lineWidth = 1.7;
+      build();
+      ctx.stroke();
+    } else {
+      ctx.shadowColor = `${fill}99`;
+      ctx.shadowBlur = isHud ? 18 : 14;
+      ctx.fillStyle = fill;
+      build();
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+      if (isHud) {
+        drawSoft3dSheenOverlay(ctx, build);
+      }
+      ctx.strokeStyle = strokeOverride || (isHud ? "rgba(34, 211, 238, 0.72)" : "rgba(255,255,255,0.45)");
+      ctx.lineWidth = isHud ? 2.2 : 1.8;
+      build();
+      ctx.stroke();
     }
-    ctx.strokeStyle = strokeOverride || (isHud ? "rgba(34, 211, 238, 0.72)" : "rgba(255,255,255,0.45)");
-    ctx.lineWidth = isHud ? 2.2 : 1.8;
-    build();
-    ctx.stroke();
   } else {
     ctx.fillStyle = fill;
     build();

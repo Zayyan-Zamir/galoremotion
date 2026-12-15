@@ -1,8 +1,8 @@
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
-import { Check, FileUp, Loader2, Sparkles, Wand2, X } from "lucide-react";
+import { Check, FileUp, Loader2, Pause, Play, Sparkles, Wand2, X } from "lucide-react";
 import { BUILTIN_STYLES } from "../data/presets";
 import { renderMotionFrame } from "../engine/canvasRenderer";
-import { ArtDirectorSpec, MotionProject, SubtitleStyle, VisualStyle } from "../types/motion";
+import { ArtDirectorSpec, Illustration2dId, MotionProject, SubtitleStyle, VisualStyle } from "../types/motion";
 import { postJson } from "../utils/apiClient";
 import { parseImportedMotionJson } from "../utils/satsetImporter";
 
@@ -56,21 +56,24 @@ export function StyleThumbCanvas({
   width = 180,
   height = 260,
   className = "h-28 w-20 shrink-0 rounded-xl border border-white/25 object-cover",
+  animated = false,
+  paused = false,
+  onProgressChange,
 }: {
   style: VisualStyle;
   width?: number;
   height?: number;
   className?: string;
+  animated?: boolean;
+  paused?: boolean;
+  onProgressChange?: (pct: number) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const progressBarCbRef = useRef(onProgressChange);
+  progressBarCbRef.current = onProgressChange;
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    const thumbIllu =
+  const previewConfig = useMemo(() => {
+    const primaryIllu: Exclude<Illustration2dId, "auto"> =
       style.id === "sobekan"
         ? "cat_box"
         : style.id === "modern3d"
@@ -95,6 +98,15 @@ export function StyleThumbCanvas({
                             ? "chart_growth"
                             : "lightbulb_idea";
 
+    const secondaryIllu: Exclude<Illustration2dId, "auto"> =
+      primaryIllu === "rocket_boost"
+        ? "chart_growth"
+        : primaryIllu === "lightbulb_idea"
+          ? "rocket_boost"
+          : primaryIllu === "cat_box"
+            ? "coffee_steam"
+            : "lightbulb_idea";
+
     const thumbSubtitle: SubtitleStyle =
       style.id === "sobekan"
         ? "stiker_kertas"
@@ -108,34 +120,109 @@ export function StyleThumbCanvas({
             ? "kapsul_melayang"
             : "handwritten";
 
-    renderMotionFrame(ctx, width, height, {
-      scene: {
-        id: "thumb",
-        headline: style.name,
-        narasi: "Contoh visual animasi",
-        visualCue: "",
-        motionPreset: "kinetic_type",
-        illustration2d: thumbIllu,
-        sceneMood: "paper",
-        statValue: "",
-        statLabel: "",
-        bullets: [],
-        photoIndex: -1,
-        durationSec: 4,
-      },
-      sceneIndex: 0,
-      totalScenes: 3,
-      progress: 0.72,
-      globalTime: 1.5,
-      style,
-      accentColor: style.accentColor,
-      brandName: "@galore",
-      subtitleStyle: thumbSubtitle,
-      illustration2dEnabled: true,
-      loadedImages: new Map(),
-      photoUrls: [],
-    });
-  }, [style, width, height]);
+    return { primaryIllu, secondaryIllu, thumbSubtitle };
+  }, [style.id]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const loadedImages = new Map<string, HTMLImageElement>();
+    const photoUrls: string[] = [];
+
+    const drawAtElapsed = (elapsedSec: number) => {
+      const cycleSec = 5.0;
+      const loopT = ((elapsedSec % cycleSec) + cycleSec) % cycleSec;
+      const beatIndex = loopT < 2.5 ? 0 : 1;
+      const beatDuration = 2.5;
+      const localT = beatIndex === 0 ? loopT : loopT - 2.5;
+      const beatProgress = Math.max(0, Math.min(1, localT / beatDuration));
+
+      const beat1Words = [
+        { text: "Contoh", at: 0.1, end: 0.65, key: false },
+        { text: "gerak", at: 0.65, end: 1.2, key: true },
+        { text: "gaya", at: 1.2, end: 1.75, key: false },
+        { text: style.name.split(" ")[0] || "ini", at: 1.75, end: 2.45, key: true },
+      ];
+      const beat2Words = [
+        { text: "Visual", at: 0.1, end: 0.7, key: false },
+        { text: "otomatis", at: 0.7, end: 1.4, key: true },
+        { text: "siap", at: 1.4, end: 1.9, key: false },
+        { text: "viral", at: 1.9, end: 2.45, key: true },
+      ];
+
+      renderMotionFrame(ctx, width, height, {
+        scene: {
+          id: `thumb-${beatIndex}`,
+          headline: beatIndex === 0 ? style.name : "Gerak & Transisi",
+          narasi:
+            beatIndex === 0
+              ? `Contoh gerak gaya ${style.name.split(" ")[0] || "ini"}`
+              : "Visual otomatis siap viral",
+          visualCue: "",
+          motionPreset: beatIndex === 0 ? "kinetic_type" : "stat_counter",
+          statValue: beatIndex === 1 ? "98%" : "",
+          statLabel: beatIndex === 1 ? "RETENSI" : "",
+          camera: beatIndex === 0 ? "push" : "pan-right",
+          illustration2d:
+            beatIndex === 0 ? previewConfig.primaryIllu : previewConfig.secondaryIllu,
+          sceneMood: beatIndex === 0 ? "paper" : "dusk",
+          bullets: [],
+          photoIndex: -1,
+          durationSec: beatDuration,
+          wordTimings: beatIndex === 0 ? beat1Words : beat2Words,
+        },
+        sceneIndex: beatIndex,
+        totalScenes: 2,
+        progress: beatProgress,
+        globalTime: elapsedSec,
+        style,
+        accentColor: style.accentColor,
+        brandName: "@galoremotion",
+        subtitleStyle: previewConfig.thumbSubtitle,
+        illustration2dEnabled: true,
+        loadedImages,
+        photoUrls,
+      });
+
+      if (animated) {
+        progressBarCbRef.current?.((loopT / cycleSec) * 100);
+      }
+    };
+
+    if (!animated) {
+      drawAtElapsed(1.4);
+      return;
+    }
+
+    if (paused) {
+      drawAtElapsed(1.4);
+      return;
+    }
+
+    let rafId = 0;
+    let startMs = performance.now();
+    let lastDrawMs = 0;
+
+    // Paint frame 0 immediately on style switch
+    drawAtElapsed(0.05);
+
+    const tick = (now: number) => {
+      if (now - lastDrawMs >= 33) {
+        lastDrawMs = now;
+        const elapsedSec = (now - startMs) / 1000;
+        drawAtElapsed(elapsedSec);
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [style, width, height, animated, paused, previewConfig]);
 
   return <canvas ref={canvasRef} width={width} height={height} className={className} />;
 }
@@ -174,6 +261,8 @@ export function StylePickerModal({
   const [isImportingJson, setIsImportingJson] = useState(false);
   const [modalNotice, setModalNotice] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
+  const [previewPaused, setPreviewPaused] = useState(false);
+  const [previewProgressPct, setPreviewProgressPct] = useState(0);
 
   const allStyles = useMemo(() => [...BUILTIN_STYLES, ...customStyles], [customStyles]);
 
@@ -181,6 +270,11 @@ export function StylePickerModal({
     () => allStyles.find((s) => s.id === selectedStyleId) || BUILTIN_STYLES[0],
     [allStyles, selectedStyleId]
   );
+
+  useEffect(() => {
+    setPreviewPaused(false);
+    setPreviewProgressPct(0);
+  }, [selectedStyleId, open]);
 
   const filteredStyles = useMemo(() => {
     if (category === "Semua") return allStyles;
@@ -304,8 +398,8 @@ export function StylePickerModal({
         </div>
 
         {/* Body */}
-        <div className="grid min-h-0 flex-1 overflow-hidden md:grid-cols-[270px_1fr]">
-          {/* Left Spotlight Preview */}
+        <div className="grid min-h-0 flex-1 overflow-hidden md:grid-cols-[280px_1fr]">
+          {/* Left Spotlight Video Preview (Autoplay) */}
           <div className="hidden flex-col justify-between border-r border-white/10 bg-[#080c18] p-5 md:flex">
             {isArtDirector ? (
               <div className="flex flex-1 flex-col justify-center rounded-2xl bg-gradient-to-br from-[#FF6A13] via-[#FF2E93] to-[#6366F1] p-6 text-center text-white shadow-[0_12px_36px_rgba(255,46,147,0.3)]">
@@ -334,12 +428,43 @@ export function StylePickerModal({
               </div>
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center gap-3">
-                <StyleThumbCanvas
-                  style={highlightedStyle}
-                  width={270}
-                  height={480}
-                  className="aspect-[9/16] w-full max-w-[215px] rounded-2xl border border-white/20 object-cover shadow-[0_14px_34px_rgba(0,0,0,0.5)]"
-                />
+                <div className="relative w-full max-w-[224px] overflow-hidden rounded-2xl border border-white/20 bg-black shadow-[0_14px_34px_rgba(0,0,0,0.55)]">
+                  <StyleThumbCanvas
+                    style={highlightedStyle}
+                    width={315}
+                    height={560}
+                    animated
+                    paused={previewPaused}
+                    onProgressChange={setPreviewProgressPct}
+                    className="aspect-[9/16] w-full object-cover"
+                  />
+                  {/* Live Video Indicator + Play/Pause Control */}
+                  <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between bg-gradient-to-b from-black/65 via-black/25 to-transparent px-2.5 pt-2.5 pb-4">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-black/60 px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-[#00f0ff] backdrop-blur-sm">
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          previewPaused ? "bg-[#94a3b8]" : "animate-pulse bg-[#22ff88]"
+                        }`}
+                      />
+                      {previewPaused ? "JEDA" : "VIDEO PREVIEW"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewPaused((p) => !p)}
+                      title={previewPaused ? "Putar preview gaya" : "Jeda preview gaya"}
+                      className="pointer-events-auto inline-flex h-6 w-6 items-center justify-center rounded-full border border-white/25 bg-black/65 text-white backdrop-blur-sm transition hover:border-[#00f0ff] hover:text-[#00f0ff]"
+                    >
+                      {previewPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+                    </button>
+                  </div>
+                  {/* Autoplay Loop Progress Bar */}
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-white/15">
+                    <div
+                      className="h-full bg-gradient-to-r from-[#00f0ff] via-[#22ff88] to-[#ff2e93] transition-[width] duration-75"
+                      style={{ width: `${Math.min(100, Math.max(0, previewProgressPct))}%` }}
+                    />
+                  </div>
+                </div>
                 <div className="text-center">
                   <p className="font-[var(--font-display)] text-sm font-extrabold text-[#f1f5f9]">
                     {highlightedStyle.name}
