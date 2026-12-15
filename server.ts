@@ -292,7 +292,6 @@ async function generateClaudeWithRetry(params: {
           body: JSON.stringify({
             model,
             max_tokens: maxTokens,
-            temperature: 0.45,
             system: systemPayload,
             messages: [{ role: "user", content: params.prompt }],
           }),
