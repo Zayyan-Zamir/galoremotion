@@ -1,8 +1,25 @@
 import { VisualStyle } from "../types/motion";
+import { renderClaymationShowcase } from "./claymationPreview";
+import { renderMixedCollageShowcase } from "./collageShowcasePreview";
+import { ISOMETRIC_DURATION_SEC, renderIsometricEduShowcase } from "./isometricShowcasePreview";
 
 export interface StyleShowcaseResult {
   handled: boolean;
   durationSec: number;
+}
+
+export function hasCustomShowcasePreview(style: VisualStyle): boolean {
+  return (
+    style.id === "science_pixel" ||
+    style.pattern === "pixel_dither_lab" ||
+    style.id === "neon_line" ||
+    style.pattern === "neon_tubes" ||
+    style.id === "claymation" ||
+    style.id === "mixed_collage" ||
+    style.pattern === "mixed_media_collage" ||
+    style.id === "isometric_edu" ||
+    style.pattern === "isometric_edu_3d"
+  );
 }
 
 // ============================================================================
@@ -1037,6 +1054,18 @@ export function renderStyleShowcasePreview(
   if (style.id === "neon_line" || style.pattern === "neon_tubes") {
     renderNeonLineShowcase(ctx, w, h, elapsedSec);
     return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "claymation") {
+    renderClaymationShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "mixed_collage" || style.pattern === "mixed_media_collage") {
+    renderMixedCollageShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "isometric_edu" || style.pattern === "isometric_edu_3d") {
+    renderIsometricEduShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: ISOMETRIC_DURATION_SEC };
   }
   return { handled: false, durationSec: 5.0 };
 }

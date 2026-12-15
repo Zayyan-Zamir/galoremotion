@@ -42,6 +42,8 @@ const VALID_PATTERNS: Set<PatternType> = new Set([
   "popart_sunburst",
   "neon_tubes",
   "pixel_dither_lab",
+  "mixed_media_collage",
+  "isometric_edu_3d",
 ]);
 
 const VALID_STROKES: Set<StrokeStyle> = new Set([
@@ -76,6 +78,8 @@ function normalizePattern(val: unknown, artHint = ""): PatternType {
   if (raw.includes("retro")) return "retro_horizon";
   if (raw.includes("tube") || raw.includes("neon line") || artHint.includes("neon line")) return "neon_tubes";
   if (raw.includes("dither") || raw.includes("180x320") || raw.includes("science")) return "pixel_dither_lab";
+  if (raw.includes("collage") || raw.includes("kolase") || raw.includes("mixed")) return "mixed_media_collage";
+  if (raw.includes("isometric") || raw.includes("isometrik")) return "isometric_edu_3d";
   if (raw.includes("pixel") || raw.includes("16-bit")) return "pixel_arcade";
   if (raw.includes("hud") || raw.includes("neon")) return "hud_scan";
   if (raw.includes("chalk")) return "chalkboard_dust";
@@ -269,16 +273,86 @@ export async function parseImportedMotionJson(
     return { kind: "style", styles: [style] };
   }
 
-  // Case 2b: Rich Animation Spec JSON ({ visual_style: { palette: [...] }, canvas: ... })
+  // Case 2b: Rich Animation Spec JSON ({ visual_style: { palette / aesthetic / perspective }, ... })
   if (root.visual_style && typeof root.visual_style === "object") {
-    const vs = root.visual_style as {
-      palette?: { name?: string; hex?: string }[];
-      rendering_techniques?: string[];
-    };
-    const pal = Array.isArray(vs.palette) ? vs.palette : [];
+    const vs = root.visual_style as Record<string, unknown>;
+    const projMeta = (root.project && typeof root.project === "object" ? root.project : {}) as Record<string, unknown>;
+    const titleRaw = String(
+      root.project_title ||
+        projMeta.title ||
+        (typeof root.project === "string" ? root.project : "") ||
+        fileName.replace(/\.json$/i, "") ||
+        "Gaya Animasi Impor"
+    ).trim();
+
+    const perspectiveRaw = String(vs.perspective || "").toLowerCase();
+    const aestheticRaw = String(vs.aesthetic || "").toLowerCase();
+    const isIso = perspectiveRaw.includes("isometric") || aestheticRaw.includes("isometric");
+    const isCollage = aestheticRaw.includes("collage") || aestheticRaw.includes("mixed media");
+
+    if (isIso) {
+      const style = normalizeImportedStyle(
+        {
+          name: titleRaw.slice(0, 34),
+          tagline: String(vs.aesthetics || "Infografis 3D isometrik bersih dengan badge & callout").slice(0, 80),
+          bgColor: "#C9AD82",
+          surfaceColor: "#1E224B",
+          inkColor: "#FFFFFF",
+          mutedColor: "#BAE6FD",
+          accentColor: "#FACC15",
+          secondaryColor: "#E05A6D",
+          pattern: "isometric_edu_3d",
+          strokeStyle: "ui_card",
+          isDark: false,
+          bgSpec: {
+            paper: { top: "#C9AD82", bottom: "#DFC6A1" },
+            dusk: { top: "#746D99", bottom: "#948CB8" },
+            night: { top: "#262247", bottom: "#17152B" },
+          },
+        },
+        titleRaw
+      );
+      return { kind: "style", styles: [style] };
+    }
+
+    const palObj = !Array.isArray(vs.palette) && vs.palette && typeof vs.palette === "object"
+      ? (vs.palette as Record<string, string>)
+      : null;
+
+    if (isCollage || palObj) {
+      const bg = normalizeHex(palObj?.sky_top, "#88BDD4");
+      const surf = normalizeHex(palObj?.paper_white_edge, "#FAF6EC");
+      const acc = normalizeHex(palObj?.marker_red, "#E62229");
+      const sec = normalizeHex(palObj?.watering_can_yellow || palObj?.lawn_green, "#F4B942");
+      const style = normalizeImportedStyle(
+        {
+          name: titleRaw.slice(0, 34),
+          tagline: String(vs.aesthetic || "Potongan kertas sobek, koran & stiker stop-motion 8fps").slice(0, 80),
+          bgColor: bg,
+          surfaceColor: surf,
+          inkColor: "#24201B",
+          mutedColor: normalizeHex(palObj?.lawn_green, "#4D8055"),
+          accentColor: acc,
+          secondaryColor: sec,
+          pattern: "mixed_media_collage",
+          strokeStyle: "cutout_shadow",
+          isDark: false,
+          bgSpec: {
+            paper: { top: bg, bottom: normalizeHex(palObj?.sky_warm, "#F2E6CC") },
+            dusk: { top: normalizeHex(palObj?.sky_warm, "#F2E6CC"), bottom: "#B8A995" },
+            night: { top: "#243630", bottom: "#141A16" },
+          },
+        },
+        titleRaw
+      );
+      return { kind: "style", styles: [style] };
+    }
+
+    const pal = Array.isArray(vs.palette) ? (vs.palette as { name?: string; hex?: string }[]) : [];
     const pickHex = (idx: number, fallback: string) => normalizeHex(pal[idx]?.hex, fallback);
-    const titleRaw = String(root.project || fileName.replace(/\.json$/i, "") || "Gaya Pixel Impor").trim();
-    const techs = Array.isArray(vs.rendering_techniques) ? vs.rendering_techniques.slice(0, 2).join(" · ") : "";
+    const techs = Array.isArray(vs.rendering_techniques)
+      ? (vs.rendering_techniques as string[]).slice(0, 2).join(" · ")
+      : "";
     const style = normalizeImportedStyle(
       {
         name: titleRaw.slice(0, 34),

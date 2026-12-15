@@ -1,0 +1,171 @@
+{
+  "project": {
+    "title": "Morning Garden — Mixed Media Collage Animation",
+    "source_html": "garden_watering_collage.html",
+    "aspect_ratio": "9:16",
+    "resolution": {
+      "width": 1080,
+      "height": 1920
+    },
+    "duration_seconds": 8,
+    "loop": true,
+    "stop_motion_fps": 8,
+    "total_stop_motion_frames": 64,
+    "deterministic_prng": "mulberry32 + hash2 (no Math.random)",
+    "export_api": {
+      "render_fn": "window.drawFrame(t)",
+      "duration_var": "window.END",
+      "ready_promise": "window.ready"
+    }
+  },
+  "visual_style": {
+    "aesthetic": "Cut-up mixed media collage stop motion",
+    "paper_jitter": {
+      "cadence_fps": 8,
+      "position_px_range": [1.2, 3.0],
+      "rotation_rad_range": [0.008, 0.018]
+    },
+    "palette": {
+      "sky_top": "#88bdd4",
+      "sky_mid": "#cbe3e8",
+      "sky_warm": "#f2e6cc",
+      "hill_back": "#68946e",
+      "lawn_green": "#4d8055",
+      "soil_dark": "#4a3528",
+      "path_stone": "#b8a995",
+      "paper_white_edge": "#faf6ec",
+      "marker_red": "#e62229",
+      "sun_yellow": "#fff5cc",
+      "watering_can_yellow": "#f4b942"
+    },
+    "procedural_textures": [
+      {
+        "id": "torn_paper_sky_and_hills",
+        "material": "Construction paper with fibrous speckles and white torn edges",
+        "layers": ["skyTop", "skyMid", "skyWarm", "hillBack", "lawnGreen", "pathStone"]
+      },
+      {
+        "id": "halftone_sun_photo",
+        "material": "Magazine photo cutout with CMYK angled halftone dots and masking tape corners",
+        "size": { "width": 420, "height": 340 },
+        "position": { "x": 84, "y": 98 }
+      },
+      {
+        "id": "newsprint_structures",
+        "material": "Aged newspaper with 3 columns of tiny fake print lines and headlines",
+        "applied_to": ["picket_fence", "raised_planter_box", "botanical_note_card"]
+      },
+      {
+        "id": "wrapping_paper_patterns",
+        "material": "5 patterned wrapping-paper swatches with white die-cut edges",
+        "patterns": [
+          "crimson_polka_dots",
+          "pink_coral_candy_stripes",
+          "marigold_red_tartan",
+          "turquoise_white_starbursts",
+          "lavender_yellow_chevrons"
+        ],
+        "applied_to": ["blooming_flowers", "butterflies", "drifting_petals"]
+      },
+      {
+        "id": "masking_tape",
+        "material": "Semi-translucent serrated cream masking tape",
+        "placed_on": ["sun_photo_corners", "botanical_note_corners", "fence_right", "planter_box_corners"]
+      }
+    ]
+  },
+  "character": {
+    "role": "Gardener",
+    "faceless": true,
+    "face_spec": "Smooth warm skin-tone paper oval (#e8bc96) with soft sunlight shading only; zero eyes, nose, or mouth",
+    "sticker_border": {
+      "enabled": true,
+      "color": "#faf6ec",
+      "radius_px": 12,
+      "drop_shadow": "rgba(20, 28, 22, 0.42)"
+    },
+    "outfit": {
+      "hat": "Wide-brimmed woven straw paper sun hat (#e6be6c) with terracotta ribbon",
+      "shirt": "Cream paper shirt (#f2e8d5)",
+      "overalls": "Sage green paper overalls (#3b7a6c) with wooden paper buttons and front pocket",
+      "boots": "Terracotta rubber boots (#c9583c) with white soles"
+    },
+    "prop": {
+      "name": "Watering can",
+      "color": "#f4b942",
+      "accent": "White stripe and terracotta sprinkler nozzle"
+    },
+    "anchor_position": { "x": 760, "y": 1320 }
+  },
+  "scene_elements": {
+    "raised_garden_bed": {
+      "material": "newsprint",
+      "position": { "x": 52, "y": 1382 },
+      "size": { "width": 550, "height": 183 }
+    },
+    "flowers": [
+      { "id": 201, "x": 165, "base_height": 82, "max_height": 255, "grow_start_s": 3.1, "pattern": "pink_coral_candy_stripes" },
+      { "id": 202, "x": 275, "base_height": 95, "max_height": 345, "grow_start_s": 3.0, "pattern": "crimson_polka_dots", "hero": true },
+      { "id": 203, "x": 392, "base_height": 85, "max_height": 295, "grow_start_s": 3.45, "pattern": "marigold_red_tartan" },
+      { "id": 204, "x": 492, "base_height": 72, "max_height": 220, "grow_start_s": 3.8, "pattern": "turquoise_white_starbursts" }
+    ],
+    "red_marker_arrow": {
+      "position": { "x": 220, "y": 925 },
+      "target": "Blooming flowers in raised garden bed",
+      "pulse_window_s": [3.2, 5.5]
+    },
+    "particles": {
+      "water_droplets": {
+        "active_window_s": [2.55, 5.15],
+        "count": 14,
+        "colors": ["#56cfe1", "#90e0ef"],
+        "splash_lines": 5
+      },
+      "butterflies": {
+        "count": 6,
+        "spawn_start_s": 3.8,
+        "spawn_interval_s": 0.35,
+        "material": "wrapping_paper"
+      },
+      "drifting_petals": {
+        "count": 34,
+        "spawn_window_s": [4.4, 7.0],
+        "material": "wrapping_paper"
+      }
+    }
+  },
+  "timeline": [
+    {
+      "beat": 1,
+      "label": "Morning Approach & Inspect",
+      "start_s": 0.0,
+      "end_s": 2.2,
+      "character_action": "Faceless gardener gently leans toward the newspaper planter box, tilts straw hat down to inspect closed flower buds, and lifts the yellow watering can.",
+      "environment_motion": "Paper clouds drift slowly, halftone sunbeams rotate, bushes and stems sway at 8 fps."
+    },
+    {
+      "beat": 2,
+      "label": "Watering & Rapid Bloom",
+      "start_s": 2.2,
+      "end_s": 5.1,
+      "character_action": "Leans forward and tips watering can downward (-0.68 rad) with rhythmic pouring sway.",
+      "environment_motion": "14 cut-out water droplets arc onto the soil (2.55-5.15s) with splash lines; 4 stems shoot up starting at 3.0s and pop open into patterned wrapping-paper flowers with easeOutBack bounce; red marker arrow pulses; butterflies begin rising at 3.8s."
+    },
+    {
+      "beat": 3,
+      "label": "Delighted Reaction & Flutter",
+      "start_s": 5.1,
+      "end_s": 6.5,
+      "character_action": "Lowers watering can, tilts straw hat up in wonder, raises free arm happily, and bounces gently on rubber boots.",
+      "environment_motion": "All 4 giant wrapping-paper flowers sway in full bloom while 6 wrapping-paper butterflies rise and 34 patterned petals begin drifting down."
+    },
+    {
+      "beat": 4,
+      "label": "Peaceful Garden Finale",
+      "start_s": 6.5,
+      "end_s": 8.0,
+      "character_action": "Rests proudly beside the blooming garden with gentle head nod and relaxed sway.",
+      "environment_motion": "Warm sunlit morning wash, swaying blooms, drifting wrapping-paper petals, and subtle 8 fps paper dust specks before looping back to 0s."
+    }
+  ]
+}

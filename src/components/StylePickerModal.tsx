@@ -2,7 +2,7 @@ import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Check, FileUp, Loader2, Pause, Play, Sparkles, Wand2, X } from "lucide-react";
 import { BUILTIN_STYLES } from "../data/presets";
 import { renderMotionFrame } from "../engine/canvasRenderer";
-import { renderStyleShowcasePreview } from "../engine/styleShowcasePreview";
+import { hasCustomShowcasePreview, renderStyleShowcasePreview } from "../engine/styleShowcasePreview";
 import { ArtDirectorSpec, Illustration2dId, MotionProject, SubtitleStyle, VisualStyle } from "../types/motion";
 import { postJson } from "../utils/apiClient";
 import { parseImportedMotionJson } from "../utils/satsetImporter";
@@ -31,22 +31,22 @@ export const STYLE_CATEGORIES: StyleCategory[] = [
 export function getStyleCategories(st: VisualStyle): StyleCategory[] {
   if (st.isCustom) return ["Buatan Sendiri", "Rapi & Modern"];
   const cats: StyleCategory[] = [];
-  if (["sobekan", "papercut", "ukiyoe", "wayang", "rubberhose", "celanime", "minidoc", "editorial", "neon_line", "science_pixel"].includes(st.id)) {
+  if (["sobekan", "papercut", "ukiyoe", "wayang", "rubberhose", "celanime", "minidoc", "editorial", "neon_line", "science_pixel", "mixed_collage"].includes(st.id)) {
     cats.push("Cerita");
   }
   if (["popart", "mangapop", "crayon", "pixelrpg", "retro"].includes(st.id)) {
     cats.push("Ceria & Energik");
   }
-  if (["modern3d", "uiweb", "glassdark", "neobrutal", "editorial"].includes(st.id)) {
+  if (["modern3d", "uiweb", "glassdark", "neobrutal", "editorial", "isometric_edu"].includes(st.id)) {
     cats.push("Rapi & Modern");
   }
   if (["watercolor", "lightbox", "oneline", "papercut"].includes(st.id)) {
     cats.push("Tenang & Lembut");
   }
-  if (["futuristik", "blueprint", "uiweb", "glassdark", "pixelrpg", "neon_line", "science_pixel"].includes(st.id)) {
+  if (["futuristik", "blueprint", "uiweb", "glassdark", "pixelrpg", "neon_line", "science_pixel", "isometric_edu"].includes(st.id)) {
     cats.push("Teknologi & Data");
   }
-  if (["scribble3d", "crayon", "chalkboard", "sketchnote", "oneline", "watercolor"].includes(st.id)) {
+  if (["scribble3d", "crayon", "chalkboard", "sketchnote", "oneline", "watercolor", "mixed_collage"].includes(st.id)) {
     cats.push("Gambar Tangan");
   }
   return cats.length > 0 ? cats : ["Rapi & Modern"];
@@ -202,12 +202,7 @@ export function StyleThumbCanvas({
       }
     };
 
-    const isShowcase =
-      style.id === "science_pixel" ||
-      style.id === "neon_line" ||
-      style.pattern === "pixel_dither_lab" ||
-      style.pattern === "neon_tubes";
-    const stillSec = isShowcase ? 4.2 : 1.4;
+    const stillSec = hasCustomShowcasePreview(style) ? 4.2 : 1.4;
 
     if (!animated) {
       drawAtElapsed(stillSec);

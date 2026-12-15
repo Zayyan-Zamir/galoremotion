@@ -36,7 +36,9 @@ export type PatternType =
   | "modern_3d_soft"
   | "popart_sunburst"
   | "neon_tubes"
-  | "pixel_dither_lab";
+  | "pixel_dither_lab"
+  | "mixed_media_collage"
+  | "isometric_edu_3d";
 
 export type StrokeStyle =
   | "hand_drawn"

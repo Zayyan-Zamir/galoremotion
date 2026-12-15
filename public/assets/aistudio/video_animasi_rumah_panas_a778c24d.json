@@ -1,0 +1,270 @@
+{
+  "project_title": "Kenapa Rumah Panas? - Explainer Infografis Isometrik",
+  "duration_seconds": 8.816,
+  "aspect_ratio": "9:16",
+  "resolution": {
+    "width": 1080,
+    "height": 1920
+  },
+  "visual_style": {
+    "perspective": "isometric_3d_flat",
+    "aesthetics": "clean educational vector/3D isometric motion graphics",
+    "ui_elements": {
+      "top_progress_card": {
+        "position": "top_left",
+        "background": "#1E224B",
+        "segments": 6,
+        "text_color": "#FFFFFF"
+      },
+      "subtitle_style": {
+        "position": "bottom_center",
+        "font_weight": "bold",
+        "base_color": "#FFFFFF",
+        "active_word_highlight": "#EAB308",
+        "outline": "#141020"
+      },
+      "pagination_dots": {
+        "position": "bottom_center_edge",
+        "total_dots": 4
+      }
+    }
+  },
+  "scenes": [
+    {
+      "scene_id": 1,
+      "time_range": {
+        "start": 0.0,
+        "end": 2.3
+      },
+      "transition_out": "crossfade",
+      "environment": {
+        "background_color": "#C9AD82",
+        "ground_platform_color": "#DFC6A1",
+        "ambient_details": "sparse vertical desert grass blades & cylindrical fence posts",
+        "sun": {
+          "visible": true,
+          "position": "upper_right",
+          "color": "#FACC15",
+          "animation": "rotating_sun_rays"
+        }
+      },
+      "ui_overlays": {
+        "step_badge": "1 Atap",
+        "active_segments": 1,
+        "topic_pill": {
+          "text": "Kenapa rumah panas?",
+          "background": "#252958",
+          "text_color": "#FFFFFF"
+        }
+      },
+      "subject_house": {
+        "wall_material": "light_brown_brick",
+        "roof_color": "#94A3B8",
+        "roof_vent": false,
+        "windows": 2,
+        "door": "wooden_brown"
+      },
+      "narration_subtitle": {
+        "full_text": "Kenapa rumah terasa panas siang hari?",
+        "word_highlights": [
+          {
+            "time": 0.0,
+            "word": "panas"
+          },
+          {
+            "time": 0.5,
+            "word": "hari?"
+          }
+        ]
+      }
+    },
+    {
+      "scene_id": 2,
+      "time_range": {
+        "start": 2.3,
+        "end": 5.0
+      },
+      "transition_out": "dip_to_dark_navy (#17152B)",
+      "environment": {
+        "background_color": "#C9AD82",
+        "ground_platform_color": "#DFC6A1",
+        "sun": {
+          "visible": true,
+          "position": "upper_right",
+          "color": "#FACC15",
+          "heat_ray_arrow": {
+            "visible_from": 3.0,
+            "style": "dashed_white_arrow",
+            "target": "house_roof"
+          }
+        }
+      },
+      "ui_overlays": {
+        "step_badge": "1 Atap",
+        "active_segments": 1,
+        "topic_pill": {
+          "visible_from": 3.0,
+          "text": "Panas masuk lewat atap",
+          "background": "#E05A6D",
+          "text_color": "#FFFFFF"
+        },
+        "temperature_callout": {
+          "visible_from": 3.5,
+          "text": "60°C",
+          "background": "#1E224B",
+          "border_color": "#FACC15",
+          "text_color": "#FACC15",
+          "position": "left_of_roof"
+        }
+      },
+      "subject_house": {
+        "roof_color_transition": {
+          "start_color": "#94A3B8",
+          "end_color": "#DC4C4C",
+          "transition_time": 3.2
+        },
+        "heat_waves": {
+          "visible_from": 3.5,
+          "count": 3,
+          "color": "#F87171",
+          "animation": "rising_wavy_lines"
+        }
+      },
+      "narration_subtitle": {
+        "full_text": "Atap seng bisa mencapai enam puluh derajat.",
+        "word_highlights": [
+          {
+            "time": 2.5,
+            "word": "Atap seng"
+          },
+          {
+            "time": 3.0,
+            "word": "mencapai"
+          },
+          {
+            "time": 3.5,
+            "word": "puluh"
+          },
+          {
+            "time": 4.0,
+            "word": "derajat."
+          }
+        ]
+      }
+    },
+    {
+      "scene_id": 3,
+      "time_range": {
+        "start": 5.2,
+        "end": 8.0
+      },
+      "transition_out": "dip_to_dark_navy (#17152B)",
+      "environment": {
+        "background_color": "#746D99",
+        "ground_platform_color": "#948CB8",
+        "sun": {
+          "visible": false
+        }
+      },
+      "ui_overlays": {
+        "step_badge": "2 Ventilasi",
+        "active_segments": 2,
+        "topic_pill": {
+          "visible_from": 6.0,
+          "text": "Ventilasi silang",
+          "background": "#EA7E24",
+          "text_color": "#FFFFFF"
+        }
+      },
+      "subject_house": {
+        "roof_vent": true,
+        "roof_color_transition": {
+          "start_color": "#DC4C4C",
+          "end_color": "#94A3B8",
+          "transition_time": 6.5
+        },
+        "airflow_arrows": [
+          {
+            "type": "cool_air_in",
+            "color": "#BAE6FD",
+            "style": "dashed_arrow",
+            "direction": "into_left_window_and_door",
+            "visible_from": 6.0
+          },
+          {
+            "type": "hot_air_out",
+            "color": "#BAE6FD",
+            "style": "dashed_arrow",
+            "direction": "out_from_roof_vent",
+            "visible_from": 6.5
+          }
+        ]
+      },
+      "narration_subtitle": {
+        "full_text": "Pasang plafon dan ventilasi, panasnya keluar.",
+        "word_highlights": [
+          {
+            "time": 5.5,
+            "word": "plafon"
+          },
+          {
+            "time": 6.0,
+            "word": "ventilasi,"
+          },
+          {
+            "time": 6.5,
+            "word": "keluar."
+          }
+        ]
+      }
+    },
+    {
+      "scene_id": 4,
+      "time_range": {
+        "start": 8.2,
+        "end": 8.816
+      },
+      "environment": {
+        "background_color": "#262247",
+        "ground_platform_color": "#454073",
+        "sun": {
+          "visible": false
+        }
+      },
+      "ui_overlays": {
+        "step_badge": "3 Hasil",
+        "active_segments": 3,
+        "summary_checklist": {
+          "items": [
+            {
+              "label": "Plafon",
+              "checked": true
+            },
+            {
+              "label": "Ventilasi",
+              "checked": true
+            },
+            {
+              "label": "Cat terang",
+              "checked": true
+            }
+          ]
+        }
+      },
+      "subject_house": {
+        "roof_color": "#94A3B8",
+        "roof_vent": true,
+        "state": "cooled_comfortable"
+      },
+      "narration_subtitle": {
+        "full_text": "Hasilnya, suhu turun sekitar empat derajat.",
+        "word_highlights": [
+          {
+            "time": 8.5,
+            "word": "Hasilnya,"
+          }
+        ]
+      }
+    }
+  ]
+}

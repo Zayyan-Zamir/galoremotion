@@ -44,6 +44,14 @@ export function buildSceneImagePrompt(
     project.styleId === "science_pixel" ||
     activeStyle?.pattern === "pixel_dither_lab" ||
     /sains\s*pixel|science.*pixel|16-bit\s*pixel/i.test(activeStyle?.name || "");
+  const isMixedCollageStyle =
+    project.styleId === "mixed_collage" ||
+    activeStyle?.pattern === "mixed_media_collage" ||
+    /mixed\s*media|kolase\s*mixed/i.test(activeStyle?.name || "");
+  const isIsometricEduStyle =
+    project.styleId === "isometric_edu" ||
+    activeStyle?.pattern === "isometric_edu_3d" ||
+    /isometrik|isometric/i.test(activeStyle?.name || "");
   const charSpec = resolveCharacterSpec(project);
 
   const styleName = project.artDirectorStyle?.name || activeStyle?.name || "Modern Editorial Motion";
@@ -128,6 +136,16 @@ export function buildSceneImagePrompt(
   if (isSciencePixelStyle) {
     lines.push(
       `16-Bit Science Pixel Art Rule: Authentic crisp low-res 16-bit pixel art (180x320 grid upscaled cleanly with nearest-neighbor sharp pixel edges, zero smooth anti-aliased vectors). Use strict 1px dark outlines (#141020), 4x4 Bayer ordered dithering for night sky and warm amber (#FFB84D) / cyan (#4DD2FF) / emerald lab (#4CE680) lighting, and a cohesive 16-color indexed lab palette (#141020, #1E1B33, #2F2C4D, #4A4870, #F5F7FF, #FFB84D, #FFE875, #D96B43, #4DD2FF, #4CE680).`
+    );
+  }
+  if (isMixedCollageStyle) {
+    lines.push(
+      `Mixed Media Collage Rule: Handcrafted tactile cut-up paper collage blending torn fibrous construction paper with white paper edges (#FAF6EC), aged newspaper print structures, halftone magazine photo cutouts, patterned wrapping-paper accents, semi-translucent masking tape corners, and crisp white die-cut sticker outlines on subjects (strictly faceless character).`
+    );
+  }
+  if (isIsometricEduStyle) {
+    lines.push(
+      `Isometric 3D Educational Style Rule: Clean 30-degree true isometric 3D vector illustration on an extruded diamond ground stage, crisp architectural shading, clear educational cutaway/diagram aesthetics with soft shadows and readable focal geometry (no clutter).`
     );
   }
 

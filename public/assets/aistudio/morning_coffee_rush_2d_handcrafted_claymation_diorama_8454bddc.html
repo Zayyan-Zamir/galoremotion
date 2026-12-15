@@ -1,0 +1,1937 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Morning Coffee Rush — 2D Handcrafted Claymation Diorama</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: #1c1613;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    #c {
+      display: block;
+      aspect-ratio: 9 / 16;
+      max-width: 100vw;
+      max-height: 100vh;
+      width: auto;
+      height: auto;
+      border-radius: 18px;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.78), 0 0 0 2px rgba(239, 229, 213, 0.14);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c" width="1080" height="1920"></canvas>
+
+  <script>
+    (() => {
+      "use strict";
+
+      // =========================================================================
+      // 1. CANVAS SETUP & STOP-MOTION TIMING CONSTANTS (1080x1920, 12FPS, 8S)
+      // =========================================================================
+      const canvas = document.getElementById("c");
+      const ctx = canvas.getContext("2d");
+      const W = 1080;
+      const H = 1920;
+      const DURATION = 8.0;
+      const FPS = 12;
+
+      // Warm Diorama Color Palette
+      const PAL = {
+        CREAM_LIGHT:   "#EFE5D5",
+        CREAM_MID:     "#E2D2BA",
+        CREAM_SHADE:   "#C9B496",
+        MORNING_GOLD:  "#FFF3D6",
+        MORNING_GLOW:  "#FFE5A8",
+        TERRACOTTA:    "#E06D44",
+        TERRA_LIGHT:   "#F08E69",
+        TERRA_DARK:    "#A84624",
+        TEAL:          "#2E7D8C",
+        TEAL_LIGHT:    "#4FA3B3",
+        TEAL_DARK:     "#1B525E",
+        COFFEE_DARK:   "#3B2212",
+        COFFEE_RICH:   "#5C3A21",
+        WOOD_MID:      "#7A5032",
+        WOOD_LIGHT:    "#9B6B46",
+        GOLD:          "#F2B04E",
+        GOLD_LIGHT:    "#FFD485",
+        GOLD_DARK:     "#BD7E22",
+        PEACH_LIGHT:   "#F5C8A8",
+        PEACH_MID:     "#E6A882",
+        PEACH_DARK:    "#BD7C58",
+        STEAM_LIGHT:   "#FFFDF9",
+        STEAM_SHADE:   "#D8CBB8",
+        SHADOW:        "#261E1A",
+        RIM_WARM:      "#FFF8EB"
+      };
+
+      // =========================================================================
+      // 2. DETERMINISTIC SEEDED HASH & EASING HELPERS (ZERO Math.random)
+      // =========================================================================
+      function hash1(n) {
+        let x = Math.imul((n | 0) ^ 0x9e3779b9, 0x85ebca6b);
+        x ^= x >>> 13;
+        x = Math.imul(x, 0xc2b2ae35);
+        x ^= x >>> 16;
+        return (x >>> 0) / 4294967296;
+      }
+
+      function hash2(a, b) {
+        return hash1(Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263));
+      }
+
+      // Smooth symmetric noise in [-1, 1]
+      function snoise(seedA, seedB) {
+        return hash2(seedA, seedB) * 2 - 1;
+      }
+
+      function clamp(v, lo, hi) {
+        return v < lo ? lo : v > hi ? hi : v;
+      }
+
+      function lerp(a, b, t) {
+        return a + (b - a) * t;
+      }
+
+      function smoothstep(edge0, edge1, x) {
+        const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+        return t * t * (3 - 2 * t);
+      }
+
+      function easeOutBack(x) {
+        const c1 = 1.70158;
+        const c3 = c1 + 1;
+        return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+      }
+
+      // =========================================================================
+      // 3. TACTILE HANDCRAFTED CLAY SHAPE & TEXTURE PRIMITIVES
+      // =========================================================================
+
+      /**
+       * Traces a closed Catmull-Rom spline through organic perturbed points
+       * so every clay form has subtle thumb-pressed edges and 12fps micro-wobble.
+       */
+      function traceOrganicLoop(pts) {
+        const n = pts.length;
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const p0 = pts[(i - 1 + n) % n];
+          const p1 = pts[i];
+          const p2 = pts[(i + 1) % n];
+          const p3 = pts[(i + 2) % n];
+
+          if (i === 0) ctx.moveTo(p1.x, p1.y);
+
+          const cp1x = p1.x + (p2.x - p0.x) / 6;
+          const cp1y = p1.y + (p2.y - p0.y) / 6;
+          const cp2x = p2.x - (p3.x - p1.x) / 6;
+          const cp2y = p2.y - (p3.y - p1.y) / 6;
+
+          ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, p2.x, p2.y);
+        }
+        ctx.closePath();
+      }
+
+      /**
+       * Builds perturbed polygon points around an ellipse / superellipse
+       */
+      function makeClayBlobPoints(cx, cy, rx, ry, segments, frameIndex, objId, wobbleAmp = 2.6, pinchBottom = 0) {
+        const pts = [];
+        for (let i = 0; i < segments; i++) {
+          const ang = (i / segments) * Math.PI * 2;
+          const cosA = Math.cos(ang);
+          const sinA = Math.sin(ang);
+
+          // Optional pear/pinch shaping for clay bodies & mugs
+          const widthMod = 1 + pinchBottom * sinA;
+          // Static sculptor irregularity + subtle per-frame 12fps stop-motion micro-wobble
+          const staticSculpt = snoise(objId * 31 + i * 7, 101) * (wobbleAmp * 1.15);
+          const frameWobble = snoise(objId * 31 + i * 7, frameIndex * 13 + 17) * wobbleAmp;
+
+          const rModX = rx * widthMod + staticSculpt + frameWobble;
+          const rModY = ry + staticSculpt * 0.8 + frameWobble * 0.8;
+
+          pts.push({
+            x: cx + cosA * rModX,
+            y: cy + sinA * rModY
+          });
+        }
+        return pts;
+      }
+
+      /**
+       * Soft diffused ambient occlusion contact shadow beneath clay objects
+       */
+      function drawContactShadow(cx, cy, rx, ry, alpha = 0.22) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(1, ry / Math.max(1, rx));
+        const grad = ctx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx);
+        grad.addColorStop(0, `rgba(38, 30, 26, ${alpha})`);
+        grad.addColorStop(0.6, `rgba(38, 30, 26, ${alpha * 0.55})`);
+        grad.addColorStop(1, "rgba(38, 30, 26, 0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, rx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      /**
+       * Renders concentric curved fingerprint ridges clipped inside the current path
+       * to give genuine tactile handcrafted plasticine texture.
+       */
+      function drawFingerprintTexture(cx, cy, radius, frameIndex, seed, alpha = 0.085) {
+        ctx.save();
+        ctx.clip();
+
+        const shiftX = snoise(seed, frameIndex) * 4;
+        const shiftY = snoise(seed + 5, frameIndex) * 4;
+        const rot = 0.38 + snoise(seed + 11, frameIndex) * 0.08;
+
+        ctx.translate(cx + shiftX, cy + shiftY);
+        ctx.rotate(rot);
+
+        ctx.lineWidth = 2.2;
+        const step = 11;
+        const maxR = radius * 1.35;
+        for (let r = 14; r < maxR; r += step) {
+          // Subtle light ridge + dark groove pair
+          ctx.strokeStyle = `rgba(255, 248, 235, ${alpha})`;
+          ctx.beginPath();
+          ctx.arc(0, 0, r, -0.85, 0.85);
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(38, 30, 26, ${alpha * 0.9})`;
+          ctx.beginPath();
+          ctx.arc(0, 2.5, r, -0.8, 0.8);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      /**
+       * Draws a complete sculpted 2D clay blob with matte radial shading,
+       * top-right studio rim highlight, inner bevel shadow, and fingerprint grain.
+       */
+      function drawClayBlob(opts) {
+        const {
+          cx, cy, rx, ry,
+          colLight, colMid, colDark,
+          frameIndex, objId,
+          segments = 14,
+          wobble = 2.4,
+          pinch = 0,
+          fingerprint = true,
+          fpAlpha = 0.08,
+          rimAlpha = 0.36
+        } = opts;
+
+        const pts = makeClayBlobPoints(cx, cy, rx, ry, segments, frameIndex, objId, wobble, pinch);
+        traceOrganicLoop(pts);
+
+        // Matte studio radial gradient (key light from upper-right)
+        const maxR = Math.max(rx, ry) * 1.35;
+        const lx = cx + rx * 0.34;
+        const ly = cy - ry * 0.36;
+        const grad = ctx.createRadialGradient(lx, ly, maxR * 0.08, cx - rx * 0.12, cy + ry * 0.15, maxR);
+        grad.addColorStop(0, colLight);
+        grad.addColorStop(0.55, colMid);
+        grad.addColorStop(1, colDark);
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        // Tactile fingerprint ridges
+        if (fingerprint) {
+          drawFingerprintTexture(cx - rx * 0.1, cy + ry * 0.05, Math.max(rx, ry), frameIndex, objId * 19, fpAlpha);
+        }
+
+        // Soft top-right studio rim highlight & bottom-left clay thickness bevel
+        ctx.save();
+        traceOrganicLoop(pts);
+        ctx.clip();
+
+        ctx.strokeStyle = `rgba(255, 248, 235, ${rimAlpha})`;
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.ellipse(cx - 2, cy + 2, rx * 0.97, ry * 0.97, 0, -Math.PI * 0.45, Math.PI * 0.12);
+        ctx.stroke();
+
+        ctx.strokeStyle = "rgba(38, 30, 26, 0.16)";
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        ctx.ellipse(cx + 3, cy - 3, rx * 0.98, ry * 0.98, 0, Math.PI * 0.55, Math.PI * 1.15);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      /**
+       * Draws an organic hand-sculpted clay rounded rectangle / plank
+       */
+      function drawClayRoundedBox(opts) {
+        const {
+          x, y, w, h, r = 24,
+          colLight, colMid, colDark,
+          frameIndex, objId,
+          wobble = 2.0,
+          fingerprint = true,
+          fpAlpha = 0.06
+        } = opts;
+
+        const pts = [];
+        const stepsPerSide = 4;
+        // Top edge
+        for (let i = 0; i <= stepsPerSide; i++) {
+          const u = i / stepsPerSide;
+          pts.push({
+            x: lerp(x + r, x + w - r, u) + snoise(objId + i, frameIndex) * wobble,
+            y: y + snoise(objId + i + 50, frameIndex) * wobble
+          });
+        }
+        // Right edge
+        for (let i = 0; i <= stepsPerSide; i++) {
+          const u = i / stepsPerSide;
+          pts.push({
+            x: x + w + snoise(objId + i + 100, frameIndex) * wobble,
+            y: lerp(y + r, y + h - r, u) + snoise(objId + i + 150, frameIndex) * wobble
+          });
+        }
+        // Bottom edge
+        for (let i = 0; i <= stepsPerSide; i++) {
+          const u = i / stepsPerSide;
+          pts.push({
+            x: lerp(x + w - r, x + r, u) + snoise(objId + i + 200, frameIndex) * wobble,
+            y: y + h + snoise(objId + i + 250, frameIndex) * wobble
+          });
+        }
+        // Left edge
+        for (let i = 0; i <= stepsPerSide; i++) {
+          const u = i / stepsPerSide;
+          pts.push({
+            x: x + snoise(objId + i + 300, frameIndex) * wobble,
+            y: lerp(y + h - r, y + r, u) + snoise(objId + i + 350, frameIndex) * wobble
+          });
+        }
+
+        traceOrganicLoop(pts);
+        const grad = ctx.createLinearGradient(x + w, y, x, y + h);
+        grad.addColorStop(0, colLight);
+        grad.addColorStop(0.5, colMid);
+        grad.addColorStop(1, colDark);
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        if (fingerprint) {
+          drawFingerprintTexture(x + w * 0.5, y + h * 0.5, Math.max(w, h) * 0.5, frameIndex, objId * 23, fpAlpha);
+        }
+
+        // Studio rim highlight on top edge
+        ctx.save();
+        traceOrganicLoop(pts);
+        ctx.clip();
+        ctx.strokeStyle = "rgba(255, 248, 235, 0.34)";
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(x + 8, y + 3);
+        ctx.lineTo(x + w - 8, y + 3);
+        ctx.stroke();
+
+        ctx.strokeStyle = "rgba(38, 30, 26, 0.18)";
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.moveTo(x + 6, y + h - 3);
+        ctx.lineTo(x + w - 6, y + h - 3);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 4. DIORAMA STAGE: WALL, MISTY MORNING WINDOW, CLOCK, SHELF & SUNBEAMS
+      // =========================================================================
+      function drawKitchenBackground(st, frameIndex) {
+        // Warm cream plaster clay wall with studio vignette
+        const wallGrad = ctx.createRadialGradient(W * 0.62, H * 0.28, 120, W * 0.5, H * 0.45, H * 0.85);
+        wallGrad.addColorStop(0, PAL.MORNING_GOLD);
+        wallGrad.addColorStop(0.45, PAL.CREAM_LIGHT);
+        wallGrad.addColorStop(0.85, PAL.CREAM_MID);
+        wallGrad.addColorStop(1, PAL.CREAM_SHADE);
+        ctx.fillStyle = wallGrad;
+        ctx.fillRect(0, 0, W, H);
+
+        // Subtle sculpted plaster texture ripples across wall
+        for (let i = 0; i < 16; i++) {
+          const px = hash1(i * 41 + 3) * W;
+          const py = hash1(i * 67 + 9) * (H * 0.72);
+          const pr = 90 + hash1(i * 19) * 140;
+          const pGrad = ctx.createRadialGradient(px, py, 10, px, py, pr);
+          pGrad.addColorStop(0, "rgba(255, 248, 235, 0.14)");
+          pGrad.addColorStop(1, "rgba(255, 248, 235, 0)");
+          ctx.fillStyle = pGrad;
+          ctx.beginPath();
+          ctx.arc(px, py, pr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // ---- MISTY MORNING ARCHED WINDOW (Left-Center Back Wall) ----
+        const winX = 110;
+        const winY = 230;
+        const winW = 470;
+        const winH = 620;
+
+        // Soft recess shadow around window frame
+        drawContactShadow(winX + winW * 0.5, winY + winH * 0.52, winW * 0.56, winH * 0.54, 0.24);
+
+        // Outer wooden clay window casing
+        drawClayRoundedBox({
+          x: winX - 24,
+          y: winY - 24,
+          w: winW + 48,
+          h: winH + 48,
+          r: 46,
+          colLight: PAL.WOOD_LIGHT,
+          colMid: PAL.WOOD_MID,
+          colDark: PAL.COFFEE_RICH,
+          frameIndex,
+          objId: 10,
+          wobble: 2.0
+        });
+
+        // Inner window glass pane (warm misty morning gradient, warming smoothly near loop end)
+        const loopWarmth = smoothstep(7.2, 8.0, st) * 0.18 + smoothstep(0.0, 1.0, 1 - st) * 0.18;
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(winX, winY, winW, winH, 32);
+        ctx.clip();
+
+        const skyGrad = ctx.createLinearGradient(winX, winY, winX + winW * 0.4, winY + winH);
+        skyGrad.addColorStop(0, "#FFF7DF");
+        skyGrad.addColorStop(0.5, PAL.MORNING_GLOW);
+        skyGrad.addColorStop(1, "#F7D399");
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(winX, winY, winW, winH);
+
+        // Soft glowing morning sun orb through mist
+        const sunX = winX + 345;
+        const sunY = winY + 145 + Math.sin((st / DURATION) * Math.PI * 2) * 10;
+        const sunGrad = ctx.createRadialGradient(sunX, sunY, 15, sunX, sunY, 165);
+        sunGrad.addColorStop(0, "rgba(255, 253, 242, 0.95)");
+        sunGrad.addColorStop(0.4, `rgba(242, 176, 78, ${0.42 + loopWarmth})`);
+        sunGrad.addColorStop(1, "rgba(242, 176, 78, 0)");
+        ctx.fillStyle = sunGrad;
+        ctx.beginPath();
+        ctx.arc(sunX, sunY, 165, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Distant soft blurred clay hills outside window
+        drawClayBlob({
+          cx: winX + 140,
+          cy: winY + 540,
+          rx: 250,
+          ry: 130,
+          colLight: "#E5C69B",
+          colMid: "#D4AE7E",
+          colDark: "#BA9263",
+          frameIndex,
+          objId: 11,
+          wobble: 1.5,
+          fingerprint: false,
+          rimAlpha: 0.2
+        });
+        drawClayBlob({
+          cx: winX + 360,
+          cy: winY + 565,
+          rx: 230,
+          ry: 120,
+          colLight: "#DCBA8E",
+          colMid: "#C9A172",
+          colDark: "#AD8456",
+          frameIndex,
+          objId: 12,
+          wobble: 1.5,
+          fingerprint: false,
+          rimAlpha: 0.2
+        });
+
+        // Misty morning fog overlay layer
+        const mistGrad = ctx.createLinearGradient(winX, winY + winH * 0.45, winX, winY + winH);
+        mistGrad.addColorStop(0, "rgba(255, 248, 232, 0.12)");
+        mistGrad.addColorStop(1, "rgba(255, 244, 222, 0.65)");
+        ctx.fillStyle = mistGrad;
+        ctx.fillRect(winX, winY + winH * 0.4, winW, winH * 0.6);
+
+        // Wooden clay window mullions (cross bars)
+        drawClayRoundedBox({
+          x: winX + winW * 0.5 - 14,
+          y: winY - 10,
+          w: 28,
+          h: winH + 20,
+          r: 10,
+          colLight: PAL.WOOD_LIGHT,
+          colMid: PAL.WOOD_MID,
+          colDark: PAL.COFFEE_RICH,
+          frameIndex,
+          objId: 13,
+          wobble: 1.4,
+          fingerprint: false
+        });
+        drawClayRoundedBox({
+          x: winX - 10,
+          y: winY + winH * 0.52 - 14,
+          w: winW + 20,
+          h: 28,
+          r: 10,
+          colLight: PAL.WOOD_LIGHT,
+          colMid: PAL.WOOD_MID,
+          colDark: PAL.COFFEE_RICH,
+          frameIndex,
+          objId: 14,
+          wobble: 1.4,
+          fingerprint: false
+        });
+        ctx.restore();
+
+        // Thick sculpted clay windowsill ledge
+        drawContactShadow(winX + winW * 0.5, winY + winH + 34, winW * 0.6, 26, 0.26);
+        drawClayRoundedBox({
+          x: winX - 42,
+          y: winY + winH + 6,
+          w: winW + 84,
+          h: 42,
+          r: 18,
+          colLight: PAL.WOOD_LIGHT,
+          colMid: PAL.WOOD_MID,
+          colDark: PAL.COFFEE_DARK,
+          frameIndex,
+          objId: 15,
+          wobble: 2.0
+        });
+
+        // ---- SMALL POTTED CLAY PLANT ON WINDOWSILL (Continuous 12fps Sway) ----
+        drawWindowsillPlant(winX + 86, winY + winH + 6, st, frameIndex);
+
+        // ---- MINIATURE WOODEN SPICE SHELF & CERAMIC JARS (Upper Right) ----
+        drawSpiceShelf(660, 560, frameIndex);
+
+        // ---- HANDCRAFTED PLASTICINE WALL CLOCK (Upper Right) ----
+        drawPlasticineWallClock(825, 315, st, frameIndex);
+      }
+
+      function drawWindowsillPlant(px, py, st, frameIndex) {
+        const sway = Math.sin((st / DURATION) * Math.PI * 4) * 0.14;
+        drawContactShadow(px, py + 2, 54, 14, 0.25);
+
+        // Three rounded terracotta clay leaves swaying gently
+        const leafAngles = [-0.45 + sway, 0.02 + sway * 1.2, 0.48 + sway * 0.9];
+        const leafLens = [68, 82, 64];
+        for (let i = 0; i < 3; i++) {
+          ctx.save();
+          ctx.translate(px + (i - 1) * 14, py - 58);
+          ctx.rotate(leafAngles[i]);
+          drawClayBlob({
+            cx: 0,
+            cy: -leafLens[i] * 0.5,
+            rx: 18,
+            ry: leafLens[i] * 0.55,
+            colLight: PAL.TEAL_LIGHT,
+            colMid: PAL.TEAL,
+            colDark: PAL.TEAL_DARK,
+            frameIndex,
+            objId: 20 + i,
+            wobble: 1.8,
+            fingerprint: true,
+            fpAlpha: 0.07
+          });
+          ctx.restore();
+        }
+
+        // Terracotta clay pot
+        drawClayBlob({
+          cx: px,
+          cy: py - 32,
+          rx: 42,
+          ry: 34,
+          colLight: PAL.TERRA_LIGHT,
+          colMid: PAL.TERRACOTTA,
+          colDark: PAL.TERRA_DARK,
+          frameIndex,
+          objId: 24,
+          wobble: 1.8,
+          pinch: -0.14
+        });
+        // Pot rim
+        drawClayRoundedBox({
+          x: px - 48,
+          y: py - 68,
+          w: 96,
+          h: 20,
+          r: 10,
+          colLight: PAL.TERRA_LIGHT,
+          colMid: PAL.TERRACOTTA,
+          colDark: PAL.TERRA_DARK,
+          frameIndex,
+          objId: 25,
+          wobble: 1.5,
+          fingerprint: false
+        });
+      }
+
+      function drawSpiceShelf(sx, sy, frameIndex) {
+        // Wall shadow under shelf
+        drawContactShadow(sx + 155, sy + 28, 175, 22, 0.22);
+
+        // Three tiny ceramic clay jars sitting on the shelf
+        // Jar 1: Ceramic Teal
+        drawContactShadow(sx + 62, sy - 2, 36, 10, 0.22);
+        drawClayBlob({
+          cx: sx + 62,
+          cy: sy - 46,
+          rx: 34,
+          ry: 46,
+          colLight: PAL.TEAL_LIGHT,
+          colMid: PAL.TEAL,
+          colDark: PAL.TEAL_DARK,
+          frameIndex,
+          objId: 31,
+          wobble: 1.6
+        });
+        drawClayRoundedBox({
+          x: sx + 38,
+          y: sy - 98,
+          w: 48,
+          h: 16,
+          r: 8,
+          colLight: PAL.WOOD_LIGHT,
+          colMid: PAL.WOOD_MID,
+          colDark: PAL.COFFEE_DARK,
+          frameIndex,
+          objId: 32,
+          wobble: 1.2,
+          fingerprint: false
+        });
+
+        // Jar 2: Terracotta Orange (taller)
+        drawContactShadow(sx + 155, sy - 2, 38, 10, 0.22);
+        drawClayBlob({
+          cx: sx + 155,
+          cy: sy - 56,
+          rx: 36,
+          ry: 56,
+          colLight: PAL.TERRA_LIGHT,
+          colMid: PAL.TERRACOTTA,
+          colDark: PAL.TERRA_DARK,
+          frameIndex,
+          objId: 33,
+          wobble: 1.6
+        });
+        drawClayRoundedBox({
+          x: sx + 130,
+          y: sy - 118,
+          w: 50,
+          h: 16,
+          r: 8,
+          colLight: PAL.GOLD_LIGHT,
+          colMid: PAL.GOLD,
+          colDark: PAL.GOLD_DARK,
+          frameIndex,
+          objId: 34,
+          wobble: 1.2,
+          fingerprint: false
+        });
+
+        // Jar 3: Cream & Coffee Bean jar
+        drawContactShadow(sx + 248, sy - 2, 34, 10, 0.22);
+        drawClayBlob({
+          cx: sx + 248,
+          cy: sy - 42,
+          rx: 32,
+          ry: 42,
+          colLight: PAL.CREAM_LIGHT,
+          colMid: PAL.CREAM_MID,
+          colDark: PAL.CREAM_SHADE,
+          frameIndex,
+          objId: 35,
+          wobble: 1.6
+        });
+        drawClayRoundedBox({
+          x: sx + 225,
+          y: sy - 90,
+          w: 46,
+          h: 15,
+          r: 7,
+          colLight: PAL.TERRACOTTA,
+          colMid: PAL.TERRA_DARK,
+          colDark: PAL.COFFEE_DARK,
+          frameIndex,
+          objId: 36,
+          wobble: 1.2,
+          fingerprint: false
+        });
+
+        // Wooden clay shelf plank
+        drawClayRoundedBox({
+          x: sx,
+          y: sy - 4,
+          w: 310,
+          h: 32,
+          r: 14,
+          colLight: PAL.WOOD_LIGHT,
+          colMid: PAL.WOOD_MID,
+          colDark: PAL.COFFEE_DARK,
+          frameIndex,
+          objId: 30,
+          wobble: 1.8
+        });
+      }
+
+      function drawPlasticineWallClock(cx, cy, st, frameIndex) {
+        // Beat 2 (2.2s - 3.5s): Clock alarm rings with exaggerated clay squash-stretch!
+        const isRinging = st >= 2.2 && st <= 3.5;
+        let sx = 1;
+        let sy = 1;
+        let rot = 0;
+        let bounceY = 0;
+
+        if (isRinging) {
+          const ringPhase = (st - 2.2) * Math.PI * 16;
+          const decay = 1 - smoothstep(2.9, 3.5, st);
+          const pulse = Math.sin(ringPhase) * decay;
+          sx = 1 + pulse * 0.14;
+          sy = 1 - pulse * 0.12;
+          rot = Math.cos(ringPhase * 0.5) * 0.16 * decay;
+          bounceY = -Math.abs(Math.sin(ringPhase * 0.5)) * 18 * decay;
+        }
+
+        ctx.save();
+        ctx.translate(cx, cy + bounceY);
+        ctx.rotate(rot);
+        ctx.scale(sx, sy);
+
+        // Soft wall contact shadow
+        drawContactShadow(0, 16, 126, 126, 0.24);
+
+        // Twin clay alarm bells on top
+        drawClayBlob({
+          cx: -78,
+          cy: -98,
+          rx: 32,
+          ry: 24,
+          colLight: PAL.TERRA_LIGHT,
+          colMid: PAL.TERRACOTTA,
+          colDark: PAL.TERRA_DARK,
+          frameIndex,
+          objId: 41,
+          wobble: 1.8,
+          fingerprint: false
+        });
+        drawClayBlob({
+          cx: 78,
+          cy: -98,
+          rx: 32,
+          ry: 24,
+          colLight: PAL.TERRA_LIGHT,
+          colMid: PAL.TERRACOTTA,
+          colDark: PAL.TERRA_DARK,
+          frameIndex,
+          objId: 42,
+          wobble: 1.8,
+          fingerprint: false
+        });
+
+        // Butter-gold outer plasticine clock rim (#F2B04E)
+        drawClayBlob({
+          cx: 0,
+          cy: 0,
+          rx: 118,
+          ry: 118,
+          colLight: PAL.GOLD_LIGHT,
+          colMid: PAL.GOLD,
+          colDark: PAL.GOLD_DARK,
+          frameIndex,
+          objId: 40,
+          segments: 18,
+          wobble: 2.5,
+          fpAlpha: 0.09
+        });
+
+        // Inner recessed cream clay dial face
+        drawClayBlob({
+          cx: 0,
+          cy: 0,
+          rx: 92,
+          ry: 92,
+          colLight: PAL.STEAM_LIGHT,
+          colMid: PAL.CREAM_LIGHT,
+          colDark: PAL.CREAM_MID,
+          frameIndex,
+          objId: 43,
+          segments: 16,
+          wobble: 1.8,
+          fpAlpha: 0.06
+        });
+
+        // 12 sculpted clay hour dots around the dial
+        for (let h = 0; h < 12; h++) {
+          const a = (h / 12) * Math.PI * 2 - Math.PI * 0.5;
+          const dist = 72;
+          const dotR = (h % 3 === 0) ? 7.5 : 4.5;
+          drawClayBlob({
+            cx: Math.cos(a) * dist,
+            cy: Math.sin(a) * dist,
+            rx: dotR,
+            ry: dotR,
+            colLight: h % 3 === 0 ? PAL.TERRACOTTA : PAL.WOOD_LIGHT,
+            colMid: h % 3 === 0 ? PAL.TERRA_DARK : PAL.WOOD_MID,
+            colDark: PAL.COFFEE_DARK,
+            frameIndex,
+            objId: 45 + h,
+            segments: 8,
+            wobble: 0.8,
+            fingerprint: false
+          });
+        }
+
+        // Clock hands: Ticking rapidly from 07:40 to 08:15 during 0.0s - 2.2s!
+        const tickProg = smoothstep(0.0, 2.15, st);
+        // Hour hand moves from ~7.66h to 8.25h (08:15)
+        const hourVal = lerp(7.6, 8.25, tickProg);
+        const minVal = lerp(36, 75, tickProg); // 36m -> 75m (wraps past 12 to :15)
+
+        const hourAngle = ((hourVal % 12) / 12) * Math.PI * 2 - Math.PI * 0.5;
+        const minAngle = ((minVal % 60) / 60) * Math.PI * 2 - Math.PI * 0.5;
+
+        // Minute hand (longer clay pointer)
+        ctx.save();
+        ctx.rotate(minAngle);
+        drawClayRoundedBox({
+          x: -5,
+          y: -6,
+          w: 66,
+          h: 12,
+          r: 6,
+          colLight: PAL.TEAL_LIGHT,
+          colMid: PAL.TEAL,
+          colDark: PAL.TEAL_DARK,
+          frameIndex,
+          objId: 58,
+          wobble: 1.0,
+          fingerprint: false
+        });
+        ctx.restore();
+
+        // Hour hand (shorter chunky clay pointer)
+        ctx.save();
+        ctx.rotate(hourAngle);
+        drawClayRoundedBox({
+          x: -5,
+          y: -7,
+          w: 46,
+          h: 14,
+          r: 7,
+          colLight: PAL.TERRA_LIGHT,
+          colMid: PAL.TERRACOTTA,
+          colDark: PAL.TERRA_DARK,
+          frameIndex,
+          objId: 59,
+          wobble: 1.0,
+          fingerprint: false
+        });
+        ctx.restore();
+
+        // Center clay pin
+        drawClayBlob({
+          cx: 0,
+          cy: 0,
+          rx: 12,
+          ry: 12,
+          colLight: PAL.GOLD_LIGHT,
+          colMid: PAL.GOLD,
+          colDark: PAL.GOLD_DARK,
+          frameIndex,
+          objId: 60,
+          segments: 10,
+          wobble: 1.0,
+          fingerprint: false
+        });
+
+        // Sculpted plasticine sound-wave arcs during alarm ring!
+        if (isRinging) {
+          const waveVis = Math.sin((st - 2.2) * Math.PI * 12);
+          for (let side of [-1, 1]) {
+            for (let w = 0; w < 2; w++) {
+              if (w === 1 && waveVis < 0) continue;
+              const rad = 136 + w * 28;
+              ctx.strokeStyle = w === 0 ? PAL.TERRACOTTA : PAL.GOLD;
+              ctx.lineWidth = 10;
+              ctx.lineCap = "round";
+              ctx.beginPath();
+              const baseA = side === -1 ? Math.PI * 1.18 : -Math.PI * 0.35;
+              ctx.arc(0, -15, rad, baseA, baseA + 0.52);
+              ctx.stroke();
+            }
+          }
+        }
+
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 5. FACELESS CLAY CHARACTER (ROBE, HEAD, GESTURES, JUMP, THUMBS-UP)
+      // =========================================================================
+      function drawFacelessCharacter(st, frameIndex) {
+        // Compute character pose parameters across the 4 narrative beats:
+        // 0.0-2.2s: Groggy slump over table, stirring empty mug
+        // 2.2-3.5s: Startled backward jolt + vertical squash-stretch bounce
+        // 3.5-6.2s: Grabs moka pot, pours coffee, quick gulp, joyful power-up leap!
+        // 6.2-8.0s: Lands firmly with clay satchel slung on, proud thumbs-up, eases to loop
+
+        let torsoX = 365;
+        let torsoY = 1230;
+        let torsoTilt = 0.24;     // Leaning forward groggily at start
+        let stretchX = 1.0;
+        let stretchY = 1.0;
+
+        let headOffsetX = 68;
+        let headOffsetY = -175;
+        let headTilt = 0.42;      // Drooping head downward at start
+
+        let leftArmAngle = 0.45;
+        let rightArmAngle = 0.52;
+        let rightHandTarget = { x: 645, y: 1295 }; // Holding spoon in mug
+        let leftHandTarget = { x: 465, y: 1325 };  // Resting on table
+
+        let holdingMoka = false;
+        let holdingMug = false;
+        let hasSatchel = false;
+        let thumbsUp = false;
+        let jumpOffsetY = 0;
+
+        if (st < 2.2) {
+          // Beat 1: Overslept & groggy slump
+          const breathe = Math.sin((st / 2.2) * Math.PI * 2);
+          const droop = smoothstep(0.0, 1.8, st);
+          torsoTilt = lerp(0.20, 0.31, droop) + breathe * 0.02;
+          headTilt = lerp(0.32, 0.52, droop) + breathe * 0.03;
+          headOffsetX = lerp(58, 84, droop);
+          headOffsetY = lerp(-182, -162, droop) + breathe * 4;
+          stretchX = 1.03;
+          stretchY = 0.97;
+
+          // Slow tired stirring motion in the teal mug
+          const stirAngle = st * Math.PI * 2.2;
+          rightHandTarget = {
+            x: 645 + Math.cos(stirAngle) * 14,
+            y: 1280 + Math.sin(stirAngle) * 6
+          };
+          leftHandTarget = { x: 450, y: 1332 };
+        } else if (st < 3.5) {
+          // Beat 2: Clock alarm ring! Comical backward jolt & taffy squash-stretch
+          const u = (st - 2.2) / 1.3;
+          const shockPop = easeOutBack(clamp(u * 2.4, 0, 1));
+          const bounce = Math.sin(u * Math.PI * 4) * Math.exp(-u * 2.8);
+
+          torsoX = lerp(365, 295, shockPop);
+          torsoTilt = lerp(0.31, -0.22, shockPop) - bounce * 0.08;
+          stretchX = 1 - bounce * 0.16;
+          stretchY = 1 + bounce * 0.22;
+
+          headOffsetX = lerp(84, -36, shockPop);
+          headOffsetY = lerp(-162, -218, shockPop) - Math.abs(bounce) * 28;
+          headTilt = lerp(0.52, -0.34, shockPop);
+
+          // Arms fly up in startled surprise!
+          leftHandTarget = {
+            x: 205 - bounce * 20,
+            y: 1090 - shockPop * 75 - bounce * 30
+          };
+          rightHandTarget = {
+            x: 420 + bounce * 25,
+            y: 1065 - shockPop * 85 - bounce * 30
+          };
+        } else if (st < 4.75) {
+          // Beat 3a: Grabs moka pot with both hands & pours glossy coffee into teal mug
+          const u = (st - 3.5) / 1.25;
+          const reach = smoothstep(0.0, 0.3, u);
+
+          torsoX = lerp(295, 370, reach);
+          torsoTilt = lerp(-0.22, 0.14, reach);
+          stretchX = 1.02;
+          stretchY = 0.99;
+
+          headOffsetX = lerp(-36, 46, reach);
+          headOffsetY = lerp(-218, -196, reach);
+          headTilt = lerp(-0.34, 0.22, reach); // Looking focused at the mug
+
+          holdingMoka = true;
+          // Hands hold tilted moka pot above mug
+          const pourWave = Math.sin(u * Math.PI * 4) * 5;
+          leftHandTarget = { x: 545, y: 1125 + pourWave };
+          rightHandTarget = { x: 605, y: 1155 + pourWave };
+        } else if (st < 5.35) {
+          // Beat 3b: Quick energetic gulp from the teal mug!
+          const u = (st - 4.75) / 0.6;
+          const gulpArc = Math.sin(u * Math.PI);
+
+          torsoX = 360;
+          torsoTilt = lerp(0.14, -0.14, gulpArc);
+          stretchX = 1 - gulpArc * 0.06;
+          stretchY = 1 + gulpArc * 0.08;
+
+          headOffsetX = lerp(46, -18, gulpArc);
+          headOffsetY = lerp(-196, -214, gulpArc);
+          headTilt = lerp(0.22, -0.36, gulpArc); // Head tilted back sipping
+
+          holdingMug = true;
+          rightHandTarget = {
+            x: lerp(645, 435, gulpArc),
+            y: lerp(1310, 1085, gulpArc)
+          };
+          leftHandTarget = {
+            x: lerp(545, 415, gulpArc),
+            y: lerp(1125, 1110, gulpArc)
+          };
+        } else if (st < 6.25) {
+          // Beat 3c: Joyful squash-and-stretch power-up leap with both fists pumped!
+          const u = (st - 5.35) / 0.9;
+          const jumpArc = Math.sin(u * Math.PI); // 0 -> 1 -> 0
+          jumpOffsetY = -jumpArc * 235;
+
+          // Anticipation squash at start, vertical stretch mid-air
+          const airStretch = Math.sin(u * Math.PI);
+          stretchX = 1 - airStretch * 0.14;
+          stretchY = 1 + airStretch * 0.19;
+
+          torsoX = lerp(360, 325, u);
+          torsoTilt = -0.05;
+          headOffsetX = -8;
+          headOffsetY = -215 - airStretch * 16;
+          headTilt = -0.14;
+
+          // Both plasticine fists pumped triumphantly high in the air!
+          leftHandTarget = {
+            x: 195,
+            y: 915 + jumpOffsetY
+          };
+          rightHandTarget = {
+            x: 455,
+            y: 905 + jumpOffsetY
+          };
+        } else {
+          // Beat 4 (6.25s - 8.0s): Lands firmly with satchel slung on, proud thumbs-up, then eases toward loop
+          const u = (st - 6.25) / 1.75;
+          const landImpact = Math.exp(-u * 7.5) * Math.cos(u * Math.PI * 5);
+          const loopEase = smoothstep(0.68, 1.0, u);
+
+          hasSatchel = true;
+          thumbsUp = u < 0.78;
+
+          torsoX = lerp(325, 365, loopEase);
+          torsoTilt = lerp(-0.04, 0.20, loopEase);
+          stretchX = 1 + landImpact * 0.14;
+          stretchY = 1 - landImpact * 0.12;
+
+          headOffsetX = lerp(-6, 58, loopEase);
+          headOffsetY = lerp(-212, -182, loopEase) + landImpact * 14;
+          headTilt = lerp(-0.08, 0.32, loopEase);
+
+          // Left hand rests proudly on satchel strap / hip
+          leftHandTarget = {
+            x: lerp(240, 445, loopEase),
+            y: lerp(1195, 1320, loopEase)
+          };
+
+          // Right hand gives an enthusiastic clay thumbs-up toward camera, then eases toward mug
+          rightHandTarget = {
+            x: lerp(495, 645, loopEase),
+            y: lerp(1095, 1280, loopEase)
+          };
+        }
+
+        // ---- DRAW CHARACTER BACK ARM ----
+        const shoulderLeftX = torsoX - 55;
+        const shoulderLeftY = torsoY - 85 + jumpOffsetY;
+        drawClayArm(
+          shoulderLeftX, shoulderLeftY,
+          leftHandTarget.x, leftHandTarget.y,
+          frameIndex, 101, false, false
+        );
+
+        // ---- DRAW TORSO (COZY TERRACOTTA-STRIPED PAJAMA ROBE) ----
+        ctx.save();
+        ctx.translate(torsoX, torsoY + jumpOffsetY);
+        ctx.rotate(torsoTilt);
+        ctx.scale(stretchX, stretchY);
+
+        // Soft shadow behind torso
+        drawContactShadow(0, 40, 145, 160, 0.22);
+
+        // Main rounded clay body in terracotta robe
+        drawClayBlob({
+          cx: 0,
+          cy: -45,
+          rx: 122,
+          ry: 158,
+          colLight: PAL.TERRA_LIGHT,
+          colMid: PAL.TERRACOTTA,
+          colDark: PAL.TERRA_DARK,
+          frameIndex,
+          objId: 100,
+          segments: 16,
+          wobble: 2.8,
+          pinch: 0.16,
+          fpAlpha: 0.08
+        });
+
+        // Cozy cream horizontal pajama stripes clipped inside the clay torso
+        const torsoPts = makeClayBlobPoints(0, -45, 122, 158, 16, frameIndex, 100, 2.8, 0.16);
+        ctx.save();
+        traceOrganicLoop(torsoPts);
+        ctx.clip();
+
+        for (let s = -140; s <= 90; s += 48) {
+          ctx.fillStyle = "rgba(239, 229, 213, 0.85)";
+          ctx.beginPath();
+          ctx.ellipse(0, s, 145, 11, 0.04, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Cream bathrobe lapel collar V-neck
+        drawClayBlob({
+          cx: 18,
+          cy: -165,
+          rx: 56,
+          ry: 62,
+          colLight: PAL.STEAM_LIGHT,
+          colMid: PAL.CREAM_LIGHT,
+          colDark: PAL.CREAM_MID,
+          frameIndex,
+          objId: 105,
+          wobble: 1.8,
+          fingerprint: false
+        });
+
+        // Sculpted clay satchel strap slung across chest in Beat 4!
+        if (hasSatchel) {
+          ctx.strokeStyle = PAL.COFFEE_DARK;
+          ctx.lineWidth = 28;
+          ctx.beginPath();
+          ctx.moveTo(-85, -185);
+          ctx.quadraticCurveTo(10, -55, 95, 75);
+          ctx.stroke();
+
+          ctx.strokeStyle = PAL.GOLD;
+          ctx.lineWidth = 22;
+          ctx.beginPath();
+          ctx.moveTo(-85, -187);
+          ctx.quadraticCurveTo(10, -57, 95, 73);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Satchel bag pouch hanging at hip in Beat 4
+        if (hasSatchel) {
+          drawClayRoundedBox({
+            x: 38,
+            y: 12,
+            w: 112,
+            h: 96,
+            r: 26,
+            colLight: PAL.WOOD_LIGHT,
+            colMid: PAL.WOOD_MID,
+            colDark: PAL.COFFEE_DARK,
+            frameIndex,
+            objId: 109,
+            wobble: 2.2
+          });
+          // Gold clay buckle clasp on satchel
+          drawClayBlob({
+            cx: 94,
+            cy: 56,
+            rx: 16,
+            ry: 16,
+            colLight: PAL.GOLD_LIGHT,
+            colMid: PAL.GOLD,
+            colDark: PAL.GOLD_DARK,
+            frameIndex,
+            objId: 110,
+            segments: 10,
+            wobble: 1.2,
+            fingerprint: false
+          });
+        }
+
+        // ---- STRICTLY FACELESS SMOOTH PEACH-TERRACOTTA CLAY HEAD ----
+        ctx.save();
+        ctx.translate(headOffsetX, headOffsetY);
+        ctx.rotate(headTilt);
+
+        // Soft neck contact shadow
+        drawContactShadow(0, 62, 56, 20, 0.24);
+
+        // Smooth rounded faceless clay head (NO eyes, NO nose, NO mouth!)
+        drawClayBlob({
+          cx: 0,
+          cy: 0,
+          rx: 76,
+          ry: 84,
+          colLight: PAL.PEACH_LIGHT,
+          colMid: PAL.PEACH_MID,
+          colDark: PAL.PEACH_DARK,
+          frameIndex,
+          objId: 102,
+          segments: 18,
+          wobble: 2.2,
+          pinch: 0.05,
+          fpAlpha: 0.075,
+          rimAlpha: 0.42
+        });
+
+        // Sculpted dark-coffee clay hair cap / tousled morning tuft on top-back of head
+        drawClayBlob({
+          cx: -14,
+          cy: -54,
+          rx: 68,
+          ry: 42,
+          colLight: PAL.WOOD_MID,
+          colMid: PAL.COFFEE_RICH,
+          colDark: PAL.COFFEE_DARK,
+          frameIndex,
+          objId: 103,
+          segments: 14,
+          wobble: 2.4,
+          fpAlpha: 0.08
+        });
+        // Cute sculpted cowlick curl on top of hair
+        drawClayBlob({
+          cx: -8,
+          cy: -92,
+          rx: 24,
+          ry: 16,
+          colLight: PAL.WOOD_MID,
+          colMid: PAL.COFFEE_RICH,
+          colDark: PAL.COFFEE_DARK,
+          frameIndex,
+          objId: 104,
+          segments: 10,
+          wobble: 2.0,
+          fingerprint: false
+        });
+
+        ctx.restore(); // end head
+        ctx.restore(); // end torso
+
+        // ---- DRAW FRONT ARM & GESTURE HAND ----
+        const shoulderRightX = torsoX + 42;
+        const shoulderRightY = torsoY - 78 + jumpOffsetY;
+        drawClayArm(
+          shoulderRightX, shoulderRightY,
+          rightHandTarget.x, rightHandTarget.y,
+          frameIndex, 106, true, thumbsUp
+        );
+
+        return {
+          holdingMoka,
+          holdingMug,
+          mokaPos: { x: 585, y: 1135 },
+          mugHoldPos: rightHandTarget
+        };
+      }
+
+      function drawClayArm(sx, sy, hx, hy, frameIndex, objId, isFront, thumbsUp) {
+        // Curved plasticine sleeve arm from shoulder to hand
+        const midX = (sx + hx) * 0.5 - 12;
+        const midY = (sy + hy) * 0.5 + 28;
+
+        ctx.save();
+        ctx.lineCap = "round";
+
+        // Soft shadow under sleeve
+        ctx.strokeStyle = "rgba(38, 30, 26, 0.22)";
+        ctx.lineWidth = 48;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy + 6);
+        ctx.quadraticCurveTo(midX, midY + 6, hx, hy + 6);
+        ctx.stroke();
+
+        // Terracotta clay sleeve
+        const armGrad = ctx.createLinearGradient(sx, sy, hx, hy);
+        armGrad.addColorStop(0, PAL.TERRACOTTA);
+        armGrad.addColorStop(1, isFront ? PAL.TERRA_LIGHT : PAL.TERRA_DARK);
+        ctx.strokeStyle = armGrad;
+        ctx.lineWidth = 44;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.quadraticCurveTo(midX, midY, hx, hy);
+        ctx.stroke();
+
+        // Cream bathrobe cuff at wrist
+        drawClayBlob({
+          cx: hx - (hx - midX) * 0.14,
+          cy: hy - (hy - midY) * 0.14,
+          rx: 24,
+          ry: 22,
+          colLight: PAL.STEAM_LIGHT,
+          colMid: PAL.CREAM_LIGHT,
+          colDark: PAL.CREAM_MID,
+          frameIndex,
+          objId: objId + 1,
+          segments: 10,
+          wobble: 1.5,
+          fingerprint: false
+        });
+
+        // Rounded plasticine peach hand
+        drawClayBlob({
+          cx: hx,
+          cy: hy,
+          rx: 25,
+          ry: 23,
+          colLight: PAL.PEACH_LIGHT,
+          colMid: PAL.PEACH_MID,
+          colDark: PAL.PEACH_DARK,
+          frameIndex,
+          objId: objId + 2,
+          segments: 12,
+          wobble: 1.6,
+          fingerprint: false
+        });
+
+        // Enthusiastic sculpted clay thumb pointing up in Beat 4!
+        if (thumbsUp) {
+          drawClayBlob({
+            cx: hx + 4,
+            cy: hy - 30,
+            rx: 11,
+            ry: 20,
+            colLight: PAL.PEACH_LIGHT,
+            colMid: PAL.PEACH_MID,
+            colDark: PAL.PEACH_DARK,
+            frameIndex,
+            objId: objId + 3,
+            segments: 10,
+            wobble: 1.4,
+            fingerprint: false
+          });
+        }
+
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 6. FOREGROUND MINIATURE WOODEN TABLETOP, MOKA POT, TEAL MUG & SATCHEL
+      // =========================================================================
+      function drawTableAndProps(st, frameIndex, charState) {
+        const tableTopY = 1350;
+
+        // Soft shadow cast by tabletop onto lower studio floor
+        ctx.fillStyle = "rgba(38, 30, 26, 0.35)";
+        ctx.fillRect(0, tableTopY + 110, W, H - (tableTopY + 110));
+
+        // Main sculpted clay wooden tabletop surface
+        drawClayRoundedBox({
+          x: -24,
+          y: tableTopY,
+          w: W + 48,
+          h: H - tableTopY + 30,
+          r: 36,
+          colLight: PAL.WOOD_LIGHT,
+          colMid: PAL.WOOD_MID,
+          colDark: PAL.COFFEE_DARK,
+          frameIndex,
+          objId: 200,
+          wobble: 2.2,
+          fpAlpha: 0.05
+        });
+
+        // Sculpted wood-grain clay ridges across tabletop
+        ctx.save();
+        ctx.strokeStyle = "rgba(59, 34, 18, 0.28)";
+        ctx.lineWidth = 5;
+        for (let g = 0; g < 6; g++) {
+          const gy = tableTopY + 55 + g * 85;
+          ctx.beginPath();
+          ctx.moveTo(20, gy);
+          ctx.bezierCurveTo(320, gy - 14, 720, gy + 16, W - 20, gy - 6);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // ---- CLAY MESSENGER SATCHEL ON RIGHT TABLE EDGE (Before 6.25s) ----
+        if (st < 6.25) {
+          const satchelX = 915;
+          const satchelY = tableTopY + 25;
+          drawContactShadow(satchelX, satchelY + 55, 95, 24, 0.3);
+          drawClayRoundedBox({
+            x: satchelX - 75,
+            y: satchelY - 45,
+            w: 145,
+            h: 105,
+            r: 26,
+            colLight: PAL.WOOD_LIGHT,
+            colMid: PAL.WOOD_MID,
+            colDark: PAL.COFFEE_DARK,
+            frameIndex,
+            objId: 205,
+            wobble: 2.0
+          });
+          drawClayBlob({
+            cx: satchelX - 4,
+            cy: satchelY + 8,
+            rx: 18,
+            ry: 16,
+            colLight: PAL.GOLD_LIGHT,
+            colMid: PAL.GOLD,
+            colDark: PAL.GOLD_DARK,
+            frameIndex,
+            objId: 206,
+            segments: 10,
+            wobble: 1.2,
+            fingerprint: false
+          });
+        }
+
+        // ---- SCULPTED MOKA POT (Rattles at 2.2-3.5s, Tilts & Pours at 3.5-4.75s) ----
+        let mokaX = 795;
+        let mokaY = tableTopY + 12;
+        let mokaRot = 0;
+
+        if (st >= 2.2 && st < 3.5) {
+          // Rattling rapidly in surprise!
+          const rattle = Math.sin((st - 2.2) * Math.PI * 24);
+          mokaX += rattle * 7;
+          mokaY -= Math.abs(rattle) * 8;
+          mokaRot = rattle * 0.08;
+        } else if (charState.holdingMoka) {
+          // Lifted and tilted over the teal mug to pour coffee
+          const u = (st - 3.5) / 1.25;
+          const lift = smoothstep(0.0, 0.25, u) * (1 - smoothstep(0.85, 1.0, u));
+          mokaX = lerp(795, 575, lift);
+          mokaY = lerp(tableTopY + 12, 1130, lift);
+          mokaRot = lerp(0, -0.78, lift);
+        }
+
+        // Trivet & contact shadow on table
+        drawContactShadow(795, tableTopY + 18, 76, 20, 0.3);
+        drawClayBlob({
+          cx: 795,
+          cy: tableTopY + 14,
+          rx: 66,
+          ry: 16,
+          colLight: PAL.TERRA_LIGHT,
+          colMid: PAL.TERRACOTTA,
+          colDark: PAL.TERRA_DARK,
+          frameIndex,
+          objId: 210,
+          segments: 12,
+          wobble: 1.5,
+          fingerprint: false
+        });
+
+        drawMokaPot(mokaX, mokaY, mokaRot, frameIndex);
+
+        // ---- GLOSSY STRETCHY COFFEE POUR RIBBON (3.75s - 4.65s) ----
+        if (st >= 3.75 && st <= 4.68) {
+          const pourU = (st - 3.75) / 0.93;
+          const streamThick = Math.sin(pourU * Math.PI) * 18 + 6;
+          drawCoffeeStream(512, 1138, 650, tableTopY - 38, streamThick, frameIndex);
+        }
+
+        // ---- CERAMIC TEAL MUG & CLAY SPOON ----
+        let mugX = 650;
+        let mugY = tableTopY + 28;
+        let mugRot = 0;
+
+        if (charState.holdingMug) {
+          const u = (st - 4.75) / 0.6;
+          const gulpArc = Math.sin(u * Math.PI);
+          mugX = lerp(650, 445, gulpArc);
+          mugY = lerp(tableTopY + 28, 1085, gulpArc);
+          mugRot = lerp(0, -0.45, gulpArc);
+        } else {
+          drawContactShadow(mugX, mugY + 8, 78, 22, 0.32);
+        }
+
+        // Coffee fill level rises from 0% to 100% during 3.8s - 4.65s
+        const fillLevel = st < 3.8 ? 0.08 : (st < 4.65 ? lerp(0.08, 0.92, (st - 3.8) / 0.85) : (st < 5.1 ? 0.92 : 0.62));
+        drawTealMug(mugX, mugY, mugRot, fillLevel, st < 2.2, st, frameIndex);
+      }
+
+      function drawMokaPot(mx, my, rot, frameIndex) {
+        ctx.save();
+        ctx.translate(mx, my);
+        ctx.rotate(rot);
+
+        // Black/coffee clay handle on right
+        drawClayRoundedBox({
+          x: 42,
+          y: -148,
+          w: 36,
+          h: 88,
+          r: 16,
+          colLight: PAL.WOOD_MID,
+          colMid: PAL.COFFEE_RICH,
+          colDark: PAL.COFFEE_DARK,
+          frameIndex,
+          objId: 215,
+          wobble: 1.5,
+          fingerprint: false
+        });
+
+        // Bottom boiler chamber (terracotta clay)
+        drawClayBlob({
+          cx: 0,
+          cy: -42,
+          rx: 56,
+          ry: 46,
+          colLight: PAL.TERRA_LIGHT,
+          colMid: PAL.TERRACOTTA,
+          colDark: PAL.TERRA_DARK,
+          frameIndex,
+          objId: 211,
+          segments: 12,
+          wobble: 2.0,
+          pinch: 0.14
+        });
+
+        // Center waist ring (butter gold)
+        drawClayRoundedBox({
+          x: -46,
+          y: -94,
+          w: 92,
+          h: 18,
+          r: 9,
+          colLight: PAL.GOLD_LIGHT,
+          colMid: PAL.GOLD,
+          colDark: PAL.GOLD_DARK,
+          frameIndex,
+          objId: 212,
+          wobble: 1.4,
+          fingerprint: false
+        });
+
+        // Upper octagonal collector chamber (warm cream clay)
+        drawClayBlob({
+          cx: 0,
+          cy: -142,
+          rx: 50,
+          ry: 52,
+          colLight: PAL.STEAM_LIGHT,
+          colMid: PAL.CREAM_LIGHT,
+          colDark: PAL.CREAM_MID,
+          frameIndex,
+          objId: 213,
+          segments: 12,
+          wobble: 2.0,
+          pinch: -0.12
+        });
+
+        // Spout on upper-left
+        drawClayBlob({
+          cx: -52,
+          cy: -168,
+          rx: 20,
+          ry: 14,
+          colLight: PAL.STEAM_LIGHT,
+          colMid: PAL.CREAM_LIGHT,
+          colDark: PAL.CREAM_MID,
+          frameIndex,
+          objId: 216,
+          segments: 8,
+          wobble: 1.4,
+          fingerprint: false
+        });
+
+        // Lid & top knob
+        drawClayBlob({
+          cx: 0,
+          cy: -192,
+          rx: 46,
+          ry: 14,
+          colLight: PAL.TERRA_LIGHT,
+          colMid: PAL.TERRACOTTA,
+          colDark: PAL.TERRA_DARK,
+          frameIndex,
+          objId: 214,
+          segments: 10,
+          wobble: 1.4,
+          fingerprint: false
+        });
+        drawClayBlob({
+          cx: 0,
+          cy: -210,
+          rx: 14,
+          ry: 12,
+          colLight: PAL.GOLD_LIGHT,
+          colMid: PAL.GOLD,
+          colDark: PAL.GOLD_DARK,
+          frameIndex,
+          objId: 217,
+          segments: 8,
+          wobble: 1.0,
+          fingerprint: false
+        });
+
+        ctx.restore();
+      }
+
+      function drawCoffeeStream(x0, y0, x1, y1, thickness, frameIndex) {
+        const wobble = snoise(301, frameIndex) * 8;
+        const cpX = lerp(x0, x1, 0.35) + wobble;
+        const cpY = lerp(y0, y1, 0.45);
+
+        ctx.save();
+        ctx.lineCap = "round";
+
+        // Rich glossy coffee brown clay ribbon (#5C3A21)
+        ctx.strokeStyle = PAL.COFFEE_RICH;
+        ctx.lineWidth = thickness;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.quadraticCurveTo(cpX, cpY, x1, y1);
+        ctx.stroke();
+
+        // Specular cream gloss highlight along the curved liquid clay stream
+        ctx.strokeStyle = "rgba(255, 243, 214, 0.55)";
+        ctx.lineWidth = Math.max(3, thickness * 0.26);
+        ctx.beginPath();
+        ctx.moveTo(x0 + 3, y0);
+        ctx.quadraticCurveTo(cpX + 3, cpY, x1 + 3, y1);
+        ctx.stroke();
+
+        // Splash droplets at mug entry
+        drawClayBlob({
+          cx: x1 - 14,
+          cy: y1 - 8,
+          rx: 7,
+          ry: 7,
+          colLight: PAL.WOOD_LIGHT,
+          colMid: PAL.COFFEE_RICH,
+          colDark: PAL.COFFEE_DARK,
+          frameIndex,
+          objId: 302,
+          segments: 8,
+          wobble: 1.5,
+          fingerprint: false
+        });
+        ctx.restore();
+      }
+
+      function drawTealMug(mx, my, rot, fillLevel, showSpoon, st, frameIndex) {
+        ctx.save();
+        ctx.translate(mx, my);
+        ctx.rotate(rot);
+
+        // Curved clay spoon resting inside mug during groggy start
+        if (showSpoon) {
+          const stirX = Math.cos(st * Math.PI * 2.2) * 10;
+          ctx.save();
+          ctx.translate(stirX, -98);
+          ctx.rotate(0.24);
+          drawClayRoundedBox({
+            x: -6,
+            y: -46,
+            w: 12,
+            h: 72,
+            r: 6,
+            colLight: PAL.GOLD_LIGHT,
+            colMid: PAL.GOLD,
+            colDark: PAL.GOLD_DARK,
+            frameIndex,
+            objId: 225,
+            wobble: 1.0,
+            fingerprint: false
+          });
+          ctx.restore();
+        }
+
+        // Ceramic teal handle on right (#2E7D8C)
+        ctx.strokeStyle = PAL.TEAL_DARK;
+        ctx.lineWidth = 22;
+        ctx.beginPath();
+        ctx.arc(54, -52, 28, -Math.PI * 0.45, Math.PI * 0.45);
+        ctx.stroke();
+
+        ctx.strokeStyle = PAL.TEAL_LIGHT;
+        ctx.lineWidth = 14;
+        ctx.beginPath();
+        ctx.arc(54, -54, 28, -Math.PI * 0.4, Math.PI * 0.35);
+        ctx.stroke();
+
+        // Mug body (ceramic teal clay)
+        drawClayBlob({
+          cx: 0,
+          cy: -54,
+          rx: 62,
+          ry: 58,
+          colLight: PAL.TEAL_LIGHT,
+          colMid: PAL.TEAL,
+          colDark: PAL.TEAL_DARK,
+          frameIndex,
+          objId: 220,
+          segments: 14,
+          wobble: 2.0,
+          pinch: -0.06,
+          fpAlpha: 0.08
+        });
+
+        // Mug top rim opening
+        drawClayBlob({
+          cx: 0,
+          cy: -102,
+          rx: 56,
+          ry: 16,
+          colLight: PAL.STEAM_LIGHT,
+          colMid: PAL.CREAM_LIGHT,
+          colDark: PAL.CREAM_SHADE,
+          frameIndex,
+          objId: 221,
+          segments: 12,
+          wobble: 1.4,
+          fingerprint: false
+        });
+
+        // Rich coffee surface inside mug opening
+        if (fillLevel > 0.1) {
+          const coffeeRx = lerp(34, 48, fillLevel);
+          const coffeeRy = lerp(8, 12, fillLevel);
+          drawClayBlob({
+            cx: 0,
+            cy: -100 + (1 - fillLevel) * 6,
+            rx: coffeeRx,
+            ry: coffeeRy,
+            colLight: PAL.WOOD_MID,
+            colMid: PAL.COFFEE_RICH,
+            colDark: PAL.COFFEE_DARK,
+            frameIndex,
+            objId: 222,
+            segments: 10,
+            wobble: 1.2,
+            fingerprint: false
+          });
+        }
+
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 7. 3D CLAY STEAM PUFFS, GOLDEN ENERGY STARS & STUDIO DUST MOTES
+      // =========================================================================
+      function drawClaySteamAndParticles(st, frameIndex) {
+        // 1. Chunky 3D-shaded white/cream clay steam balls rising from moka pot & mug
+        // Active strongly from 2.2s onward, and gently throughout the whole 8s loop
+        const mokaSteamActive = st >= 2.2 && st <= 4.8;
+        const mugSteamActive = st >= 4.4 || st < 2.2;
+
+        if (mokaSteamActive) {
+          for (let i = 0; i < 6; i++) {
+            const cycle = ((st - 2.2) * 1.4 + i * 0.24) % 1.4;
+            const u = cycle / 1.4;
+            const baseX = st >= 3.5 ? 565 : 755;
+            const baseY = st >= 3.5 ? 970 : 1140;
+            const sx = baseX + Math.sin(u * Math.PI * 2 + i) * 26 - u * 20;
+            const sy = baseY - u * 240;
+            const sr = Math.sin(u * Math.PI) * 28 + 6;
+
+            drawClayBlob({
+              cx: sx,
+              cy: sy,
+              rx: sr,
+              ry: sr * 0.92,
+              colLight: PAL.STEAM_LIGHT,
+              colMid: "#F2ECE1",
+              colDark: PAL.STEAM_SHADE,
+              frameIndex,
+              objId: 400 + i,
+              segments: 10,
+              wobble: 2.2,
+              fingerprint: false,
+              rimAlpha: 0.45
+            });
+          }
+        }
+
+        if (mugSteamActive) {
+          for (let i = 0; i < 4; i++) {
+            const cycle = (st * 0.85 + i * 0.35) % 1.4;
+            const u = cycle / 1.4;
+            const sx = 648 + Math.sin(u * Math.PI * 2 + i * 1.7) * 22;
+            const sy = 1235 - u * 195;
+            const sr = Math.sin(u * Math.PI) * (st >= 4.5 ? 24 : 15) + 4;
+
+            drawClayBlob({
+              cx: sx,
+              cy: sy,
+              rx: sr,
+              ry: sr * 0.9,
+              colLight: PAL.STEAM_LIGHT,
+              colMid: "#F2ECE1",
+              colDark: PAL.STEAM_SHADE,
+              frameIndex,
+              objId: 420 + i,
+              segments: 10,
+              wobble: 1.8,
+              fingerprint: false,
+              rimAlpha: 0.4
+            });
+          }
+        }
+
+        // 2. Hand-sculpted Butter-Gold Stars & Terracotta Sparkles (4.55s - 6.6s)
+        if (st >= 4.55 && st <= 6.65) {
+          const burstT = st - 4.55;
+          const starCount = 14;
+          for (let i = 0; i < starCount; i++) {
+            const spawn = hash1(i * 17 + 5) * 0.65;
+            const localT = burstT - spawn;
+            if (localT < 0 || localT > 1.45) continue;
+
+            const u = localT / 1.45;
+            const angle = -Math.PI * (0.18 + hash1(i * 29 + 11) * 0.64);
+            const speed = 260 + hash1(i * 43 + 3) * 260;
+            const originX = 635 + snoise(i, 9) * 40;
+            const originY = 1210;
+
+            const px = originX + Math.cos(angle) * speed * u;
+            const py = originY + Math.sin(angle) * speed * u + 120 * u * u;
+            const scale = Math.sin(u * Math.PI) * (0.75 + hash1(i * 13) * 0.55);
+            const rot = u * 2.4 + i;
+            const isGold = i % 3 !== 0;
+
+            drawSculptedClayStar(px, py, 28 * scale, rot, isGold, frameIndex, 500 + i);
+          }
+        }
+
+        // 3. Soft Diagonal Morning Sunbeams & Floating Studio Dust Motes (All 8 seconds)
+        ctx.save();
+        const beamGrad = ctx.createLinearGradient(240, 260, 860, 1480);
+        beamGrad.addColorStop(0, "rgba(255, 243, 214, 0.24)");
+        beamGrad.addColorStop(0.6, "rgba(242, 176, 78, 0.10)");
+        beamGrad.addColorStop(1, "rgba(242, 176, 78, 0)");
+        ctx.fillStyle = beamGrad;
+        ctx.beginPath();
+        ctx.moveTo(150, 260);
+        ctx.lineTo(540, 260);
+        ctx.lineTo(980, 1520);
+        ctx.lineTo(420, 1520);
+        ctx.closePath();
+        ctx.fill();
+
+        // Floating dust motes drifting smoothly through the sunbeam
+        for (let m = 0; m < 18; m++) {
+          const phase = (st / DURATION) * Math.PI * 2;
+          const baseX = 220 + hash1(m * 37 + 1) * 620;
+          const baseY = 320 + hash1(m * 53 + 7) * 1020;
+          const mx = baseX + Math.sin(phase + m * 1.3) * 22;
+          const my = baseY + Math.cos(phase + m * 0.9) * 18;
+          const mr = 3 + hash1(m * 19) * 4.5;
+          const alpha = 0.28 + 0.22 * Math.sin(phase * 2 + m);
+
+          ctx.fillStyle = `rgba(255, 248, 224, ${alpha})`;
+          ctx.beginPath();
+          ctx.arc(mx, my, mr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawSculptedClayStar(cx, cy, radius, rot, isGold, frameIndex, objId) {
+        if (radius <= 1) return;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rot);
+
+        // Build plump 5-point clay star vertices
+        const pts = [];
+        const spikes = 5;
+        for (let i = 0; i < spikes * 2; i++) {
+          const r = (i % 2 === 0) ? radius : radius * 0.48;
+          const a = (i / (spikes * 2)) * Math.PI * 2 - Math.PI * 0.5;
+          const wob = snoise(objId + i, frameIndex) * 1.6;
+          pts.push({
+            x: Math.cos(a) * (r + wob),
+            y: Math.sin(a) * (r + wob)
+          });
+        }
+
+        traceOrganicLoop(pts);
+        const grad = ctx.createRadialGradient(radius * 0.25, -radius * 0.25, 2, 0, 0, radius * 1.2);
+        if (isGold) {
+          grad.addColorStop(0, PAL.GOLD_LIGHT);
+          grad.addColorStop(0.6, PAL.GOLD);
+          grad.addColorStop(1, PAL.GOLD_DARK);
+        } else {
+          grad.addColorStop(0, PAL.TERRA_LIGHT);
+          grad.addColorStop(0.6, PAL.TERRACOTTA);
+          grad.addColorStop(1, PAL.TERRA_DARK);
+        }
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 8. MAIN DETERMINISTIC STOP-MOTION RENDERER: drawFrame(t)
+      // =========================================================================
+      function drawFrame(t) {
+        const safeT = Number.isFinite(t) ? t : 0;
+        const wrappedT = ((safeT % DURATION) + DURATION) % DURATION;
+
+        // Quantize strictly to 12fps stop-motion steps
+        const frameIndex = Math.floor(wrappedT * FPS);
+        const st = frameIndex / FPS;
+
+        ctx.clearRect(0, 0, W, H);
+
+        // 1. Miniature kitchen wall, misty morning window, plant, spice shelf & clock
+        drawKitchenBackground(st, frameIndex);
+
+        // 2. Faceless clay character in striped pajama robe
+        const charState = drawFacelessCharacter(st, frameIndex);
+
+        // 3. Foreground sculpted wooden tabletop, moka pot, coffee pour & teal mug
+        drawTableAndProps(st, frameIndex, charState);
+
+        // 4. 3D clay steam puffs, golden energy stars & studio sunbeam dust motes
+        drawClaySteamAndParticles(st, frameIndex);
+
+        // 5. Subtle tactile stop-motion vignette framing the miniature diorama
+        const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.42, W * 0.5, H * 0.5, H * 0.68);
+        vig.addColorStop(0, "rgba(38, 30, 26, 0)");
+        vig.addColorStop(1, "rgba(38, 30, 26, 0.22)");
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      // =========================================================================
+      // 9. EXPORT CONTRACT & REQUESTANIMATIONFRAME LOOP
+      // =========================================================================
+      window.drawFrame = drawFrame;
+      window.END = 8;
+
+      let startTime = null;
+      function animate(now) {
+        if (startTime === null) startTime = now;
+        const elapsed = ((now - startTime) / 1000) % window.END;
+        drawFrame(elapsed);
+        requestAnimationFrame(animate);
+      }
+
+      drawFrame(0);
+      window.ready = Promise.resolve();
+      requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>

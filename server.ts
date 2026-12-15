@@ -3229,7 +3229,7 @@ async function createServer() {
 "${prompt.trim()}"
 
 Pastikan kontras warna antara background (bgColor) dan teks utama (inkColor) sangat tinggi dan terbaca jelas (WCAG AA >= 4.5:1).
-Pilih pattern dari: "washi_sobekan", "modern_3d_soft", "popart_sunburst", "paper_grain", "dot_grid", "blueprint_grid", "retro_horizon", "hud_scan", "neon_tubes", "pixel_dither_lab", "clean_minimal", "brutalist_grid", "glass_aurora", "chalkboard_dust", "comic_halftone", "editorial_lines", "watercolor_wash", "pixel_arcade", "cel_speedlines", "ukiyoe_scroll", "wayang_siluet", "vintage_film", "crayon_pastel", "paper_lightbox", "notebook_sketch", "docu_noir".
+Pilih pattern dari: "washi_sobekan", "modern_3d_soft", "popart_sunburst", "paper_grain", "dot_grid", "blueprint_grid", "retro_horizon", "hud_scan", "neon_tubes", "pixel_dither_lab", "mixed_media_collage", "isometric_edu_3d", "clean_minimal", "brutalist_grid", "glass_aurora", "chalkboard_dust", "comic_halftone", "editorial_lines", "watercolor_wash", "pixel_arcade", "cel_speedlines", "ukiyoe_scroll", "wayang_siluet", "vintage_film", "crayon_pastel", "paper_lightbox", "notebook_sketch", "docu_noir".
 Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technical_line", "ui_card", "neon_glow", "continuous_line", "brutalist_hard", "glass_frost", "chalk_sketch", "pixel_box", "woodblock_frame".`,
         config: {
           systemInstruction: "Kamu adalah desainer visual Galore Motion. Buat palet warna harmonis berkarakter dan mudah dibaca di layar HP.",

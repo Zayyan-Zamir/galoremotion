@@ -253,6 +253,16 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
     activeStyle?.pattern === "pixel_dither_lab" ||
     /sains\s*pixel|science.*pixel|16-bit\s*pixel/i.test(activeStyle?.name || "");
 
+  const isMixedCollageStyle =
+    project.styleId === "mixed_collage" ||
+    activeStyle?.pattern === "mixed_media_collage" ||
+    /mixed\s*media|kolase\s*mixed/i.test(activeStyle?.name || "");
+
+  const isIsometricEduStyle =
+    project.styleId === "isometric_edu" ||
+    activeStyle?.pattern === "isometric_edu_3d" ||
+    /isometrik|isometric/i.test(activeStyle?.name || "");
+
   const styleBlock = buildStyleDirectiveBlock(project, activeStyle);
   const characterBlock = buildCharacterDirectiveBlock(project);
   const clayDirectorBlock = isClayShortMovie
@@ -291,6 +301,25 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
   2. **4×4 Bayer Ordered Dithering** untuk bayangan langit malam, kerucut cahaya lampu meja (\`#FFB84D\`), dan pendar monitor/tabung lab (\`#4DD2FF\` / \`#4CE680\`): gunakan pola titik checkerboard/Bayer deterministik daripada \`shadowBlur\` kabur.
   3. **Ritme Animasi 12fps**: gunakan \`const st = Math.floor(s.t * 12) / 12;\` (dan \`const tick = Math.floor(s.t * 12);\`) untuk siklus 2–4 frame pada bintang berkelip, gelembung labu Erlenmeyer, uap kopi, partikel bintang emas, serta gestur tokoh.
   4. **Tipografi Chunky Retro**: tulis label panggung & subtitle dengan font monospace tebal kotak tajam + drop shadow pixel \`#141020\` (tanpa blur lembut).`
+    : "";
+
+  const mixedCollageDirectorBlock = isMixedCollageStyle
+    ? `
+## Gaya Khusus: Kolase Mixed Media (Kertas Sobek, Koran, Masking Tape & Stop-Motion 8fps)
+- **Estetika Cut-Up Collage Taktil**: bangun adegan dari lapisan kertas konstruksi sobek (tepi bergerigi + pinggiran putih tipis \`#FAF6EC\` + bayangan lembut), potongan koran vintage (garis kolom teks tipis), kliping foto halftone majalah, dan kertas kado bermotif polkadot/garis/bintang untuk elemen aksen.
+- **Tempelan Masking Tape & Coretan Spidol**: gunakan pita masking tape krem semi-transparan bergerigi di sudut kartu/foto serta garis panah/lingkaran spidol merah (\`#E62229\`) yang bergetar tipis (\`line boil\`) untuk menyorot fokus.
+- **Pinggiran Stiker Putih & Stop-Motion 8fps**: beri outline putih tebal ala stiker die-cut pada karakter (\`s.char(...)\` maupun objek penting) serta benda utama, dan gunakan waktu bertahap \`const st = Math.floor(s.t * 8) / 8;\` untuk micro-jitter posisi/rotasi kertas agar terasa seperti animasi stop-motion kolase asli.
+- **Karakter Faceless**: jika memakai tokoh, kepala tetap polos mulus tanpa mata/hidung/mulut.`
+    : "";
+
+  const isometricEduDirectorBlock = isIsometricEduStyle
+    ? `
+## Gaya Khusus: Isometrik 3D Edukasi (Clean Explainer Diagram)
+- **Perspektif Isometrik 3D Datar Bersih**: gambar panggung berupa platform belah ketupat isometrik berketebalan (\`top face\` terang, \`left/right extruded sides\` lebih gelap) di atas latar hangat/senja/malam. Gambar bangunan, mesin, perangkat, atau objek utama dengan proyeksi isometrik sejati (\`dx, dy\` bersudut 30°) dengan warna blok bersih dan garis struktur tajam.
+- **Elemen UI Infografis Khas**:
+  - Kartu badge progres di kiri atas (\`#1E224B\`, baris segmen indikator aktif kuning \`#FACC15\`) + pil topik berwarna tegas (\`#252958\`, \`#E05A6D\`, \`#EA7E24\`).
+  - Panah alur putus-putus bergerak (\`setLineDash\` + \`lineDashOffset\`), callout angka/suhu berbingkai \`#FACC15\`, gelombang panas/aliran udara animatif, dan ringkasan checklist dengan centang hijau.
+- **Subtitle & Navigasi**: subtitle tebal putih dengan sorotan kata aktif kuning (\`#EAB308\`) + outline gelap tajam (\`#141020\`) serta titik paginasi minimalis di tepi bawah.`
     : "";
 
   const taskHeader =
@@ -339,6 +368,8 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
     clayDirectorBlock.trim(),
     neonLineDirectorBlock.trim(),
     sciencePixelDirectorBlock.trim(),
+    mixedCollageDirectorBlock.trim(),
+    isometricEduDirectorBlock.trim(),
   ]
     .filter(Boolean)
     .join("\n\n");

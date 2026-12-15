@@ -790,6 +790,97 @@ function drawBackground(
       }
     }
     ctx.restore();
+  } else if (style.pattern === "mixed_media_collage") {
+    ctx.save();
+    const mood = resolveEffectiveMood(style, scene, sceneIndex);
+    const spec =
+      mood === "night"
+        ? style.bgSpec?.night || { top: "#243630", bottom: "#141A16" }
+        : mood === "dusk"
+          ? style.bgSpec?.dusk || { top: "#F2E6CC", bottom: "#B8A995" }
+          : style.bgSpec?.paper || { top: "#88BDD4", bottom: "#F2E6CC" };
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, spec.top);
+    sky.addColorStop(1, spec.bottom);
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Torn-edge paper band near bottom & fibrous specks
+    const bandY = h * 0.72;
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    ctx.lineTo(0, bandY);
+    for (let x = 0; x <= w; x += Math.max(18, Math.round(w * 0.04))) {
+      const jag = Math.sin(x * 0.13 + sceneIndex) * 7 + Math.cos(x * 0.37) * 4;
+      ctx.lineTo(x, bandY + jag);
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.strokeStyle = "#FAF6EC";
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.fillStyle = mood === "night" ? "#2E4A3E" : "#4D8055";
+    ctx.globalAlpha = 0.28;
+    ctx.fill();
+
+    // Subtle cream masking tape corner strips + construction paper speckles
+    ctx.globalAlpha = 0.75;
+    ctx.save();
+    ctx.translate(w * 0.11, h * 0.08);
+    ctx.rotate(-0.45);
+    ctx.fillStyle = "rgba(238, 226, 186, 0.72)";
+    ctx.fillRect(-34, -9, 68, 18);
+    ctx.restore();
+
+    ctx.globalAlpha = 0.14;
+    ctx.fillStyle = mood === "night" ? "#FAF6EC" : "#24201B";
+    for (let i = 0; i < 24; i++) {
+      const sx = ((i * 83 + 17) % 94 + 3) * (w / 100);
+      const sy = ((i * 149 + 31) % 92 + 4) * (h / 100);
+      ctx.fillRect(sx, sy, 3, 2);
+    }
+    ctx.restore();
+  } else if (style.pattern === "isometric_edu_3d") {
+    ctx.save();
+    const mood = resolveEffectiveMood(style, scene, sceneIndex);
+    const spec =
+      mood === "night"
+        ? style.bgSpec?.night || { top: "#262247", bottom: "#17152B" }
+        : mood === "dusk"
+          ? style.bgSpec?.dusk || { top: "#746D99", bottom: "#948CB8" }
+          : style.bgSpec?.paper || { top: "#C9AD82", bottom: "#DFC6A1" };
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, spec.top);
+    grad.addColorStop(1, spec.bottom);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle isometric diamond grid lines
+    ctx.strokeStyle = mood === "night" ? "rgba(186, 230, 253, 0.08)" : "rgba(30, 34, 75, 0.07)";
+    ctx.lineWidth = 1.2;
+    const step = Math.max(48, Math.round(w * 0.12));
+    for (let offset = -h; offset < w + h; offset += step) {
+      ctx.beginPath();
+      ctx.moveTo(offset, 0);
+      ctx.lineTo(offset + h * 1.4, h);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(offset, h);
+      ctx.lineTo(offset + h * 1.4, 0);
+      ctx.stroke();
+    }
+
+    // Subtle isometric ground stage diamond glow
+    ctx.fillStyle = mood === "night" ? "rgba(69, 64, 115, 0.45)" : "rgba(255, 255, 255, 0.16)";
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5, h * 0.46);
+    ctx.lineTo(w * 0.9, h * 0.62);
+    ctx.lineTo(w * 0.5, h * 0.78);
+    ctx.lineTo(w * 0.1, h * 0.62);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
   } else if (style.pattern === "cel_speedlines") {
     ctx.save();
     const sky = ctx.createLinearGradient(0, 0, 0, h);
