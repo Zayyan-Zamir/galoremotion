@@ -289,6 +289,113 @@ function drawBackground(
       ctx.stroke();
     });
     ctx.restore();
+  } else if (style.pattern === "neon_tubes") {
+    ctx.save();
+    // Near-black wall gradient + subtle brick texture lines
+    const wallGrad = ctx.createLinearGradient(0, 0, 0, h);
+    wallGrad.addColorStop(0, "#090B14");
+    wallGrad.addColorStop(0.55, "#05060B");
+    wallGrad.addColorStop(1, "#030408");
+    ctx.fillStyle = wallGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle dark wall brick seams
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.04)";
+    ctx.lineWidth = 1;
+    const rowH = Math.max(24, Math.round(h * 0.04));
+    const colW = Math.max(40, Math.round(w * 0.16));
+    for (let r = 0; r * rowH < h; r++) {
+      const yy = r * rowH;
+      ctx.beginPath();
+      ctx.moveTo(0, yy);
+      ctx.lineTo(w, yy);
+      ctx.stroke();
+      const offset = r % 2 === 0 ? 0 : colW * 0.5;
+      for (let x = offset; x < w; x += colW) {
+        ctx.beginPath();
+        ctx.moveTo(x, yy);
+        ctx.lineTo(x, yy + rowH);
+        ctx.stroke();
+      }
+    }
+
+    // Multi-color wall bloom (hot pink, cyan, amber, violet)
+    ctx.globalCompositeOperation = "lighter";
+    const blooms: [number, number, number, string][] = [
+      [w * 0.18, h * 0.18, w * 0.45, "rgba(255, 46, 147, 0.14)"],
+      [w * 0.84, h * 0.28, w * 0.44, "rgba(0, 240, 255, 0.12)"],
+      [w * 0.22, h * 0.78, w * 0.4, "rgba(139, 92, 246, 0.12)"],
+      [w * 0.8, h * 0.82, w * 0.35, "rgba(245, 158, 11, 0.09)"],
+    ];
+    for (const [bx, by, br, bc] of blooms) {
+      const rg = ctx.createRadialGradient(bx, by, 2, bx, by, br);
+      rg.addColorStop(0, bc);
+      rg.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = rg;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // Helper: draw white-core neon glass tube
+    const drawNeonTubePath = (
+      color: string,
+      alpha: number,
+      tracePath: () => void
+    ) => {
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.globalAlpha = alpha;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 16;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      tracePath();
+      ctx.stroke();
+
+      ctx.shadowBlur = 4;
+      ctx.strokeStyle = "#FFFFFF";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      tracePath();
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const m = Math.min(w, h) * 0.055;
+    const arm = Math.min(w, h) * 0.11;
+    // Hot pink top-left neon tube
+    drawNeonTubePath("#FF2E93", 0.85, () => {
+      ctx.moveTo(m + arm, m * 1.6);
+      ctx.lineTo(m + 10, m * 1.6);
+      ctx.quadraticCurveTo(m, m * 1.6, m, m * 1.6 + 10);
+      ctx.lineTo(m, m * 1.6 + arm);
+    });
+    // Cyan top-right neon tube
+    drawNeonTubePath("#00F0FF", 0.85, () => {
+      ctx.moveTo(w - m - arm, m * 1.6);
+      ctx.lineTo(w - m - 10, m * 1.6);
+      ctx.quadraticCurveTo(w - m, m * 1.6, w - m, m * 1.6 + 10);
+      ctx.lineTo(w - m, m * 1.6 + arm);
+    });
+    // Violet bottom-left neon tube
+    drawNeonTubePath("#8B5CF6", 0.8, () => {
+      ctx.moveTo(m, h - m * 1.5 - arm);
+      ctx.lineTo(m, h - m * 1.5 - 10);
+      ctx.quadraticCurveTo(m, h - m * 1.5, m + 10, h - m * 1.5);
+      ctx.lineTo(m + arm, h - m * 1.5);
+    });
+
+    // One faulty flickering amber neon tube (deterministic time-based buzz)
+    const flickerWave = Math.sin(t * 17.3) * Math.sin(t * 29.1) + Math.sin(t * 5.7) * 0.4;
+    const faultyAlpha = flickerWave > 0.52 ? 0.18 : 0.88;
+    drawNeonTubePath("#F59E0B", faultyAlpha, () => {
+      ctx.moveTo(w - m, h - m * 1.5 - arm);
+      ctx.lineTo(w - m, h - m * 1.5 - 10);
+      ctx.quadraticCurveTo(w - m, h - m * 1.5, w - m - 10, h - m * 1.5);
+      ctx.lineTo(w - m - arm, h - m * 1.5);
+    });
+    ctx.restore();
   } else if (style.pattern === "modern_3d_soft") {
     ctx.save();
     const mood = resolveEffectiveMood(style, scene, sceneIndex);

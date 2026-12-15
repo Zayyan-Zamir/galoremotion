@@ -36,6 +36,10 @@ export function buildSceneImagePrompt(
   const moodDesc = MOOD_LABELS[scene.sceneMood || "auto"] || MOOD_LABELS.auto;
   const isShortMovie = project.contentType === "short_movie";
   const isClayStyle = project.styleId === "claymation" || /clay/i.test(activeStyle?.name || "");
+  const isNeonLineStyle =
+    project.styleId === "neon_line" ||
+    activeStyle?.pattern === "neon_tubes" ||
+    /neon\s*line/i.test(activeStyle?.name || "");
   const charSpec = resolveCharacterSpec(project);
 
   const styleName = project.artDirectorStyle?.name || activeStyle?.name || "Modern Editorial Motion";
@@ -109,6 +113,12 @@ export function buildSceneImagePrompt(
   } else if (charSpec.mode === "none") {
     lines.push(
       `Character Rule: No human characters — keep visuals clean and symbolic using expressive objects, icons, hands, or clean diorama props.`
+    );
+  }
+
+  if (isNeonLineStyle) {
+    lines.push(
+      `Neon Line Style Rule: Neon line art on a near-black wall background. Draw the entire scene as glowing glass neon tubes with bright white cores and vibrant colored bloom in hot pink (#FF2E93), cyan (#00F0FF), amber (#F59E0B), and violet (#8B5CF6), including any characters in the same neon-tube style (faceless).`
     );
   }
 

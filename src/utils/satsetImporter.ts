@@ -40,6 +40,7 @@ const VALID_PATTERNS: Set<PatternType> = new Set([
   "docu_noir",
   "modern_3d_soft",
   "popart_sunburst",
+  "neon_tubes",
 ]);
 
 const VALID_STROKES: Set<StrokeStyle> = new Set([
@@ -72,6 +73,7 @@ function normalizePattern(val: unknown, artHint = ""): PatternType {
   if (raw.includes("grid") || raw.includes("blueprint")) return "blueprint_grid";
   if (raw.includes("dot")) return "dot_grid";
   if (raw.includes("retro")) return "retro_horizon";
+  if (raw.includes("tube") || raw.includes("neon line") || artHint.includes("neon line")) return "neon_tubes";
   if (raw.includes("hud") || raw.includes("neon")) return "hud_scan";
   if (raw.includes("chalk")) return "chalkboard_dust";
   if (raw.includes("comic") || raw.includes("manga")) return "comic_halftone";

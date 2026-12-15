@@ -85,13 +85,15 @@ function StyleMiniThumb({ style }: { style: VisualStyle }) {
     const thumbSubtitle: SubtitleStyle =
       style.id === "sobekan"
         ? "stiker_kertas"
-        : style.id === "modern3d" ||
-            style.id === "popart" ||
-            style.id === "crayon" ||
-            style.id === "scribble3d" ||
-            style.id === "futuristik"
-          ? "kapsul_melayang"
-          : "handwritten";
+        : style.id === "neon_line"
+          ? "neon_pill"
+          : style.id === "modern3d" ||
+              style.id === "popart" ||
+              style.id === "crayon" ||
+              style.id === "scribble3d" ||
+              style.id === "futuristik"
+            ? "kapsul_melayang"
+            : "handwritten";
 
     renderMotionFrame(ctx, 180, 260, {
       scene: {

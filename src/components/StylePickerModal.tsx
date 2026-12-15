@@ -30,7 +30,7 @@ export const STYLE_CATEGORIES: StyleCategory[] = [
 export function getStyleCategories(st: VisualStyle): StyleCategory[] {
   if (st.isCustom) return ["Buatan Sendiri", "Rapi & Modern"];
   const cats: StyleCategory[] = [];
-  if (["sobekan", "papercut", "ukiyoe", "wayang", "rubberhose", "celanime", "minidoc", "editorial"].includes(st.id)) {
+  if (["sobekan", "papercut", "ukiyoe", "wayang", "rubberhose", "celanime", "minidoc", "editorial", "neon_line"].includes(st.id)) {
     cats.push("Cerita");
   }
   if (["popart", "mangapop", "crayon", "pixelrpg", "retro"].includes(st.id)) {
@@ -42,7 +42,7 @@ export function getStyleCategories(st: VisualStyle): StyleCategory[] {
   if (["watercolor", "lightbox", "oneline", "papercut"].includes(st.id)) {
     cats.push("Tenang & Lembut");
   }
-  if (["futuristik", "blueprint", "uiweb", "glassdark", "pixelrpg"].includes(st.id)) {
+  if (["futuristik", "blueprint", "uiweb", "glassdark", "pixelrpg", "neon_line"].includes(st.id)) {
     cats.push("Teknologi & Data");
   }
   if (["scribble3d", "crayon", "chalkboard", "sketchnote", "oneline", "watercolor"].includes(st.id)) {
@@ -98,13 +98,15 @@ export function StyleThumbCanvas({
     const thumbSubtitle: SubtitleStyle =
       style.id === "sobekan"
         ? "stiker_kertas"
-        : style.id === "modern3d" ||
-            style.id === "popart" ||
-            style.id === "crayon" ||
-            style.id === "scribble3d" ||
-            style.id === "futuristik"
-          ? "kapsul_melayang"
-          : "handwritten";
+        : style.id === "neon_line"
+          ? "neon_pill"
+          : style.id === "modern3d" ||
+              style.id === "popart" ||
+              style.id === "crayon" ||
+              style.id === "scribble3d" ||
+              style.id === "futuristik"
+            ? "kapsul_melayang"
+            : "handwritten";
 
     renderMotionFrame(ctx, width, height, {
       scene: {

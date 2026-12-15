@@ -34,7 +34,8 @@ export type PatternType =
   | "notebook_sketch"
   | "docu_noir"
   | "modern_3d_soft"
-  | "popart_sunburst";
+  | "popart_sunburst"
+  | "neon_tubes";
 
 export type StrokeStyle =
   | "hand_drawn"

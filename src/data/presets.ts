@@ -404,6 +404,25 @@ export const BUILTIN_STYLES: VisualStyle[] = [
       night: { top: "#1C2133", bottom: "#111421" },
     },
   },
+  {
+    id: "neon_line",
+    name: "Neon Line (Tabung)",
+    tagline: "Garis tabung neon menyala putih-inti & pendar pink, cyan, amber, violet di dinding gelap",
+    bgColor: "#06070D",
+    surfaceColor: "#0D101D",
+    inkColor: "#FFFFFF",
+    mutedColor: "#94A3B8",
+    accentColor: "#FF2E93",
+    secondaryColor: "#00F0FF",
+    pattern: "neon_tubes",
+    strokeStyle: "neon_glow",
+    isDark: true,
+    bgSpec: {
+      paper: { top: "#080A12", bottom: "#040509" },
+      dusk: { top: "#120B24", bottom: "#070510" },
+      night: { top: "#05060B", bottom: "#020306" },
+    },
+  },
 ];
 
 export const BUILTIN_CHARACTERS: CharacterPreset[] = [

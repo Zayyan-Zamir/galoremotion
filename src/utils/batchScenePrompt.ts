@@ -243,6 +243,11 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
     /clay/i.test(activeStyle?.name || "") ||
     /clay|short movie|film pendek/i.test(project.goal || "");
 
+  const isNeonLineStyle =
+    project.styleId === "neon_line" ||
+    activeStyle?.pattern === "neon_tubes" ||
+    /neon\s*line/i.test(activeStyle?.name || "");
+
   const styleBlock = buildStyleDirectiveBlock(project, activeStyle);
   const characterBlock = buildCharacterDirectiveBlock(project);
   const clayDirectorBlock = isClayShortMovie
@@ -253,6 +258,22 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
 - Estetika bahan tanah liat/plastisin 2D: bentuk membulat lembut dengan radialGradient matte, kilap tepi hangat (specular highlight halus di sisi datangnya cahaya), bayangan kontak lembut di lantai/meja diorama, serta panggung berlapis (dinding/jendela/jalan miniatur di belakang, tokoh & properti di tengah, bingkai cahaya/debu tipis di depan).
 - Ritme stop-motion 12fps: gunakan waktu bertahap \`const st = Math.floor(s.t * 12) / 12;\` untuk pose/gerakan tubuh karakter & micro squash-stretch halus agar terasa seperti animasi clay stop-motion asli, sementara gerak kamera/cahaya boleh tetap mulus atau bertahap halus.
 - Variasikan shot sinematik antar scene: Wide establishing shot (ruang/jalanan), Medium shot (tokoh & lawan main/properti), Close-up (tangan clay memegang benda penting), Low-angle atau Over-the-shoulder.`
+    : "";
+
+  const neonLineDirectorBlock = isNeonLineStyle
+    ? `
+## Gaya Khusus: Neon Line (Tabung Neon Menyala di Dinding Gelap)
+- Latar belakang NYARIS HITAM (\`#05060B\`–\`#0B0E1A\`) dengan tekstur dinding gelap tipis & pendar cahaya ambient lembut (abaikan latar terang; semua scene wajib gelap agar tabung neon bersinar kuat).
+- SELURUH ADEGAN digambar seperti tabung kaca neon yang menyala di dinding gelap: latar/ruangan, meja/benda, ikon, efek partikel, hingga karakter (bila tidak memakai \`s.char\`) WAJIB digambar dengan gaya garis tabung neon yang sama — hindari kotak kartu bertumpuk atau blok isi datar yang kaku.
+- Teknik WAJIB White-Core + Colored Bloom:
+  1. Pakai palet 4 warna neon utama: **Hot Pink (\`#FF2E93\`)**, **Cyan (\`#00F0FF\`)**, **Amber (\`#F59E0B\`)**, dan **Violet (\`#8B5CF6\`)** (selaraskan dengan \`s.palette\`).
+  2. Gambar tiap kelompok garis sewarna dengan 2 lapis: lapis luar \`ctx.globalCompositeOperation = "lighter"\`, \`ctx.shadowColor = warnaNeon\`, \`ctx.shadowBlur = 18\`, \`lineWidth\` tebal (~5–7px); lalu lapis dalam **inti putih terang (\`#FFFFFF\`)** lebih tipis (~1.8–2.5px) tanpa blur berlebih agar tampak persis seperti tabung gas neon menyala!
+  3. Untuk menjaga 30fps mulus, gabungkan beberapa garis sewarna ke satu \`ctx.beginPath()\` sebelum \`ctx.stroke()\` agar total pemanggilan \`shadowBlur\` tetap <= 12 per frame.
+- Efek khas wajib:
+  - **Trace-on di detik pertama**: gunakan \`ctx.setLineDash\` + \`lineDashOffset\` (atau panjang bertahap dari \`s.t\`) sehingga garis tabung neon tampak menyala/tergambar masuk dalam ~0,8 detik awal, tetapi Frame 0 (\`s.t === 0\`) sudah terlihat bergerak & berfokus pada subjek utama.
+  - **Satu tabung berkedip (faulty sign)**: pilih tepat 1 elemen neon aksen/latar yang berkedip realistis secara deterministik pakai \`s.t\` & \`s.rand\` (mis. \`const flicker = Math.sin(s.t * 19) * Math.sin(s.t * 7.3) > 0.55 ? 0.18 : 1;\`), tanpa membuat angka penting atau teks utama ikut hilang.
+  - **Segala sesuatu terus bergerak**: jaga napas halus objek, partikel pendar lembut, kilau lampu, atau gerak kamera lambat — tidak boleh ada frame yang membeku total kecuali jeda dramatis singkat.
+  - **Keterbacaan & Karakter**: angka/label penting wajib tetap terbaca jelas di setiap frame; karakter kustom tetap WAJIB FACELESS (siluet tabung neon tanpa mata/mulut); subtitle tampil besar putih bersih dengan outline gelap tajam, tidak menutupi wajah/kepala tokoh.`
     : "";
 
   const taskHeader =
@@ -295,7 +316,12 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
     .join("\n\n");
 
   const staticContractBlock = buildStaticUniversalContractBlock();
-  const projectSpecBlock = [styleBlock, characterBlock.trim(), clayDirectorBlock.trim()]
+  const projectSpecBlock = [
+    styleBlock,
+    characterBlock.trim(),
+    clayDirectorBlock.trim(),
+    neonLineDirectorBlock.trim(),
+  ]
     .filter(Boolean)
     .join("\n\n");
 
