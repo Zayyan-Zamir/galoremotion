@@ -157,13 +157,67 @@ async function generateTextWithRetry(
 }
 
 const CLAUDE_ADVANCED_TOKENS_PER_SCENE = 100;
+const DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5";
+const CLAUDE_FALLBACK_MODELS = [
+  "claude-sonnet-5-5",
+  "claude-sonnet-4-6",
+  "claude-haiku-5-5",
+  "claude-opus-5-5",
+];
+
+let cachedDiscoveredClaudeModels: {
+  keyHint: string;
+  fetchedAt: number;
+  models: string[];
+} | null = null;
 
 function getAnthropicApiKey(): string {
   return (process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_API_KEY || "").trim();
 }
 
 function getConfiguredClaudeModel(): string {
-  return (process.env.CLAUDE_MODEL || process.env.ANTHROPIC_MODEL || "claude-sonnet-4-20250514").trim();
+  return (process.env.CLAUDE_MODEL || process.env.ANTHROPIC_MODEL || DEFAULT_CLAUDE_MODEL).trim();
+}
+
+async function discoverAvailableClaudeModels(apiKey: string): Promise<string[]> {
+  const keyHint = apiKey.slice(-6);
+  const now = Date.now();
+  if (
+    cachedDiscoveredClaudeModels &&
+    cachedDiscoveredClaudeModels.keyHint === keyHint &&
+    now - cachedDiscoveredClaudeModels.fetchedAt < 15 * 60 * 1000
+  ) {
+    return cachedDiscoveredClaudeModels.models;
+  }
+
+  try {
+    const resp = await fetch("https://api.anthropic.com/v1/models?limit=50", {
+      method: "GET",
+      headers: {
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!resp.ok) return [];
+    const data = (await resp.json()) as { data?: { id?: string }[] };
+    const ids = (data.data || [])
+      .map((item) => (typeof item?.id === "string" ? item.id.trim() : ""))
+      .filter((id) => id.startsWith("claude-"));
+
+    const tierScore = (id: string) => {
+      if (id.includes("sonnet")) return 0;
+      if (id.includes("opus")) return 1;
+      if (id.includes("haiku")) return 2;
+      return 3;
+    };
+
+    const sorted = [...ids].sort((a, b) => tierScore(a) - tierScore(b));
+    cachedDiscoveredClaudeModels = { keyHint, fetchedAt: now, models: sorted };
+    return sorted;
+  } catch {
+    return [];
+  }
 }
 
 class ClaudeApiError extends Error {
@@ -202,16 +256,10 @@ async function generateClaudeWithRetry(params: {
   }
 
   const customModel = (process.env.CLAUDE_MODEL || process.env.ANTHROPIC_MODEL || "").trim();
-  const candidateModels = customModel
-    ? Array.from(
-        new Set([
-          customModel,
-          "claude-sonnet-4-20250514",
-          "claude-3-7-sonnet-latest",
-          "claude-3-5-sonnet-latest",
-        ])
-      )
-    : ["claude-sonnet-4-20250514", "claude-3-7-sonnet-latest", "claude-3-5-sonnet-latest"];
+  const candidateModels = Array.from(
+    new Set([customModel, ...CLAUDE_FALLBACK_MODELS].filter(Boolean))
+  );
+  let discoveredAppended = false;
 
   const systemPayload: string | ClaudeSystemBlock[] =
     params.systemBlocks && params.systemBlocks.length > 0
@@ -231,7 +279,6 @@ async function generateClaudeWithRetry(params: {
 
   for (let i = 0; i < candidateModels.length; i++) {
     const model = candidateModels[i];
-    const isLastModel = i === candidateModels.length - 1;
 
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -285,7 +332,16 @@ async function generateClaudeWithRetry(params: {
           }
           if (resp.status === 404 || parsed?.error?.type === "not_found_error") {
             lastErr = new ClaudeApiError(404, `Model Claude "${model}" tidak ditemukan.`);
-            break; // try next fallback model
+            if (!discoveredAppended) {
+              discoveredAppended = true;
+              const discovered = await discoverAvailableClaudeModels(apiKey);
+              for (const id of discovered) {
+                if (!candidateModels.includes(id)) {
+                  candidateModels.push(id);
+                }
+              }
+            }
+            break; // try next fallback or discovered model
           }
           if (resp.status === 429 || resp.status === 529 || resp.status >= 500) {
             lastErr = new ClaudeApiError(
@@ -328,6 +384,7 @@ async function generateClaudeWithRetry(params: {
           await sleep(700);
           continue;
         }
+        const isLastModel = i === candidateModels.length - 1 && discoveredAppended;
         if (isLastModel) {
           throw err;
         }
