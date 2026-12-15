@@ -1060,6 +1060,11 @@ export function StepPreviewExport({
                 {BATCH_SIZE_OPTIONS.find((o) => o.value === batchSize)?.hint}
               </strong>
             </p>
+            {motionAiEngine === "claude" && batchSize > 2 && (
+              <p className="mt-1 text-[10px] font-bold text-[#facc15]">
+                💡 Tips Claude: pilih 1 atau 2 scene agar generate lebih cepat dan bebas timeout.
+              </p>
+            )}
 
             {/* Progress Bar */}
             <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#070912]">
@@ -1099,6 +1104,20 @@ export function StepPreviewExport({
                   const fixParts = splitPromptIntoTwoParts(fixPrompt);
                   return (
                     <div className="space-y-1.5">
+                      {/524|timeout|terlalu lama/i.test(batchError) && (
+                        <button
+                          type="button"
+                          disabled={runningBatchIdx !== null || isGeneratingAllBatches}
+                          onClick={() => {
+                            onUpdateProject({ sceneBatchSize: 1 });
+                            handleGenerateBatchAi(failedBatchCtx.startIdx, 1, failedBatchCtx.startIdx);
+                          }}
+                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#22ff88]/60 bg-[#22ff88]/15 px-2.5 py-1.5 text-[11px] font-extrabold text-[#22ff88] transition hover:bg-[#22ff88] hover:text-[#060913] disabled:opacity-50"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          Ubah ke 1 Scene & Coba Lagi (Paling Cepat & Aman)
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={runningBatchIdx !== null || isGeneratingAllBatches}

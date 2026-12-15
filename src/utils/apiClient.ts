@@ -7,9 +7,9 @@ async function parseJsonResponse<T>(res: Response): Promise<T> {
   }
 
   if (trimmed.startsWith("<")) {
-    if (res.status === 502 || res.status === 503 || res.status === 504) {
+    if (res.status === 502 || res.status === 503 || res.status === 504 || res.status === 524) {
       throw new Error(
-        "Server membutuhkan waktu terlalu lama atau sedang padat. Silakan coba lagi."
+        "Server membutuhkan waktu terlalu lama (timeout gateway 524). Untuk Claude Pro, coba ubah 'Scene per kirim' menjadi 1 atau 2 scene agar proses generate jauh lebih cepat."
       );
     }
     throw new Error(

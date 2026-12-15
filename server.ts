@@ -160,8 +160,8 @@ const CLAUDE_ADVANCED_TOKENS_PER_SCENE = 100;
 const DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5";
 const CLAUDE_FALLBACK_MODELS = [
   "claude-sonnet-5-5",
-  "claude-sonnet-4-6",
   "claude-haiku-5-5",
+  "claude-sonnet-4-6",
   "claude-opus-5-5",
 ];
 
@@ -207,8 +207,8 @@ async function discoverAvailableClaudeModels(apiKey: string): Promise<string[]> 
 
     const tierScore = (id: string) => {
       if (id.includes("sonnet")) return 0;
-      if (id.includes("opus")) return 1;
-      if (id.includes("haiku")) return 2;
+      if (id.includes("haiku")) return 1;
+      if (id.includes("opus")) return 2;
       return 3;
     };
 
@@ -260,6 +260,7 @@ async function generateClaudeWithRetry(params: {
     new Set([customModel, ...CLAUDE_FALLBACK_MODELS].filter(Boolean))
   );
   let discoveredAppended = false;
+  let allowOutputConfig = true;
 
   const systemPayload: string | ClaudeSystemBlock[] =
     params.systemBlocks && params.systemBlocks.length > 0
@@ -282,6 +283,16 @@ async function generateClaudeWithRetry(params: {
 
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
+        const requestPayload: Record<string, unknown> = {
+          model,
+          max_tokens: maxTokens,
+          system: systemPayload,
+          messages: [{ role: "user", content: params.prompt }],
+        };
+        if (allowOutputConfig) {
+          requestPayload.output_config = { effort: "low" };
+        }
+
         const resp = await fetch("https://api.anthropic.com/v1/messages", {
           method: "POST",
           headers: {
@@ -289,13 +300,8 @@ async function generateClaudeWithRetry(params: {
             "anthropic-version": "2023-06-01",
             "content-type": "application/json",
           },
-          body: JSON.stringify({
-            model,
-            max_tokens: maxTokens,
-            system: systemPayload,
-            messages: [{ role: "user", content: params.prompt }],
-          }),
-          signal: AbortSignal.timeout(95000),
+          body: JSON.stringify(requestPayload),
+          signal: AbortSignal.timeout(60000),
         });
 
         const rawBody = await resp.text();
@@ -317,6 +323,10 @@ async function generateClaudeWithRetry(params: {
 
         if (!resp.ok) {
           const apiMsg = String(parsed?.error?.message || `Claude HTTP ${resp.status}`);
+          if (resp.status === 400 && allowOutputConfig && /output_config|extra fields/i.test(apiMsg)) {
+            allowOutputConfig = false;
+            continue;
+          }
           if (resp.status === 401 || resp.status === 403) {
             throw new ClaudeApiError(
               403,
@@ -377,6 +387,17 @@ async function generateClaudeWithRetry(params: {
       } catch (err) {
         if (err instanceof ClaudeApiError && (err.status === 403 || err.status === 402 || err.status === 400)) {
           throw err;
+        }
+        if (
+          err instanceof Error &&
+          (err.name === "TimeoutError" ||
+            err.name === "AbortError" ||
+            /timeout|aborted/i.test(err.message))
+        ) {
+          throw new ClaudeApiError(
+            504,
+            "Claude membutuhkan waktu lebih dari 60 detik untuk memproses batch ini. Coba kurangi 'Scene per kirim' menjadi 1 atau 2 scene agar proses generate jauh lebih cepat."
+          );
         }
         lastErr = err;
         if (attempt === 0 && isTransientError(err)) {
