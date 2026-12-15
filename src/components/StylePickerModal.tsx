@@ -2,6 +2,7 @@ import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Check, FileUp, Loader2, Pause, Play, Sparkles, Wand2, X } from "lucide-react";
 import { BUILTIN_STYLES } from "../data/presets";
 import { renderMotionFrame } from "../engine/canvasRenderer";
+import { renderStyleShowcasePreview } from "../engine/styleShowcasePreview";
 import { ArtDirectorSpec, Illustration2dId, MotionProject, SubtitleStyle, VisualStyle } from "../types/motion";
 import { postJson } from "../utils/apiClient";
 import { parseImportedMotionJson } from "../utils/satsetImporter";
@@ -30,7 +31,7 @@ export const STYLE_CATEGORIES: StyleCategory[] = [
 export function getStyleCategories(st: VisualStyle): StyleCategory[] {
   if (st.isCustom) return ["Buatan Sendiri", "Rapi & Modern"];
   const cats: StyleCategory[] = [];
-  if (["sobekan", "papercut", "ukiyoe", "wayang", "rubberhose", "celanime", "minidoc", "editorial", "neon_line"].includes(st.id)) {
+  if (["sobekan", "papercut", "ukiyoe", "wayang", "rubberhose", "celanime", "minidoc", "editorial", "neon_line", "science_pixel"].includes(st.id)) {
     cats.push("Cerita");
   }
   if (["popart", "mangapop", "crayon", "pixelrpg", "retro"].includes(st.id)) {
@@ -42,7 +43,7 @@ export function getStyleCategories(st: VisualStyle): StyleCategory[] {
   if (["watercolor", "lightbox", "oneline", "papercut"].includes(st.id)) {
     cats.push("Tenang & Lembut");
   }
-  if (["futuristik", "blueprint", "uiweb", "glassdark", "pixelrpg", "neon_line"].includes(st.id)) {
+  if (["futuristik", "blueprint", "uiweb", "glassdark", "pixelrpg", "neon_line", "science_pixel"].includes(st.id)) {
     cats.push("Teknologi & Data");
   }
   if (["scribble3d", "crayon", "chalkboard", "sketchnote", "oneline", "watercolor"].includes(st.id)) {
@@ -133,6 +134,15 @@ export function StyleThumbCanvas({
     const photoUrls: string[] = [];
 
     const drawAtElapsed = (elapsedSec: number) => {
+      const showcase = renderStyleShowcasePreview(ctx, width, height, style, elapsedSec);
+      if (showcase.handled) {
+        if (animated) {
+          const loopT = ((elapsedSec % showcase.durationSec) + showcase.durationSec) % showcase.durationSec;
+          progressBarCbRef.current?.((loopT / showcase.durationSec) * 100);
+        }
+        return;
+      }
+
       const cycleSec = 5.0;
       const loopT = ((elapsedSec % cycleSec) + cycleSec) % cycleSec;
       const beatIndex = loopT < 2.5 ? 0 : 1;
@@ -192,13 +202,20 @@ export function StyleThumbCanvas({
       }
     };
 
+    const isShowcase =
+      style.id === "science_pixel" ||
+      style.id === "neon_line" ||
+      style.pattern === "pixel_dither_lab" ||
+      style.pattern === "neon_tubes";
+    const stillSec = isShowcase ? 4.2 : 1.4;
+
     if (!animated) {
-      drawAtElapsed(1.4);
+      drawAtElapsed(stillSec);
       return;
     }
 
     if (paused) {
-      drawAtElapsed(1.4);
+      drawAtElapsed(stillSec);
       return;
     }
 

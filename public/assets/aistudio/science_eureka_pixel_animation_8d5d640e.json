@@ -1,0 +1,279 @@
+{
+  "project": "Late-Night Science Eureka! (16-Bit Pixel Art)",
+  "version": "1.0.0",
+  "theme": "education_science",
+  "canvas": {
+    "logical_width": 180,
+    "logical_height": 320,
+    "scale_factor": 6,
+    "output_width": 1080,
+    "output_height": 1920,
+    "aspect_ratio": "9:16",
+    "image_smoothing": false
+  },
+  "timing": {
+    "duration_seconds": 8,
+    "fps": 12,
+    "total_frames": 96,
+    "loop": true,
+    "export_api": {
+      "draw_function": "window.drawFrame(t)",
+      "end_marker": "window.END = 8",
+      "ready_promise": "window.ready"
+    }
+  },
+  "visual_style": {
+    "palette_count": 16,
+    "palette": [
+      {
+        "index": 0,
+        "name": "outline_black",
+        "hex": "#141020"
+      },
+      {
+        "index": 1,
+        "name": "deep_night",
+        "hex": "#1e1b33"
+      },
+      {
+        "index": 2,
+        "name": "shadow_navy",
+        "hex": "#2f2c4d"
+      },
+      {
+        "index": 3,
+        "name": "slate_blue",
+        "hex": "#4a4870"
+      },
+      {
+        "index": 4,
+        "name": "cool_steel",
+        "hex": "#75789e"
+      },
+      {
+        "index": 5,
+        "name": "soft_mist",
+        "hex": "#adb4d4"
+      },
+      {
+        "index": 6,
+        "name": "pure_white",
+        "hex": "#f5f7ff"
+      },
+      {
+        "index": 7,
+        "name": "warm_amber",
+        "hex": "#ffb84d"
+      },
+      {
+        "index": 8,
+        "name": "bright_gold",
+        "hex": "#ffe875"
+      },
+      {
+        "index": 9,
+        "name": "burnt_rust",
+        "hex": "#8c3b2b"
+      },
+      {
+        "index": 10,
+        "name": "terracotta_orange",
+        "hex": "#d96b43"
+      },
+      {
+        "index": 11,
+        "name": "peach_skin",
+        "hex": "#f7b58c"
+      },
+      {
+        "index": 12,
+        "name": "cyan_glow",
+        "hex": "#4dd2ff"
+      },
+      {
+        "index": 13,
+        "name": "emerald_lab",
+        "hex": "#4ce680"
+      },
+      {
+        "index": 14,
+        "name": "deep_teal",
+        "hex": "#1f6670"
+      },
+      {
+        "index": 15,
+        "name": "crimson_accent",
+        "hex": "#e64560"
+      }
+    ],
+    "rendering_techniques": [
+      "1px dark outline (#141020) on every sprite",
+      "4x4 Bayer ordered dithering for night sky, desk lamp cone, and monitor glow",
+      "2 to 4 frame sprite cycles at 12 fps",
+      "Custom 5x7 chunky bitmap pixel font"
+    ]
+  },
+  "environment_props": [
+    {
+      "id": "night_window",
+      "position": {
+        "x": 14,
+        "y": 24,
+        "w": 66,
+        "h": 88
+      },
+      "details": [
+        "dithered night sky",
+        "crescent moon",
+        "twinkling pixel stars",
+        "city rooftops"
+      ]
+    },
+    {
+      "id": "mini_chalkboard",
+      "position": {
+        "x": 92,
+        "y": 28,
+        "w": 74,
+        "h": 48
+      },
+      "formulas": [
+        "E=MC2",
+        "H2O",
+        "ATOM"
+      ]
+    },
+    {
+      "id": "bookshelf_and_globe",
+      "position": {
+        "x": 94,
+        "y": 82,
+        "w": 70,
+        "h": 42
+      },
+      "details": [
+        "encyclopedia stack",
+        "spinning desk globe"
+      ]
+    },
+    {
+      "id": "study_desk",
+      "position": {
+        "x": 0,
+        "y": 196,
+        "w": 180,
+        "h": 124
+      },
+      "props": [
+        {
+          "id": "desk_lamp",
+          "x": 14,
+          "y": 134,
+          "glow_color": "#ffb84d"
+        },
+        {
+          "id": "science_monitor",
+          "x": 102,
+          "y": 132,
+          "angle": "three-quarter",
+          "glow_color": "#4dd2ff"
+        },
+        {
+          "id": "erlenmeyer_flask",
+          "x": 82,
+          "y": 172,
+          "liquid_color": "#4ce680"
+        },
+        {
+          "id": "open_notebook",
+          "x": 54,
+          "y": 198
+        },
+        {
+          "id": "coffee_mug",
+          "x": 154,
+          "y": 186
+        }
+      ]
+    }
+  ],
+  "timeline_beats": [
+    {
+      "start_sec": 0.0,
+      "end_sec": 3.0,
+      "phase": "focused_study",
+      "character_state": "leaning_forward_writing",
+      "chair_state": "upright_steady",
+      "monitor_display": {
+        "sequence": [
+          "24%",
+          "58%",
+          "89%"
+        ],
+        "color": "#4dd2ff"
+      },
+      "particles": [
+        "gentle_flask_bubbles",
+        "coffee_steam"
+      ]
+    },
+    {
+      "start_sec": 3.0,
+      "end_sec": 3.65,
+      "phase": "eureka_breakthrough",
+      "character_state": "shocked_upright_freeze",
+      "chair_state": "jolted",
+      "monitor_display": {
+        "sequence": [
+          "100%!",
+          "EUREKA"
+        ],
+        "color": "#4ce680",
+        "screen_flash": true
+      },
+      "particles": [
+        "overhead_lightbulb_pop",
+        "emerald_reaction_sparks"
+      ]
+    },
+    {
+      "start_sec": 3.65,
+      "end_sec": 6.5,
+      "phase": "celebration_leap",
+      "character_state": "jumping_arms_raised",
+      "chair_state": "spinning_away_right",
+      "monitor_display": {
+        "sequence": [
+          "EUREKA"
+        ],
+        "color": "#ffe875"
+      },
+      "particles": [
+        "idea_lightbulbs",
+        "grade_A_plus_cards",
+        "score_100_badges",
+        "formula_E_MC2",
+        "formula_H2O",
+        "orbiting_atoms",
+        "gold_stars"
+      ]
+    },
+    {
+      "start_sec": 6.5,
+      "end_sec": 8.0,
+      "phase": "proud_landing",
+      "character_state": "seated_fist_pump_smiling",
+      "chair_state": "settled_bouncing",
+      "monitor_display": {
+        "sequence": [
+          "EUREKA"
+        ],
+        "color": "#4ce680"
+      },
+      "particles": [
+        "raining_lightbulbs",
+        "raining_gold_stars"
+      ]
+    }
+  ]
+}

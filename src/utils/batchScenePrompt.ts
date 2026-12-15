@@ -248,6 +248,11 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
     activeStyle?.pattern === "neon_tubes" ||
     /neon\s*line/i.test(activeStyle?.name || "");
 
+  const isSciencePixelStyle =
+    project.styleId === "science_pixel" ||
+    activeStyle?.pattern === "pixel_dither_lab" ||
+    /sains\s*pixel|science.*pixel|16-bit\s*pixel/i.test(activeStyle?.name || "");
+
   const styleBlock = buildStyleDirectiveBlock(project, activeStyle);
   const characterBlock = buildCharacterDirectiveBlock(project);
   const clayDirectorBlock = isClayShortMovie
@@ -274,6 +279,18 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
   - **Satu tabung berkedip (faulty sign)**: pilih tepat 1 elemen neon aksen/latar yang berkedip realistis secara deterministik pakai \`s.t\` & \`s.rand\` (mis. \`const flicker = Math.sin(s.t * 19) * Math.sin(s.t * 7.3) > 0.55 ? 0.18 : 1;\`), tanpa membuat angka penting atau teks utama ikut hilang.
   - **Segala sesuatu terus bergerak**: jaga napas halus objek, partikel pendar lembut, kilau lampu, atau gerak kamera lambat — tidak boleh ada frame yang membeku total kecuali jeda dramatis singkat.
   - **Keterbacaan & Karakter**: angka/label penting wajib tetap terbaca jelas di setiap frame; karakter kustom tetap WAJIB FACELESS (siluet tabung neon tanpa mata/mulut); subtitle tampil besar putih bersih dengan outline gelap tajam, tidak menutupi wajah/kepala tokoh.`
+    : "";
+
+  const sciencePixelDirectorBlock = isSciencePixelStyle
+    ? `
+## Gaya Khusus: Sains Pixel 16-Bit (180×320 · Bayer Dither & 16 Warna Lab Malam)
+- **Grid Pixel Tajam 180×320**: selaraskan koordinat ke grid 4px (setara skala \`4×\` dari kanvas logis \`180×320\` pada layar \`720×1280\`) dan set \`ctx.imageSmoothingEnabled = false\`. Setiap bentuk properti, karakter, dan partikel digambar memakai kotak pixel \`fillRect\` tajam TANPA sudut melengkung halus atau gradasi vektor lembut.
+- **Palet Wajib 16 Warna Terindeks**: \`#141020\` (outline), \`#1E1B33\` (deep night), \`#2F2C4D\` (shadow navy), \`#4A4870\` (slate blue), \`#75789E\` (cool steel), \`#ADB4D4\` (soft mist), \`#F5F7FF\` (pure white), \`#FFB84D\` (warm amber), \`#FFE875\` (bright gold), \`#8C3B2B\` (burnt rust), \`#D96B43\` (terracotta), \`#F7B58C\` (peach skin), \`#4DD2FF\` (cyan glow), \`#4CE680\` (emerald lab), \`#1F6670\` (deep teal), \`#E64560\` (crimson accent).
+- **Teknik Wajib 16-Bit Pixel Art**:
+  1. **Outline gelap 1 blok pixel (\`#141020\`)** mengelilingi setiap sprite/objek penting agar kontras tegas di latar malam.
+  2. **4×4 Bayer Ordered Dithering** untuk bayangan langit malam, kerucut cahaya lampu meja (\`#FFB84D\`), dan pendar monitor/tabung lab (\`#4DD2FF\` / \`#4CE680\`): gunakan pola titik checkerboard/Bayer deterministik daripada \`shadowBlur\` kabur.
+  3. **Ritme Animasi 12fps**: gunakan \`const st = Math.floor(s.t * 12) / 12;\` (dan \`const tick = Math.floor(s.t * 12);\`) untuk siklus 2–4 frame pada bintang berkelip, gelembung labu Erlenmeyer, uap kopi, partikel bintang emas, serta gestur tokoh.
+  4. **Tipografi Chunky Retro**: tulis label panggung & subtitle dengan font monospace tebal kotak tajam + drop shadow pixel \`#141020\` (tanpa blur lembut).`
     : "";
 
   const taskHeader =
@@ -321,6 +338,7 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
     characterBlock.trim(),
     clayDirectorBlock.trim(),
     neonLineDirectorBlock.trim(),
+    sciencePixelDirectorBlock.trim(),
   ]
     .filter(Boolean)
     .join("\n\n");

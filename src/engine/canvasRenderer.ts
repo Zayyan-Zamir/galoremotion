@@ -716,6 +716,80 @@ function drawBackground(
       ctx.fillRect(sx, sy, pxSize, pxSize);
     }
     ctx.restore();
+  } else if (style.pattern === "pixel_dither_lab") {
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    const scale = Math.max(4, Math.round(w / 180));
+    const bayer4 = [
+      0, 8, 2, 10,
+      12, 4, 14, 6,
+      3, 11, 1, 9,
+      15, 7, 13, 5,
+    ];
+    // Deep night base (#1E1B33)
+    ctx.fillStyle = "#1E1B33";
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle 4x4 Bayer ordered dithering sky band & floor band (stepped at 12fps)
+    const st = Math.floor(t * 12) / 12;
+    const cols = Math.ceil(w / scale);
+    const bandTopRows = Math.ceil((h * 0.22) / scale);
+    ctx.fillStyle = "#141020";
+    for (let gy = 0; gy < bandTopRows; gy++) {
+      const k = 1 - gy / Math.max(1, bandTopRows);
+      for (let gx = 0; gx < cols; gx++) {
+        const thresh = (bayer4[(gy & 3) * 4 + (gx & 3)] + 0.5) / 16;
+        if (k * 0.85 > thresh) {
+          ctx.fillRect(gx * scale, gy * scale, scale, scale);
+        }
+      }
+    }
+
+    // Wainscot horizon & warm amber/cyan Bayer lab glow halos
+    const horizonY = Math.floor((h * 0.72) / scale) * scale;
+    ctx.fillStyle = "#2F2C4D";
+    ctx.fillRect(0, horizonY, w, h - horizonY);
+    ctx.fillStyle = "#141020";
+    ctx.fillRect(0, horizonY, w, scale);
+
+    const drawBayerHalo = (cx: number, cy: number, radiusPx: number, hex: string) => {
+      const rCells = Math.ceil(radiusPx / scale);
+      const cxCell = Math.round(cx / scale);
+      const cyCell = Math.round(cy / scale);
+      ctx.fillStyle = hex;
+      for (let dy = -rCells; dy <= rCells; dy++) {
+        for (let dx = -rCells; dx <= rCells; dx++) {
+          const d = Math.hypot(dx, dy) / Math.max(1, rCells);
+          if (d >= 1) continue;
+          const gx = cxCell + dx;
+          const gy = cyCell + dy;
+          const prob = (1 - d) * 0.42;
+          const thresh = (bayer4[(gy & 3) * 4 + (gx & 3)] + 0.5) / 16;
+          if (prob > thresh) {
+            ctx.fillRect(gx * scale, gy * scale, scale, scale);
+          }
+        }
+      }
+    };
+    drawBayerHalo(w * 0.18, h * 0.26, w * 0.28, accent || "#FFB84D");
+    drawBayerHalo(w * 0.82, h * 0.62, w * 0.3, style.secondaryColor || "#4DD2FF");
+
+    // Twinkling 12fps pixel stars with 1px outline-feel cross
+    const frameTick = Math.floor(st * 12);
+    for (let i = 0; i < 12; i++) {
+      const sx = Math.floor((((i * 71 + 17) % 88 + 6) * (w / 100)) / scale) * scale;
+      const sy = Math.floor((((i * 119 + 19) % 72 + 6) * (h / 100)) / scale) * scale;
+      const blink = (frameTick + i * 2) % 8 < 4;
+      ctx.fillStyle = i % 3 === 0 ? "#FFE875" : i % 3 === 1 ? "#4DD2FF" : "#F5F7FF";
+      ctx.fillRect(sx, sy, scale, scale);
+      if (blink) {
+        ctx.fillRect(sx - scale, sy, scale, scale);
+        ctx.fillRect(sx + scale, sy, scale, scale);
+        ctx.fillRect(sx, sy - scale, scale, scale);
+        ctx.fillRect(sx, sy + scale, scale, scale);
+      }
+    }
+    ctx.restore();
   } else if (style.pattern === "cel_speedlines") {
     ctx.save();
     const sky = ctx.createLinearGradient(0, 0, 0, h);

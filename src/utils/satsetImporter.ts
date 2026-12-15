@@ -41,6 +41,7 @@ const VALID_PATTERNS: Set<PatternType> = new Set([
   "modern_3d_soft",
   "popart_sunburst",
   "neon_tubes",
+  "pixel_dither_lab",
 ]);
 
 const VALID_STROKES: Set<StrokeStyle> = new Set([
@@ -74,6 +75,8 @@ function normalizePattern(val: unknown, artHint = ""): PatternType {
   if (raw.includes("dot")) return "dot_grid";
   if (raw.includes("retro")) return "retro_horizon";
   if (raw.includes("tube") || raw.includes("neon line") || artHint.includes("neon line")) return "neon_tubes";
+  if (raw.includes("dither") || raw.includes("180x320") || raw.includes("science")) return "pixel_dither_lab";
+  if (raw.includes("pixel") || raw.includes("16-bit")) return "pixel_arcade";
   if (raw.includes("hud") || raw.includes("neon")) return "hud_scan";
   if (raw.includes("chalk")) return "chalkboard_dust";
   if (raw.includes("comic") || raw.includes("manga")) return "comic_halftone";
@@ -263,6 +266,40 @@ export async function parseImportedMotionJson(
   ) {
     const fallback = fileName.replace(/\.(satset\.)?json$/i, "").replace(/[-_]+/g, " ");
     const style = normalizeImportedStyle(root, fallback || undefined);
+    return { kind: "style", styles: [style] };
+  }
+
+  // Case 2b: Rich Animation Spec JSON ({ visual_style: { palette: [...] }, canvas: ... })
+  if (root.visual_style && typeof root.visual_style === "object") {
+    const vs = root.visual_style as {
+      palette?: { name?: string; hex?: string }[];
+      rendering_techniques?: string[];
+    };
+    const pal = Array.isArray(vs.palette) ? vs.palette : [];
+    const pickHex = (idx: number, fallback: string) => normalizeHex(pal[idx]?.hex, fallback);
+    const titleRaw = String(root.project || fileName.replace(/\.json$/i, "") || "Gaya Pixel Impor").trim();
+    const techs = Array.isArray(vs.rendering_techniques) ? vs.rendering_techniques.slice(0, 2).join(" · ") : "";
+    const style = normalizeImportedStyle(
+      {
+        name: titleRaw.slice(0, 34),
+        tagline: techs || "Gaya animasi 16-bit & palet kustom dari spesifikasi JSON",
+        bgColor: pickHex(1, pickHex(0, "#1E1B33")),
+        surfaceColor: pickHex(2, "#2F2C4D"),
+        inkColor: pickHex(6, "#F5F7FF"),
+        mutedColor: pickHex(5, "#ADB4D4"),
+        accentColor: pickHex(7, "#FFB84D"),
+        secondaryColor: pickHex(12, "#4DD2FF"),
+        pattern: "pixel_dither_lab",
+        strokeStyle: "pixel_box",
+        isDark: true,
+        bgSpec: {
+          paper: { top: pickHex(1, "#1E1B33"), bottom: pickHex(0, "#141020") },
+          dusk: { top: pickHex(2, "#2F2C4D"), bottom: pickHex(1, "#1E1B33") },
+          night: { top: pickHex(0, "#141020"), bottom: "#0B0814" },
+        },
+      },
+      titleRaw
+    );
     return { kind: "style", styles: [style] };
   }
 

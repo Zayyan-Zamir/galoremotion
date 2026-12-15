@@ -423,6 +423,25 @@ export const BUILTIN_STYLES: VisualStyle[] = [
       night: { top: "#05060B", bottom: "#020306" },
     },
   },
+  {
+    id: "science_pixel",
+    name: "Sains Pixel 16-Bit",
+    tagline: "Pixel art 180×320 · 12fps, 4×4 Bayer dithering & palet 16 warna lab malam",
+    bgColor: "#1E1B33",
+    surfaceColor: "#2F2C4D",
+    inkColor: "#F5F7FF",
+    mutedColor: "#ADB4D4",
+    accentColor: "#FFB84D",
+    secondaryColor: "#4DD2FF",
+    pattern: "pixel_dither_lab",
+    strokeStyle: "pixel_box",
+    isDark: true,
+    bgSpec: {
+      paper: { top: "#1E1B33", bottom: "#141020" },
+      dusk: { top: "#2F2C4D", bottom: "#1E1B33" },
+      night: { top: "#141020", bottom: "#0B0814" },
+    },
+  },
 ];
 
 export const BUILTIN_CHARACTERS: CharacterPreset[] = [

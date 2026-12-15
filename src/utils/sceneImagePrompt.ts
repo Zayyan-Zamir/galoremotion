@@ -40,6 +40,10 @@ export function buildSceneImagePrompt(
     project.styleId === "neon_line" ||
     activeStyle?.pattern === "neon_tubes" ||
     /neon\s*line/i.test(activeStyle?.name || "");
+  const isSciencePixelStyle =
+    project.styleId === "science_pixel" ||
+    activeStyle?.pattern === "pixel_dither_lab" ||
+    /sains\s*pixel|science.*pixel|16-bit\s*pixel/i.test(activeStyle?.name || "");
   const charSpec = resolveCharacterSpec(project);
 
   const styleName = project.artDirectorStyle?.name || activeStyle?.name || "Modern Editorial Motion";
@@ -119,6 +123,11 @@ export function buildSceneImagePrompt(
   if (isNeonLineStyle) {
     lines.push(
       `Neon Line Style Rule: Neon line art on a near-black wall background. Draw the entire scene as glowing glass neon tubes with bright white cores and vibrant colored bloom in hot pink (#FF2E93), cyan (#00F0FF), amber (#F59E0B), and violet (#8B5CF6), including any characters in the same neon-tube style (faceless).`
+    );
+  }
+  if (isSciencePixelStyle) {
+    lines.push(
+      `16-Bit Science Pixel Art Rule: Authentic crisp low-res 16-bit pixel art (180x320 grid upscaled cleanly with nearest-neighbor sharp pixel edges, zero smooth anti-aliased vectors). Use strict 1px dark outlines (#141020), 4x4 Bayer ordered dithering for night sky and warm amber (#FFB84D) / cyan (#4DD2FF) / emerald lab (#4CE680) lighting, and a cohesive 16-color indexed lab palette (#141020, #1E1B33, #2F2C4D, #4A4870, #F5F7FF, #FFB84D, #FFE875, #D96B43, #4DD2FF, #4CE680).`
     );
   }
 

@@ -2,6 +2,7 @@ import { ChangeEvent, useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, FileUp, Loader2, Sparkles, Volume2, Wand2 } from "lucide-react";
 import { BUILTIN_STYLES, MUSIC_OPTIONS } from "../data/presets";
 import { renderMotionFrame } from "../engine/canvasRenderer";
+import { renderStyleShowcasePreview } from "../engine/styleShowcasePreview";
 import { MotionProject, MusicMood, SubtitleStyle, VisualStyle } from "../types/motion";
 import { postJson } from "../utils/apiClient";
 import { parseImportedMotionJson } from "../utils/satsetImporter";
@@ -56,6 +57,9 @@ function StyleMiniThumb({ style }: { style: VisualStyle }) {
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+
+    const showcase = renderStyleShowcasePreview(ctx, 180, 260, style, 4.2);
+    if (showcase.handled) return;
 
     const thumbIllu =
       style.id === "sobekan"
