@@ -5,6 +5,7 @@ import {
   Check,
   Film,
   GraduationCap,
+  Handshake,
   Layers,
   Mic,
   Palette,
@@ -33,6 +34,7 @@ interface LandingPageProps {
   onRequestPaidMember: () => void;
   onGoConfirmation: () => void;
   onSelectDemoStyle: (styleId: string) => void;
+  onOpenAffiliate?: () => void;
 }
 
 const DEMO_SCENES: Record<string, SceneItem> = {
@@ -609,6 +611,7 @@ export function LandingPage({
   onRequestPaidMember,
   onGoConfirmation,
   onSelectDemoStyle,
+  onOpenAffiliate,
 }: LandingPageProps) {
   const sampleProjects = useMemo(() => createSampleProjects(), []);
   const heroProject = sampleProjects[1];
@@ -1113,6 +1116,39 @@ export function LandingPage({
             </div>
           </div>
         </div>
+
+        {/* Affiliate Program Callout Banner */}
+        {onOpenAffiliate && (
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-500/35 bg-gradient-to-r from-emerald-950/40 via-[#071913] to-[#0a1220] p-4 sm:p-5 shadow-[0_0_24px_rgba(16,185,129,0.12)]">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-400">
+                <Handshake className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="font-[var(--font-display)] text-sm font-extrabold text-[#f1f5f9] sm:text-base">
+                    Program Afiliasi Galore Motion
+                  </h3>
+                  <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-extrabold text-emerald-300">
+                    Komisi s.d 40%
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-[#cbd5e1]">
+                  Ajak teman & kreator lain pakai Galore Motion. Dapatkan <strong className="text-emerald-400">Rp44.700</strong> (Lifetime 30%) atau <strong className="text-emerald-400">Rp22.800</strong> (Bulanan 40% tiap bayar & perpanjang).
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenAffiliate}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/60 bg-emerald-500 px-4 py-2 text-xs font-extrabold text-[#060913] shadow-[0_0_16px_rgba(16,185,129,0.35)] transition hover:brightness-110"
+            >
+              <span>Gabung Affiliate</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
       </section>
     </div>
   );

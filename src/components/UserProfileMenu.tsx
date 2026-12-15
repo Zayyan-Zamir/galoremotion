@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Crown,
+  Handshake,
   Loader2,
   LogOut,
   MessageCircle,
@@ -28,6 +29,7 @@ interface UserProfileMenuProps {
   aiGeneratesToday: number;
   tokenBalance?: number;
   onOpenTokenModal?: () => void;
+  onOpenAffiliateModal?: () => void;
   onUpgradeToMember: () => void;
   onGoConfirmation: () => void;
   onLogout: () => void;
@@ -98,6 +100,7 @@ export function UserProfileMenu({
   aiGeneratesToday,
   tokenBalance = 0,
   onOpenTokenModal,
+  onOpenAffiliateModal,
   onUpgradeToMember,
   onGoConfirmation,
   onLogout,
@@ -344,6 +347,28 @@ export function UserProfileMenu({
                     </div>
                   </div>
                   <ChevronRight className="h-4 w-4 text-[#00f0ff]" />
+                </button>
+              )}
+
+              {onOpenAffiliateModal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenAffiliateModal();
+                  }}
+                  className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition hover:bg-emerald-500/10"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/15 text-emerald-400">
+                      <Handshake className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <span className="text-xs font-extrabold text-[#f1f5f9]">Program Afiliasi</span>
+                      <p className="text-[10px] text-emerald-400 font-medium">Komisi s.d 40% per closing</p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-emerald-400" />
                 </button>
               )}
 

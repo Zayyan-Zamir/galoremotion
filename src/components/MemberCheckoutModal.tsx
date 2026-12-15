@@ -6,6 +6,7 @@ import {
   CreditCard,
   Crown,
   ExternalLink,
+  Handshake,
   KeyRound,
   Loader2,
   RefreshCw,
@@ -21,6 +22,7 @@ import {
 import { getJson, postJson } from "../utils/apiClient";
 
 export const PENDING_GATEWAY_ORDER_KEY = "galore_pending_gateway_order_v1";
+export const AFFILIATE_REF_STORAGE_KEY = "galore_motion_ref";
 
 interface MemberCheckoutModalProps {
   open: boolean;
@@ -69,6 +71,14 @@ export function MemberCheckoutModal({
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
+  const [referralCode, setReferralCode] = useState<string>(() => {
+    try {
+      return (localStorage.getItem(AFFILIATE_REF_STORAGE_KEY) || "").trim().toUpperCase();
+    } catch {
+      return "";
+    }
+  });
+  const [showRefInput, setShowRefInput] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCheckingStatus, setIsCheckingStatus] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -189,7 +199,7 @@ export function MemberCheckoutModal({
       id: "monthly" as const,
       name: "Bulanan",
       durationLabel: "Aktif 30 hari",
-      price: 47000,
+      price: 57000,
       originalPrice: 99000,
       note: "Akses selama langganan aktif dengan export 1080p unlimited.",
     },
@@ -231,11 +241,13 @@ export function MemberCheckoutModal({
     setStatusNotice(null);
     setIsSubmitting(true);
     try {
+      const cleanRef = referralCode.trim().toUpperCase();
       const data = await postJson<{ order: MembershipOrderSummary }>("/api/membership/register", {
         fullName,
         email,
         whatsapp,
         planId,
+        ...(cleanRef ? { referralCode: cleanRef } : {}),
         ...(isGatewayActive && selectedChannel ? { paymentChannel: selectedChannel } : {}),
       });
       setCreatedOrder(data.order);
@@ -459,6 +471,58 @@ export function MemberCheckoutModal({
                       </option>
                     ))}
                   </select>
+                </div>
+              )}
+
+              {/* Referral / Affiliate Attribution */}
+              {referralCode ? (
+                <div className="flex items-center justify-between rounded-xl border border-emerald-500/40 bg-emerald-950/25 px-3.5 py-2 text-xs">
+                  <span className="flex items-center gap-1.5 font-bold text-emerald-400">
+                    <Handshake className="h-4 w-4 shrink-0 text-emerald-400" />
+                    <span>
+                      Referral aktif: <strong className="font-mono text-white tracking-wider">{referralCode}</strong>
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReferralCode("");
+                      try {
+                        localStorage.removeItem(AFFILIATE_REF_STORAGE_KEY);
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="text-[11px] font-semibold text-emerald-400/80 hover:text-white underline ml-2"
+                  >
+                    Hapus
+                  </button>
+                </div>
+              ) : (
+                <div className="pt-1">
+                  {!showRefInput ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowRefInput(true)}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#94a3b8] hover:text-[#00f0ff] transition"
+                    >
+                      <Handshake className="h-3 w-3 text-emerald-400" />
+                      <span>Punya kode referral affiliate?</span>
+                    </button>
+                  ) : (
+                    <div>
+                      <label className="mb-1 block text-xs font-extrabold text-[#cbd5e1]">
+                        Kode Referral Affiliate (Opsional)
+                      </label>
+                      <input
+                        type="text"
+                        value={referralCode}
+                        onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+                        placeholder="Contoh: BUDI99"
+                        className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2 text-xs font-mono uppercase tracking-wider text-emerald-400 placeholder:text-[#64748b] focus:border-emerald-400 focus:outline-none"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
             </div>

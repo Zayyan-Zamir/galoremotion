@@ -23,6 +23,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = path.resolve(__dirname, "data");
 const MEMBERSHIPS_FILE = path.join(DATA_DIR, "memberships.json");
 const TOKEN_WALLETS_FILE = path.join(DATA_DIR, "token-wallets.json");
+const AFFILIATES_FILE = path.join(DATA_DIR, "affiliates.json");
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -851,10 +852,14 @@ interface StoredMembershipOrder {
   qrUrl?: string;
   qrString?: string;
   gatewayExpiredAt?: number;
+  referralCode?: string;
+  commissionRate?: number;
+  commissionAmount?: number;
+  commissionCredited?: boolean;
 }
 
 function getMembershipPlans() {
-  const monthlyPrice = Math.max(10000, Number(process.env.MEMBER_PRICE_MONTHLY) || 47000);
+  const monthlyPrice = Math.max(10000, Number(process.env.MEMBER_PRICE_MONTHLY) || 57000);
   const lifetimePrice = Math.max(50000, Number(process.env.MEMBER_PRICE_YEARLY) || 149000);
   return [
     {
@@ -1349,6 +1354,127 @@ function writeOrders(orders: StoredMembershipOrder[]): void {
   fs.renameSync(tmpFile, MEMBERSHIPS_FILE);
 }
 
+interface AffiliateSaleRecord {
+  orderCode: string;
+  planId: string;
+  planLabel: string;
+  buyerName: string;
+  basePrice: number;
+  commissionAmount: number;
+  commissionRate: number;
+  status: "pending" | "approved" | "paid_to_affiliate";
+  createdAt: number;
+  activatedAt?: number;
+}
+
+interface AffiliatePayoutRecord {
+  id: string;
+  amount: number;
+  paidAt: number;
+  note?: string;
+}
+
+interface StoredAffiliate {
+  code: string;
+  fullName: string;
+  email: string;
+  whatsapp: string;
+  payoutMethod: string;
+  createdAt: number;
+  totalClicks: number;
+  totalOrders: number;
+  balance: number;
+  totalEarnings: number;
+  totalWithdrawn: number;
+  sales: AffiliateSaleRecord[];
+  payouts: AffiliatePayoutRecord[];
+}
+
+function normalizeAffiliateCode(code: string): string {
+  return String(code || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "");
+}
+
+function readAffiliates(): Record<string, StoredAffiliate> {
+  try {
+    if (!fs.existsSync(AFFILIATES_FILE)) return {};
+    const raw = fs.readFileSync(AFFILIATES_FILE, "utf8");
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, StoredAffiliate>;
+    }
+    return {};
+  } catch {
+    return {};
+  }
+}
+
+function writeAffiliates(affiliates: Record<string, StoredAffiliate>): void {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  const tmpFile = `${AFFILIATES_FILE}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(affiliates, null, 2), "utf8");
+  fs.renameSync(tmpFile, AFFILIATES_FILE);
+}
+
+function calculateAffiliateCommission(
+  planId: string,
+  basePrice: number
+): { rate: number; amount: number } {
+  if (planId === "yearly") {
+    // Lifetime 30% (misal 30% dari Rp149.000 = Rp44.700)
+    return { rate: 0.3, amount: Math.round(basePrice * 0.3) };
+  }
+  if (planId === "monthly") {
+    // Bulanan 40% (misal 40% dari Rp57.000 = Rp22.800)
+    return { rate: 0.4, amount: Math.round(basePrice * 0.4) };
+  }
+  if (String(planId).startsWith("token_")) {
+    return { rate: 0.15, amount: Math.round(basePrice * 0.15) };
+  }
+  return { rate: 0, amount: 0 };
+}
+
+function syncAffiliateCommissionForOrder(order: StoredMembershipOrder): void {
+  if (!order.referralCode || !order.commissionAmount || order.commissionCredited) {
+    return;
+  }
+  const code = normalizeAffiliateCode(order.referralCode);
+  const affiliates = readAffiliates();
+  const affiliate = affiliates[code];
+  if (!affiliate) return;
+
+  order.commissionCredited = true;
+  const now = Date.now();
+  if (!Array.isArray(affiliate.sales)) affiliate.sales = [];
+  const existingSale = affiliate.sales.find((s) => s.orderCode === order.orderCode);
+  if (!existingSale) {
+    affiliate.sales.unshift({
+      orderCode: order.orderCode,
+      planId: order.planId,
+      planLabel: order.planLabel,
+      buyerName: order.fullName,
+      basePrice: order.basePrice,
+      commissionAmount: order.commissionAmount,
+      commissionRate: order.commissionRate || 0,
+      status: "approved",
+      createdAt: order.createdAt,
+      activatedAt: order.activatedAt || now,
+    });
+    affiliate.balance = Math.max(0, (affiliate.balance || 0) + order.commissionAmount);
+    affiliate.totalEarnings = Math.max(0, (affiliate.totalEarnings || 0) + order.commissionAmount);
+  } else if (existingSale.status === "pending") {
+    existingSale.status = "approved";
+    existingSale.activatedAt = order.activatedAt || now;
+    affiliate.balance = Math.max(0, (affiliate.balance || 0) + order.commissionAmount);
+    affiliate.totalEarnings = Math.max(0, (affiliate.totalEarnings || 0) + order.commissionAmount);
+  }
+  writeAffiliates(affiliates);
+}
+
 interface TokenHistoryEntry {
   id: string;
   type: "topup" | "usage";
@@ -1657,6 +1783,8 @@ function toPublicOrderSummary(order: StoredMembershipOrder) {
     qrUrl: order.qrUrl,
     qrString: order.qrString,
     gatewayExpiredAt: order.gatewayExpiredAt,
+    referralCode: order.referralCode,
+    commissionAmount: order.commissionAmount,
   };
 }
 
@@ -2769,6 +2897,23 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
     const tokensGranted = "tokens" in selectedPlan ? selectedPlan.tokens : undefined;
     const gatewayCfg = getGatewayRuntimeConfig();
 
+    const rawRefCode = normalizeAffiliateCode(String(req.body?.referralCode || ""));
+    const affiliates = readAffiliates();
+    const matchedAffiliate = rawRefCode && affiliates[rawRefCode] ? affiliates[rawRefCode] : null;
+
+    let commissionRate: number | undefined;
+    let commissionAmount: number | undefined;
+    let validReferralCode: string | undefined;
+
+    if (matchedAffiliate) {
+      const comm = calculateAffiliateCommission(selectedPlan.id, selectedPlan.price);
+      commissionRate = comm.rate;
+      commissionAmount = comm.amount;
+      validReferralCode = matchedAffiliate.code;
+      matchedAffiliate.totalOrders = (matchedAffiliate.totalOrders || 0) + 1;
+      writeAffiliates(affiliates);
+    }
+
     const isTokenPackage = String(selectedPlan.id).startsWith("token_");
     const wantsGateway = Boolean(paymentChannel && paymentChannel !== "MANUAL");
 
@@ -2800,6 +2945,7 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
           createdAt: Date.now(),
           ...(creditsGranted ? { creditsGranted, creditsRemaining: creditsGranted } : {}),
           ...(tokensGranted ? { tokensGranted, tokensRemaining: tokensGranted } : {}),
+          ...(validReferralCode ? { referralCode: validReferralCode, commissionRate, commissionAmount, commissionCredited: false } : {}),
           ...invoice,
         };
 
@@ -2828,6 +2974,7 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
       gatewayProvider: "manual",
       ...(creditsGranted ? { creditsGranted, creditsRemaining: creditsGranted } : {}),
       ...(tokensGranted ? { tokensGranted, tokensRemaining: tokensGranted } : {}),
+      ...(validReferralCode ? { referralCode: validReferralCode, commissionRate, commissionAmount, commissionCredited: false } : {}),
     };
 
     orders.unshift(newOrder);
@@ -3183,6 +3330,7 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
               };
               writeOrders(orders);
               syncTokenOrdersForEmail(orders[idx].email);
+              syncAffiliateCommissionForOrder(orders[idx]);
               return orders[idx];
             }
           }
@@ -3371,6 +3519,7 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
         };
         writeOrders(orders);
         syncTokenOrdersForEmail(orders[idx].email);
+        syncAffiliateCommissionForOrder(orders[idx]);
       }
     }
 
@@ -3409,6 +3558,7 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
     };
     writeOrders(orders);
     syncTokenOrdersForEmail(orders[idx].email);
+    syncAffiliateCommissionForOrder(orders[idx]);
     res.json({ order: orders[idx] });
   });
 
@@ -3453,6 +3603,181 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
     };
     writeOrders(orders);
     res.json({ order: orders[idx] });
+  });
+
+  // --- NATIVE AFFILIATE SYSTEM ENDPOINTS ---
+  // 1. Register / Update Affiliate Account
+  app.post("/api/affiliate/register", (req: Request, res: Response) => {
+    const body = req.body ?? {};
+    const fullName = String(body.fullName || "").trim();
+    const email = normalizeEmailKey(String(body.email || ""));
+    const whatsapp = String(body.whatsapp || "").replace(/[^\d+]/g, "").trim();
+    const preferredCode = normalizeAffiliateCode(String(body.preferredCode || ""));
+    const payoutMethod = String(body.payoutMethod || "").trim().slice(0, 180);
+
+    if (fullName.length < 2 || fullName.length > 80) {
+      res.status(400).json({ error: "Nama lengkap minimal 2 karakter." });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: "Format email tidak valid." });
+      return;
+    }
+    if (whatsapp.length < 9 || whatsapp.length > 18) {
+      res.status(400).json({ error: "Nomor WhatsApp harus 9–18 digit." });
+      return;
+    }
+    if (preferredCode.length < 3 || preferredCode.length > 24) {
+      res.status(400).json({ error: "Kode referral harus 3–24 karakter huruf/angka tanpa spasi." });
+      return;
+    }
+    if (!payoutMethod || payoutMethod.length < 4) {
+      res.status(400).json({ error: "Isi nama bank / e-wallet dan nomor rekening untuk transfer komisi." });
+      return;
+    }
+
+    const affiliates = readAffiliates();
+    const existingWithCode = affiliates[preferredCode];
+    if (existingWithCode && existingWithCode.email !== email) {
+      res.status(400).json({
+        error: `Kode referral "${preferredCode}" sudah dipakai orang lain. Silakan pilih kode lain.`,
+      });
+      return;
+    }
+
+    // Check if this email already registered under an old code
+    let activeCode = preferredCode;
+    for (const [codeKey, aff] of Object.entries(affiliates)) {
+      if (aff.email === email && codeKey !== preferredCode) {
+        delete affiliates[codeKey];
+        break;
+      }
+    }
+
+    const existingAff = affiliates[activeCode];
+    const affiliate: StoredAffiliate = existingAff
+      ? {
+          ...existingAff,
+          fullName,
+          email,
+          whatsapp,
+          payoutMethod,
+        }
+      : {
+          code: activeCode,
+          fullName,
+          email,
+          whatsapp,
+          payoutMethod,
+          createdAt: Date.now(),
+          totalClicks: 0,
+          totalOrders: 0,
+          balance: 0,
+          totalEarnings: 0,
+          totalWithdrawn: 0,
+          sales: [],
+          payouts: [],
+        };
+
+    affiliates[activeCode] = affiliate;
+    writeAffiliates(affiliates);
+
+    const baseUrl = resolvePublicAppBaseUrl(req);
+    res.json({
+      ok: true,
+      affiliate,
+      affiliateUrl: `${baseUrl}/?ref=${affiliate.code}`,
+    });
+  });
+
+  // 2. Lookup Affiliate by Email or Referral Code
+  app.get("/api/affiliate/lookup", (req: Request, res: Response) => {
+    const email = normalizeEmailKey(String(req.query.email || ""));
+    const code = normalizeAffiliateCode(String(req.query.code || ""));
+    const affiliates = readAffiliates();
+
+    let found: StoredAffiliate | undefined;
+    if (code && affiliates[code]) {
+      found = affiliates[code];
+    } else if (email) {
+      found = Object.values(affiliates).find((a) => a.email === email);
+    }
+
+    if (!found) {
+      res.status(404).json({ error: "Akun afiliasi belum ditemukan." });
+      return;
+    }
+
+    const baseUrl = resolvePublicAppBaseUrl(req);
+    res.json({
+      affiliate: found,
+      affiliateUrl: `${baseUrl}/?ref=${found.code}`,
+    });
+  });
+
+  // 3. Track Affiliate Link Clicks
+  app.post("/api/affiliate/click", (req: Request, res: Response) => {
+    const code = normalizeAffiliateCode(String(req.body?.code || ""));
+    if (!code) {
+      res.json({ ok: false });
+      return;
+    }
+    const affiliates = readAffiliates();
+    if (affiliates[code]) {
+      affiliates[code].totalClicks = (affiliates[code].totalClicks || 0) + 1;
+      writeAffiliates(affiliates);
+    }
+    res.json({ ok: true });
+  });
+
+  // 4. Admin: List All Affiliates
+  app.get("/api/admin/affiliates", (req: Request, res: Response) => {
+    if (!requireAdminKey(req, res)) return;
+    const affiliates = readAffiliates();
+    const list = Object.values(affiliates).sort(
+      (a, b) => (b.balance || 0) - (a.balance || 0)
+    );
+    res.json({ affiliates: list });
+  });
+
+  // 5. Admin: Payout Commission to Affiliate
+  app.post("/api/admin/affiliates/:code/payout", (req: Request, res: Response) => {
+    if (!requireAdminKey(req, res)) return;
+    const code = normalizeAffiliateCode(String(req.params.code || ""));
+    const amount = Math.round(Number(req.body?.amount));
+    const note = String(req.body?.note || "Pencairan komisi afiliasi").trim().slice(0, 160);
+
+    const affiliates = readAffiliates();
+    const affiliate = affiliates[code];
+    if (!affiliate) {
+      res.status(404).json({ error: "Affiliate tidak ditemukan." });
+      return;
+    }
+
+    if (!Number.isFinite(amount) || amount < 1000) {
+      res.status(400).json({ error: "Nominal pencairan minimal Rp1.000." });
+      return;
+    }
+
+    if (amount > affiliate.balance) {
+      res.status(400).json({
+        error: `Saldo komisi saat ini Rp${affiliate.balance.toLocaleString("id-ID")}. Tidak bisa mencairkan melebihi saldo.`,
+      });
+      return;
+    }
+
+    affiliate.balance = Math.max(0, affiliate.balance - amount);
+    affiliate.totalWithdrawn = (affiliate.totalWithdrawn || 0) + amount;
+    if (!Array.isArray(affiliate.payouts)) affiliate.payouts = [];
+    affiliate.payouts.unshift({
+      id: `pay-${Date.now()}-${crypto.randomBytes(2).toString("hex")}`,
+      amount,
+      paidAt: Date.now(),
+      note,
+    });
+
+    writeAffiliates(affiliates);
+    res.json({ ok: true, affiliate });
   });
 
   // Never let unmatched /api routes fall through to SPA HTML

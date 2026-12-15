@@ -82,6 +82,8 @@ export interface MembershipOrderSummary {
   qrUrl?: string;
   qrString?: string;
   gatewayExpiredAt?: number;
+  referralCode?: string;
+  commissionAmount?: number;
 }
 
 export interface AdminMembershipOrder extends MembershipOrderSummary {

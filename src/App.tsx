@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, User } from "firebase/auth";
-import { ArrowLeft, Crown, FolderOpen, Loader2, LogOut, Play, Sparkles, X } from "lucide-react";
+import { ArrowLeft, Crown, FolderOpen, Handshake, Loader2, LogOut, Play, Sparkles, X } from "lucide-react";
 import { AdminOrdersPage } from "./components/AdminOrdersPage";
+import { AffiliateModal } from "./components/AffiliateModal";
 import { AiTokenModal } from "./components/AiTokenModal";
 import { ConfirmationPage, ConfirmationPrefill } from "./components/ConfirmationPage";
 import { LandingPage, MembershipTier } from "./components/LandingPage";
@@ -225,6 +226,7 @@ export default function App() {
   const [checkoutPlanId, setCheckoutPlanId] = useState<MembershipPlanId>("yearly");
   const [confirmationPrefill, setConfirmationPrefill] = useState<ConfirmationPrefill | null>(null);
   const [tokenModalOpen, setTokenModalOpen] = useState(false);
+  const [affiliateModalOpen, setAffiliateModalOpen] = useState(false);
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
   const [scriptError, setScriptError] = useState<string | null>(null);
 
@@ -328,6 +330,23 @@ export default function App() {
       } else if (loginParam === "1" || loginParam === "true") {
         setCheckoutTab("login");
         setCheckoutOpen(true);
+      }
+
+      // Track affiliate referral link (?ref=CODE or ?aff=CODE)
+      const refParam = (params.get("ref") || params.get("aff") || "").trim().toUpperCase();
+      if (refParam) {
+        try {
+          localStorage.setItem("galore_motion_ref", refParam);
+          void postJson("/api/affiliate/click", { code: refParam }).catch(() => {});
+        } catch {
+          // ignore storage errors
+        }
+      }
+
+      // Deep link to open affiliate program modal directly (?affiliate=1 or ?afiliasi=1)
+      const affParam = (params.get("affiliate") || params.get("afiliasi") || "").toLowerCase();
+      if (affParam === "1" || affParam === "true" || affParam === "daftar") {
+        setAffiliateModalOpen(true);
       }
     };
     applyDeepLink();
@@ -924,6 +943,20 @@ export default function App() {
               </button>
             )}
 
+            {/* Afiliasi Button */}
+            <button
+              type="button"
+              onClick={() => setAffiliateModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-gradient-to-r from-emerald-950/70 to-[#071c14] px-2 py-1 text-xs font-black text-emerald-400 transition hover:border-emerald-400 hover:bg-emerald-950/90 hover:shadow-[0_0_16px_rgba(16,185,129,0.35)] shrink-0 sm:px-2.5"
+              title="Program Afiliasi - Komisi s.d 40%"
+            >
+              <Handshake className="h-3.5 w-3.5 text-emerald-400" />
+              <span className="hidden sm:inline text-[11px] font-bold text-emerald-300">Afiliasi</span>
+              <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.2 text-[10px] font-extrabold text-emerald-300">
+                40%
+              </span>
+            </button>
+
             {/* Token AI Pill Button (next to Profile) */}
             <button
               type="button"
@@ -957,6 +990,7 @@ export default function App() {
                 }
                 tokenBalance={tokenBalance}
                 onOpenTokenModal={() => setTokenModalOpen(true)}
+                onOpenAffiliateModal={() => setAffiliateModalOpen(true)}
                 onUpgradeToMember={() => handleRequestPaidMember("yearly")}
                 onGoConfirmation={() => openConfirmationView()}
                 onLogout={() => {
@@ -1023,6 +1057,7 @@ export default function App() {
             onRequestPaidMember={() => handleRequestPaidMember("yearly")}
             onGoConfirmation={() => openConfirmationView()}
             onSelectDemoStyle={handleSelectDemoStyle}
+            onOpenAffiliate={() => setAffiliateModalOpen(true)}
           />
         )}
 
@@ -1299,6 +1334,15 @@ export default function App() {
             >
               Konfirmasi Pembayaran
             </a>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => setAffiliateModalOpen(true)}
+              className="inline-flex items-center gap-1 font-bold text-emerald-400 hover:text-emerald-300"
+            >
+              <Handshake className="h-3.5 w-3.5 text-emerald-400" />
+              Program Afiliasi (Komisi s.d 40%)
+            </button>
           </div>
         </div>
       </footer>
@@ -1342,6 +1386,13 @@ export default function App() {
         email={activeUserEmail}
         fullName={memberSession?.fullName || firebaseUser?.displayName || ""}
         onGoConfirmation={(prefill) => openConfirmationView(prefill)}
+      />
+
+      <AffiliateModal
+        open={affiliateModalOpen}
+        onClose={() => setAffiliateModalOpen(false)}
+        userEmail={activeUserEmail}
+        userName={memberSession?.fullName || firebaseUser?.displayName || ""}
       />
 
       <OfflineIndicator />
