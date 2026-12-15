@@ -846,18 +846,29 @@ ${humanized}
     setDrawing2dSceneId(scene.id);
     const sceneIndex = Math.max(0, project.scenes.findIndex((s) => s.id === scene.id));
     try {
-      const data = await postJson<{ code?: string; sfxCues?: SfxCue[] }>("/api/gemini/draw-2d", {
-        project,
-        activeStyle,
-        headline: scene.headline,
-        narasi: scene.narasi,
-        visualAction: scene.visualAction || "",
-        emphasis: scene.emphasis || "",
-        camera: scene.camera || "auto",
-        sceneIndex,
-        styleName: activeStyleName,
-        durationSec: scene.durationSec,
-      });
+      const savedUserGeminiKey = (() => {
+        try {
+          return (localStorage.getItem("galore_user_gemini_api_key") || "").trim();
+        } catch {
+          return "";
+        }
+      })();
+      const data = await postJson<{ code?: string; sfxCues?: SfxCue[] }>(
+        "/api/gemini/draw-2d",
+        {
+          project,
+          activeStyle,
+          headline: scene.headline,
+          narasi: scene.narasi,
+          visualAction: scene.visualAction || "",
+          emphasis: scene.emphasis || "",
+          camera: scene.camera || "auto",
+          sceneIndex,
+          styleName: activeStyleName,
+          durationSec: scene.durationSec,
+        },
+        savedUserGeminiKey ? { "x-user-gemini-key": savedUserGeminiKey } : undefined
+      );
       if (!data.code) {
         throw new Error("AI belum mengembalikan gambar 2D.");
       }
@@ -885,6 +896,13 @@ ${humanized}
     let doneCount = 0;
 
     try {
+      const savedUserGeminiKey = (() => {
+        try {
+          return (localStorage.getItem("galore_user_gemini_api_key") || "").trim();
+        } catch {
+          return "";
+        }
+      })();
       for (let startIdx = 0; startIdx < updatedScenes.length; startIdx += chunkSize) {
         const count = Math.min(chunkSize, updatedScenes.length - startIdx);
         setDrawing2dSceneId(updatedScenes[startIdx].id);
@@ -894,12 +912,16 @@ ${humanized}
         try {
           const data = await postJson<{
             results?: { sceneIndex: number; code: string; sfxCues: SfxCue[] }[];
-          }>("/api/gemini/draw-batch", {
-            project: { ...project, scenes: updatedScenes },
-            activeStyle,
-            sceneStartIndex: startIdx,
-            batchSize: count,
-          });
+          }>(
+            "/api/gemini/draw-batch",
+            {
+              project: { ...project, scenes: updatedScenes },
+              activeStyle,
+              sceneStartIndex: startIdx,
+              batchSize: count,
+            },
+            savedUserGeminiKey ? { "x-user-gemini-key": savedUserGeminiKey } : undefined
+          );
           if (data.results && data.results.length > 0) {
             for (const item of data.results) {
               if (updatedScenes[item.sceneIndex]) {

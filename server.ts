@@ -10,7 +10,9 @@ import { buildCategoryIdeaInstructions } from "./src/utils/ideaPromptRules.ts";
 import { buildCategoryScriptInstructions } from "./src/utils/scriptPromptRules.ts";
 import {
   buildBatchSceneFixPrompt,
+  buildBatchSceneFixPromptParts,
   buildBatchScenePrompt,
+  buildBatchScenePromptParts,
   extractSfxCuesFromSceneCode,
   parseBatchSceneJsResponse,
   validateSceneJsBlock,
@@ -85,9 +87,28 @@ function isModelNotFoundError(err: unknown): boolean {
   return msg.includes("404") || msg.includes("NOT_FOUND") || msg.includes("not found");
 }
 
+function extractUserGeminiKey(req: Request): string {
+  const raw = String(req.get("x-user-gemini-key") || "").trim();
+  if (!raw) return "";
+  // Enforce printable ASCII header chars and reasonable length (no whitespace/newlines)
+  if (!/^[\x21-\x7e]{20,160}$/.test(raw)) return "";
+  return raw;
+}
+
 async function generateTextWithRetry(
-  params: Omit<Parameters<typeof ai.models.generateContent>[0], "model">
+  params: Omit<Parameters<typeof ai.models.generateContent>[0], "model">,
+  customApiKey?: string
 ) {
+  const client = customApiKey
+    ? new GoogleGenAI({
+        apiKey: customApiKey,
+        httpOptions: {
+          headers: {
+            "User-Agent": "aistudio-build",
+          },
+        },
+      })
+    : ai;
   const customModel = process.env.GEMINI_TEXT_MODEL?.trim();
   const attempts: { model: string; thinkingLevel?: ThinkingLevel; delayMs: number }[] = customModel
     ? [
@@ -113,7 +134,7 @@ async function generateTextWithRetry(
               thinkingConfig: { thinkingLevel: step.thinkingLevel },
             }
           : params.config;
-      return await ai.models.generateContent({
+      return await client.models.generateContent({
         model: step.model,
         ...params,
         config: nextConfig,
@@ -153,11 +174,25 @@ class ClaudeApiError extends Error {
   }
 }
 
+type ClaudeSystemBlock = {
+  type: "text";
+  text: string;
+  cache_control?: { type: "ephemeral" };
+};
+
+interface ClaudeUsageStats {
+  inputTokens: number;
+  cacheCreatedTokens: number;
+  cacheReadTokens: number;
+  outputTokens: number;
+}
+
 async function generateClaudeWithRetry(params: {
-  systemInstruction: string;
+  systemInstruction?: string;
+  systemBlocks?: ClaudeSystemBlock[];
   prompt: string;
   maxTokens?: number;
-}): Promise<{ text: string; model: string }> {
+}): Promise<{ text: string; model: string; usage: ClaudeUsageStats }> {
   const apiKey = getAnthropicApiKey();
   if (!apiKey) {
     throw new ClaudeApiError(
@@ -177,6 +212,19 @@ async function generateClaudeWithRetry(params: {
         ])
       )
     : ["claude-sonnet-4-20250514", "claude-3-7-sonnet-latest", "claude-3-5-sonnet-latest"];
+
+  const systemPayload: string | ClaudeSystemBlock[] =
+    params.systemBlocks && params.systemBlocks.length > 0
+      ? params.systemBlocks
+      : params.systemInstruction && params.systemInstruction.length >= 3500
+        ? [
+            {
+              type: "text",
+              text: params.systemInstruction,
+              cache_control: { type: "ephemeral" },
+            },
+          ]
+        : params.systemInstruction || "";
 
   const maxTokens = Math.min(16384, Math.max(2048, Number(params.maxTokens) || 8192));
   let lastErr: unknown = null;
@@ -198,7 +246,7 @@ async function generateClaudeWithRetry(params: {
             model,
             max_tokens: maxTokens,
             temperature: 0.45,
-            system: params.systemInstruction,
+            system: systemPayload,
             messages: [{ role: "user", content: params.prompt }],
           }),
           signal: AbortSignal.timeout(95000),
@@ -207,6 +255,12 @@ async function generateClaudeWithRetry(params: {
         const rawBody = await resp.text();
         let parsed: {
           content?: { type?: string; text?: string }[];
+          usage?: {
+            input_tokens?: number;
+            cache_creation_input_tokens?: number;
+            cache_read_input_tokens?: number;
+            output_tokens?: number;
+          };
           error?: { type?: string; message?: string };
         } = {};
         try {
@@ -258,7 +312,13 @@ async function generateClaudeWithRetry(params: {
         if (!text) {
           throw new ClaudeApiError(502, "Claude API mengembalikan respons kosong. Silakan coba lagi.");
         }
-        return { text, model };
+        const usage: ClaudeUsageStats = {
+          inputTokens: Number(parsed.usage?.input_tokens) || 0,
+          cacheCreatedTokens: Number(parsed.usage?.cache_creation_input_tokens) || 0,
+          cacheReadTokens: Number(parsed.usage?.cache_read_input_tokens) || 0,
+          outputTokens: Number(parsed.usage?.output_tokens) || 0,
+        };
+        return { text, model, usage };
       } catch (err) {
         if (err instanceof ClaudeApiError && (err.status === 403 || err.status === 402 || err.status === 400)) {
           throw err;
@@ -922,12 +982,20 @@ async function synthesizeElevenLabsTts(params: {
   };
 }
 
-function formatGeminiError(err: unknown): { status: number; message: string } {
+function formatGeminiError(err: unknown, usedUserKey = false): { status: number; message: string } {
   const msg = err instanceof Error ? err.message : String(err);
-  if (msg.includes("403") || msg.includes("PERMISSION_DENIED") || msg.includes("API_KEY_INVALID")) {
+  if (
+    msg.includes("401") ||
+    msg.includes("403") ||
+    msg.includes("PERMISSION_DENIED") ||
+    msg.includes("API_KEY_INVALID") ||
+    msg.includes("API key not valid")
+  ) {
     return {
       status: 403,
-      message: "Kunci API Gemini belum aktif atau tidak valid. Periksa GEMINI_API_KEY di Settings > Secrets atau .env server.",
+      message: usedUserKey
+        ? "API Key Gemini yang kamu masukkan tidak valid atau belum aktif. Periksa kembali di Google AI Studio (aistudio.google.com/apikey)."
+        : "Kunci API Gemini belum aktif atau tidak valid. Periksa GEMINI_API_KEY di Settings > Secrets atau .env server.",
     };
   }
   if (msg.includes("404") || msg.includes("NOT_FOUND")) {
@@ -939,7 +1007,9 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
   if (msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED")) {
     return {
       status: 429,
-      message: "Batas kuota Gemini API sementara tercapai. Coba lagi sebentar lagi.",
+      message: usedUserKey
+        ? "Kuota API Key Geminimu sementara penuh (rate limit). Tunggu sebentar atau pilih ukuran batch 1–2 scene."
+        : "Batas kuota Gemini API sementara tercapai. Coba lagi sebentar lagi.",
     };
   }
   if (msg.includes("503") || msg.includes("UNAVAILABLE") || msg.includes("high demand")) {
@@ -2377,7 +2447,9 @@ async function createServer() {
     const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
     res.json({
       geminiConfigured,
+      userGeminiKeySupported: true,
       claudeConfigured,
+      claudePromptCache: true,
       claudeModel: claudeConfigured ? getConfiguredClaudeModel() : "",
       claudeTokenCostPerScene: CLAUDE_ADVANCED_TOKENS_PER_SCENE,
     });
@@ -2386,6 +2458,8 @@ async function createServer() {
   // 2b. Batch Generate Full @advanced 2D Canvas Scenes (1-6 scenes per batch)
   app.post("/api/gemini/draw-batch", async (req: Request, res: Response) => {
     const requestedEngine = String(req.body?.aiEngine || "gemini").toLowerCase() === "claude" ? "claude" : "gemini";
+    const userGeminiKey = extractUserGeminiKey(req);
+    const requireUserGeminiKey = Boolean(req.body?.requireUserGeminiKey);
     try {
       const {
         project,
@@ -2398,6 +2472,15 @@ async function createServer() {
       const scenes = Array.isArray(project?.scenes) ? project.scenes : [];
       if (scenes.length === 0) {
         res.status(400).json({ error: "Daftar scene belum tersedia." });
+        return;
+      }
+
+      if (requestedEngine === "gemini" && requireUserGeminiKey && !userGeminiKey) {
+        res.status(400).json({
+          error:
+            "Masukkan API Key Geminimu terlebih dahulu di kolom Gemini · Key-mu (gratis dari Google AI Studio), atau pilih Claude Pro (Token AI).",
+          code: "USER_GEMINI_KEY_REQUIRED",
+        });
         return;
       }
 
@@ -2436,48 +2519,82 @@ async function createServer() {
         }
       }
 
-      const prompt = buildBatchScenePrompt({
+      const promptOpts = {
         project,
         activeStyle,
         sceneStartIndex: startIdx,
         batchSize: count,
         revisionInstruction: typeof revisionInstruction === "string" ? revisionInstruction : "",
-      });
+      };
 
       const systemInst =
         "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Jangan pakai API browser atau Math.random().";
 
-      const generateCode = async (userPrompt: string) => {
+      let cacheCreatedTokens = 0;
+      let cacheReadTokens = 0;
+
+      const buildClaudeBlocks = (parts: { staticContractBlock: string; projectSpecBlock: string }): ClaudeSystemBlock[] => {
+        const blocks: ClaudeSystemBlock[] = [
+          {
+            type: "text",
+            text: `${systemInst}\n\n${parts.staticContractBlock}`,
+            cache_control: { type: "ephemeral" },
+          },
+        ];
+        if (parts.projectSpecBlock.trim()) {
+          blocks.push({
+            type: "text",
+            text: parts.projectSpecBlock,
+            cache_control: { type: "ephemeral" },
+          });
+        }
+        return blocks;
+      };
+
+      const generateCodeBatch = async (
+        parts: ReturnType<typeof buildBatchScenePromptParts>,
+        fullPromptFallback: string
+      ) => {
         if (requestedEngine === "claude") {
           const claudeRes = await generateClaudeWithRetry({
-            systemInstruction: systemInst,
-            prompt: userPrompt,
+            systemBlocks: buildClaudeBlocks(parts),
+            prompt: parts.dynamicUserPrompt,
             maxTokens: Math.min(16384, Math.max(4096, actualSceneCount * 2800)),
           });
+          cacheCreatedTokens += claudeRes.usage.cacheCreatedTokens;
+          cacheReadTokens += claudeRes.usage.cacheReadTokens;
           return claudeRes.text;
         }
-        const response = await generateTextWithRetry({
-          contents: userPrompt,
-          config: { systemInstruction: systemInst },
-        });
+        const response = await generateTextWithRetry(
+          {
+            contents: fullPromptFallback,
+            config: { systemInstruction: systemInst },
+          },
+          userGeminiKey || undefined
+        );
         return response.text || "";
       };
 
-      const rawText = await generateCode(prompt);
+      const initialParts = buildBatchScenePromptParts(promptOpts);
+      const initialFullPrompt = requestedEngine === "claude" ? "" : buildBatchScenePrompt(promptOpts);
+
+      const rawText = await generateCodeBatch(initialParts, initialFullPrompt);
       let parsedItems;
       try {
         parsedItems = parseBatchSceneJsResponse(rawText, scenes, startIdx, count);
       } catch (parseErr) {
         // Automatic 1-pass self-repair directly on the server before surfacing error
-        const fixPrompt = buildBatchSceneFixPrompt({
+        const fixOpts = {
           errorMessage: parseErr instanceof Error ? parseErr.message : "Kode animasi JS belum valid.",
           pastedText: rawText,
           project,
           activeStyle,
           sceneStartIndex: startIdx,
           batchSize: count,
-        });
-        const retryText = await generateCode(fixPrompt);
+        };
+        const fixParts = buildBatchSceneFixPromptParts(fixOpts);
+        const fixFullPrompt = requestedEngine === "claude" ? "" : buildBatchSceneFixPrompt(fixOpts);
+        const retryText = await generateCodeBatch(fixParts, fixFullPrompt);
         parsedItems = parseBatchSceneJsResponse(retryText, scenes, startIdx, count);
       }
 
@@ -2492,6 +2609,10 @@ async function createServer() {
           engine: "claude",
           tokensUsed: requiredTokens,
           tokenBalance: deducted.balance,
+          promptCache: {
+            cacheCreatedTokens,
+            cacheReadTokens,
+          },
         });
         return;
       }
@@ -2499,10 +2620,13 @@ async function createServer() {
       res.json({
         results: parsedItems,
         engine: "gemini",
+        keySource: userGeminiKey ? "user" : "server",
       });
     } catch (err) {
       const formatted =
-        requestedEngine === "claude" ? formatClaudeError(err) : formatGeminiError(err);
+        requestedEngine === "claude"
+          ? formatClaudeError(err)
+          : formatGeminiError(err, Boolean(userGeminiKey));
       res.status(formatted.status).json({ error: formatted.message });
     }
   });
@@ -2510,6 +2634,8 @@ async function createServer() {
   // 2c. Generate / Revise Single Scene Animated 2D Canvas Code (@advanced + Legacy compatible)
   app.post("/api/gemini/draw-2d", async (req: Request, res: Response) => {
     const requestedEngine = String(req.body?.aiEngine || "gemini").toLowerCase() === "claude" ? "claude" : "gemini";
+    const userGeminiKey = extractUserGeminiKey(req);
+    const requireUserGeminiKey = Boolean(req.body?.requireUserGeminiKey);
     try {
       const {
         project,
@@ -2524,6 +2650,15 @@ async function createServer() {
         durationSec = 4,
         revisionInstruction = "",
       } = req.body ?? {};
+
+      if (requestedEngine === "gemini" && requireUserGeminiKey && !userGeminiKey) {
+        res.status(400).json({
+          error:
+            "Masukkan API Key Geminimu terlebih dahulu di kolom Gemini · Key-mu (gratis dari Google AI Studio), atau pilih Claude Pro (Token AI).",
+          code: "USER_GEMINI_KEY_REQUIRED",
+        });
+        return;
+      }
 
       let verifiedEmail: string | null = null;
       const requiredTokens = CLAUDE_ADVANCED_TOKENS_PER_SCENE;
@@ -2556,48 +2691,77 @@ async function createServer() {
         }
       }
 
-      const generateSingleCode = async (userPrompt: string, systemInst: string) => {
+      let cacheCreatedTokens = 0;
+      let cacheReadTokens = 0;
+      const baseSystemInst =
+        "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Jangan pakai API browser atau Math.random().";
+
+      const generateSingleCode = async (
+        parts: ReturnType<typeof buildBatchScenePromptParts>,
+        fullPromptFallback: string
+      ) => {
         if (requestedEngine === "claude") {
+          const blocks: ClaudeSystemBlock[] = [
+            {
+              type: "text",
+              text: `${baseSystemInst}\n\n${parts.staticContractBlock}`,
+              cache_control: { type: "ephemeral" },
+            },
+          ];
+          if (parts.projectSpecBlock.trim()) {
+            blocks.push({
+              type: "text",
+              text: parts.projectSpecBlock,
+              cache_control: { type: "ephemeral" },
+            });
+          }
           const claudeRes = await generateClaudeWithRetry({
-            systemInstruction: systemInst,
-            prompt: userPrompt,
+            systemBlocks: blocks,
+            prompt: parts.dynamicUserPrompt,
             maxTokens: 6144,
           });
+          cacheCreatedTokens += claudeRes.usage.cacheCreatedTokens;
+          cacheReadTokens += claudeRes.usage.cacheReadTokens;
           return claudeRes.text;
         }
-        const response = await generateTextWithRetry({
-          contents: userPrompt,
-          config: { systemInstruction: systemInst },
-        });
+        const response = await generateTextWithRetry(
+          {
+            contents: fullPromptFallback,
+            config: { systemInstruction: baseSystemInst },
+          },
+          userGeminiKey || undefined
+        );
         return response.text || "";
       };
 
       // Preferred @advanced path when project scenes context is provided
       if (project && Array.isArray(project.scenes) && project.scenes.length > 0) {
         const idx = Math.max(0, Math.min(project.scenes.length - 1, Number(sceneIndex) || 0));
-        const prompt = buildBatchScenePrompt({
+        const promptOpts = {
           project,
           activeStyle,
           sceneStartIndex: idx,
           batchSize: 1,
           revisionInstruction: typeof revisionInstruction === "string" ? revisionInstruction : "",
-        });
-        const systemInst =
-          "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Jangan pakai API browser atau Math.random().";
-        const rawText = await generateSingleCode(prompt, systemInst);
+        };
+        const initialParts = buildBatchScenePromptParts(promptOpts);
+        const initialFull = requestedEngine === "claude" ? "" : buildBatchScenePrompt(promptOpts);
+        const rawText = await generateSingleCode(initialParts, initialFull);
         let parsed;
         try {
           parsed = parseBatchSceneJsResponse(rawText, project.scenes, idx, 1);
         } catch (parseErr) {
-          const fixPrompt = buildBatchSceneFixPrompt({
+          const fixOpts = {
             errorMessage: parseErr instanceof Error ? parseErr.message : "Kode animasi JS belum valid.",
             pastedText: rawText,
             project,
             activeStyle,
             sceneStartIndex: idx,
             batchSize: 1,
-          });
-          const retryText = await generateSingleCode(fixPrompt, systemInst);
+          };
+          const fixParts = buildBatchSceneFixPromptParts(fixOpts);
+          const fixFull = requestedEngine === "claude" ? "" : buildBatchSceneFixPrompt(fixOpts);
+          const retryText = await generateSingleCode(fixParts, fixFull);
           parsed = parseBatchSceneJsResponse(retryText, project.scenes, idx, 1);
         }
         const item = parsed[0];
@@ -2614,11 +2778,20 @@ async function createServer() {
             engine: "claude",
             tokensUsed: requiredTokens,
             tokenBalance: deducted.balance,
+            promptCache: {
+              cacheCreatedTokens,
+              cacheReadTokens,
+            },
           });
           return;
         }
 
-        res.json({ code: item.code, sfxCues: item.sfxCues, engine: "gemini" });
+        res.json({
+          code: item.code,
+          sfxCues: item.sfxCues,
+          engine: "gemini",
+          keySource: userGeminiKey ? "user" : "server",
+        });
         return;
       }
 
@@ -2672,17 +2845,16 @@ async function createServer() {
         isDark: false,
       };
 
-      const prompt = buildBatchScenePrompt({
+      const synthOpts = {
         project: syntheticProject,
         activeStyle: syntheticStyle,
         sceneStartIndex: 0,
         batchSize: 1,
         revisionInstruction: typeof revisionInstruction === "string" ? revisionInstruction : "",
-      });
-
-      const systemInst =
-        "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode // @advanced di dalam satu blok ```js. Jangan pakai browser globals atau Math.random().";
-      const rawOut = await generateSingleCode(prompt, systemInst);
+      };
+      const synthParts = buildBatchScenePromptParts(synthOpts);
+      const synthFull = requestedEngine === "claude" ? "" : buildBatchScenePrompt(synthOpts);
+      const rawOut = await generateSingleCode(synthParts, synthFull);
 
       const fenceMatch = rawOut.match(/```(?:javascript|js|ts)?\s*([\s\S]*?)```/i);
       const rawCode = (fenceMatch ? fenceMatch[1] : rawOut).replace(/^\s*\/\/\s*=+\s*SCENE\s+\d+\s*=*\s*$/gim, "").trim();
@@ -2707,14 +2879,25 @@ async function createServer() {
           engine: "claude",
           tokensUsed: requiredTokens,
           tokenBalance: deducted.balance,
+          promptCache: {
+            cacheCreatedTokens,
+            cacheReadTokens,
+          },
         });
         return;
       }
 
-      res.json({ code: validated, sfxCues, engine: "gemini" });
+      res.json({
+        code: validated,
+        sfxCues,
+        engine: "gemini",
+        keySource: userGeminiKey ? "user" : "server",
+      });
     } catch (err) {
       const formatted =
-        requestedEngine === "claude" ? formatClaudeError(err) : formatGeminiError(err);
+        requestedEngine === "claude"
+          ? formatClaudeError(err)
+          : formatGeminiError(err, Boolean(userGeminiKey));
       res.status(formatted.status).json({ error: formatted.message });
     }
   });

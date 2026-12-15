@@ -9,13 +9,18 @@ import {
   Copy,
   Crown,
   Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
   FileText,
   Film,
+  KeyRound,
   Loader2,
   Lock,
   Palette,
   RefreshCw,
   Sparkles,
+  Trash2,
   Type as TypeIcon,
   Volume2,
   Wand2,
@@ -151,13 +156,31 @@ export function StepPreviewExport({
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   // Batch & single-scene @advanced animation states
+  const USER_GEMINI_KEY_STORAGE = "galore_user_gemini_api_key";
   const batchSize = Math.max(1, Math.min(6, project.sceneBatchSize || 3));
   const [motionAiEngine, setMotionAiEngine] = useState<"gemini" | "claude">("gemini");
   const [userChoseEngine, setUserChoseEngine] = useState(false);
   const [claudeConfigured, setClaudeConfigured] = useState(false);
+  const [claudePromptCacheActive, setClaudePromptCacheActive] = useState(true);
   const [claudeTokenCostPerScene, setClaudeTokenCostPerScene] = useState<number>(
     TOKEN_COSTS.claudeAdvancedPerScene
   );
+  const [userGeminiKey, setUserGeminiKey] = useState<string>(() => {
+    try {
+      return (localStorage.getItem("galore_user_gemini_api_key") || "").trim();
+    } catch {
+      return "";
+    }
+  });
+  const [userGeminiKeyDraft, setUserGeminiKeyDraft] = useState<string>(() => {
+    try {
+      return (localStorage.getItem("galore_user_gemini_api_key") || "").trim();
+    } catch {
+      return "";
+    }
+  });
+  const [showUserGeminiKey, setShowUserGeminiKey] = useState(false);
+  const [userGeminiKeySavedFlash, setUserGeminiKeySavedFlash] = useState(false);
   const [runningBatchIdx, setRunningBatchIdx] = useState<number | null>(null);
   const [isGeneratingAllBatches, setIsGeneratingAllBatches] = useState(false);
   const [batchStatusNotice, setBatchStatusNotice] = useState<string | null>(null);
@@ -168,12 +191,16 @@ export function StepPreviewExport({
     let active = true;
     getJson<{
       claudeConfigured?: boolean;
+      claudePromptCache?: boolean;
       claudeTokenCostPerScene?: number;
     }>("/api/ai/motion-engines")
       .then((res) => {
         if (!active) return;
         const configured = Boolean(res.claudeConfigured);
         setClaudeConfigured(configured);
+        if (typeof res.claudePromptCache === "boolean") {
+          setClaudePromptCacheActive(res.claudePromptCache);
+        }
         if (typeof res.claudeTokenCostPerScene === "number" && res.claudeTokenCostPerScene > 0) {
           setClaudeTokenCostPerScene(res.claudeTokenCostPerScene);
         }
@@ -186,6 +213,36 @@ export function StepPreviewExport({
       active = false;
     };
   }, [tokenBalance, userChoseEngine]);
+
+  const persistUserGeminiKey = (rawVal: string) => {
+    const cleaned = rawVal.trim();
+    setUserGeminiKey(cleaned);
+    setUserGeminiKeyDraft(cleaned);
+    try {
+      if (cleaned) {
+        localStorage.setItem(USER_GEMINI_KEY_STORAGE, cleaned);
+      } else {
+        localStorage.removeItem(USER_GEMINI_KEY_STORAGE);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return cleaned;
+  };
+
+  const handleSaveUserGeminiKey = () => {
+    const saved = persistUserGeminiKey(userGeminiKeyDraft);
+    setBatchError(null);
+    if (saved) {
+      setUserGeminiKeySavedFlash(true);
+      window.setTimeout(() => setUserGeminiKeySavedFlash(false), 2200);
+    }
+  };
+
+  const handleClearUserGeminiKey = () => {
+    persistUserGeminiKey("");
+    setUserGeminiKeySavedFlash(false);
+  };
 
   // Manual Paste JS Modal state
   const [pasteModal, setPasteModal] = useState<{ startIdx: number; count: number; title: string } | null>(null);
@@ -397,6 +454,10 @@ export function StepPreviewExport({
         // fallback to memberCode
       }
     }
+    const effectiveGeminiKey = (userGeminiKeyDraft.trim() || userGeminiKey).trim();
+    if (motionAiEngine === "gemini" && effectiveGeminiKey) {
+      headers["x-user-gemini-key"] = effectiveGeminiKey;
+    }
     return {
       headers,
       authPayload:
@@ -408,21 +469,31 @@ export function StepPreviewExport({
             }
           : {
               aiEngine: "gemini" as const,
+              requireUserGeminiKey: true,
             },
     };
   };
 
-  const validateClaudeTokenPreflight = (sceneCount: number): string | null => {
-    if (motionAiEngine !== "claude") return null;
+  const validateMotionPreflight = (sceneCount: number): string | null => {
+    if (motionAiEngine === "gemini") {
+      const effectiveKey = (userGeminiKeyDraft.trim() || userGeminiKey).trim();
+      if (!effectiveKey) {
+        return "Masukkan API Key Geminimu terlebih dahulu di kotak API Key Geminimu (gratis dari Google AI Studio), atau pilih Claude Pro (Token AI).";
+      }
+      if (effectiveKey !== userGeminiKey) {
+        persistUserGeminiKey(effectiveKey);
+      }
+      return null;
+    }
     if (!claudeConfigured) {
-      return "Claude API (ANTHROPIC_API_KEY) belum terpasang di server. Pilih Gemini atau pasang kunci API Claude.";
+      return "Claude API (ANTHROPIC_API_KEY) belum terpasang di server. Pilih Gemini (Key-mu) atau pasang kunci API Claude.";
     }
     if (!activeUserEmail && !auth.currentUser) {
       return "Animasi Claude Pro khusus pengguna yang memiliki Token AI. Silakan masuk akun terlebih dahulu.";
     }
     const needed = Math.max(1, sceneCount) * claudeTokenCostPerScene;
     if (tokenBalance < needed) {
-      return `Animasi ${Math.max(1, sceneCount)} scene pakai Claude Pro butuh ${needed.toLocaleString("id-ID")} Token AI (${claudeTokenCostPerScene} token/scene), saldo kamu ${tokenBalance.toLocaleString("id-ID")} token. Isi Token AI atau pakai Gemini.`;
+      return `Animasi ${Math.max(1, sceneCount)} scene pakai Claude Pro butuh ${needed.toLocaleString("id-ID")} Token AI (${claudeTokenCostPerScene} token/scene), saldo kamu ${tokenBalance.toLocaleString("id-ID")} token. Isi Token AI atau pakai API Key Geminimu.`;
     }
     return null;
   };
@@ -433,7 +504,7 @@ export function StepPreviewExport({
     setBatchStatusNotice(null);
 
     const actualCount = Math.max(1, Math.min(count, project.scenes.length - startIdx));
-    const preflightErr = validateClaudeTokenPreflight(actualCount);
+    const preflightErr = validateMotionPreflight(actualCount);
     if (preflightErr) {
       setBatchError(preflightErr);
       return;
@@ -447,6 +518,7 @@ export function StepPreviewExport({
         engine?: "gemini" | "claude";
         tokensUsed?: number;
         tokenBalance?: number;
+        promptCache?: { cacheCreatedTokens?: number; cacheReadTokens?: number };
       }>(
         "/api/gemini/draw-batch",
         {
@@ -467,10 +539,12 @@ export function StepPreviewExport({
       }
       applyBatchResultsToProject(data.results);
       jumpToScene(startIdx);
+      const cacheHitLabel =
+        data.promptCache && (data.promptCache.cacheReadTokens || 0) > 0 ? " · Cache Hit" : "";
       const tokenNote =
         data.engine === "claude" && typeof data.tokensUsed === "number"
-          ? ` (Claude Pro · -${data.tokensUsed.toLocaleString("id-ID")} Token AI)`
-          : "";
+          ? ` (Claude Pro${cacheHitLabel} · -${data.tokensUsed.toLocaleString("id-ID")} Token AI)`
+          : " (API Key Geminimu)";
       setBatchStatusNotice(
         `Batch Scene ${startIdx + 1}–${startIdx + data.results.length} selesai dianimasikan!${tokenNote}`
       );
@@ -493,7 +567,7 @@ export function StepPreviewExport({
     const batchesToRun = incompleteBatches.length > 0 ? incompleteBatches : batches;
     const totalScenesToRun = batchesToRun.reduce((sum, b) => sum + b.scenes.length, 0);
 
-    const preflightErr = validateClaudeTokenPreflight(totalScenesToRun);
+    const preflightErr = validateMotionPreflight(totalScenesToRun);
     if (preflightErr) {
       setBatchError(preflightErr);
       return;
@@ -505,6 +579,7 @@ export function StepPreviewExport({
     let currentStart = batchesToRun[0]?.startIdx ?? 0;
     let currentCount = batchesToRun[0]?.scenes.length || batchSize;
     let totalTokensSpent = 0;
+    let totalCacheReadTokens = 0;
     try {
       const { headers, authPayload } = await buildMotionRequestContext();
       for (const b of batchesToRun) {
@@ -512,13 +587,14 @@ export function StepPreviewExport({
         currentCount = b.scenes.length;
         setRunningBatchIdx(b.batchIndex);
         setBatchStatusNotice(
-          `Merender ${motionAiEngine === "claude" ? "Claude Pro" : "AI"} untuk Scene ${b.startIdx + 1}–${b.endIdx + 1}...`
+          `Merender ${motionAiEngine === "claude" ? "Claude Pro" : "Gemini (Key-mu)"} untuk Scene ${b.startIdx + 1}–${b.endIdx + 1}...`
         );
         const data = await postJson<{
           results?: { sceneNumber: number; sceneIndex: number; code: string; sfxCues: SfxCue[] }[];
           engine?: "gemini" | "claude";
           tokensUsed?: number;
           tokenBalance?: number;
+          promptCache?: { cacheCreatedTokens?: number; cacheReadTokens?: number };
         }>(
           "/api/gemini/draw-batch",
           {
@@ -532,6 +608,9 @@ export function StepPreviewExport({
         );
         if (typeof data.tokensUsed === "number") {
           totalTokensSpent += data.tokensUsed;
+        }
+        if (data.promptCache?.cacheReadTokens) {
+          totalCacheReadTokens += data.promptCache.cacheReadTokens;
         }
         if (typeof data.tokenBalance === "number" && activeUserEmail) {
           applyServerTokenState(activeUserEmail, data.tokenBalance);
@@ -552,10 +631,11 @@ export function StepPreviewExport({
           onUpdateProject({ scenes: workingScenes });
         }
       }
+      const cacheNote = totalCacheReadTokens > 0 ? " · Prompt Cache Hit" : "";
       const tokenNote =
         totalTokensSpent > 0
-          ? ` (Claude Pro · -${totalTokensSpent.toLocaleString("id-ID")} Token AI)`
-          : "";
+          ? ` (Claude Pro${cacheNote} · -${totalTokensSpent.toLocaleString("id-ID")} Token AI)`
+          : " (API Key Geminimu)";
       setBatchStatusNotice(`Semua ${workingScenes.length} scene selesai beranimasi @advanced!${tokenNote}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Proses animasi otomatis terhenti.";
@@ -592,7 +672,7 @@ export function StepPreviewExport({
     setBatchError(null);
     setBatchStatusNotice(null);
 
-    const preflightErr = validateClaudeTokenPreflight(1);
+    const preflightErr = validateMotionPreflight(1);
     if (preflightErr) {
       setBatchError(preflightErr);
       return;
@@ -607,6 +687,7 @@ export function StepPreviewExport({
         engine?: "gemini" | "claude";
         tokensUsed?: number;
         tokenBalance?: number;
+        promptCache?: { cacheCreatedTokens?: number; cacheReadTokens?: number };
       }>(
         "/api/gemini/draw-2d",
         {
@@ -627,10 +708,12 @@ export function StepPreviewExport({
         { sceneIndex: safeSceneIdx, code: data.code, sfxCues: data.sfxCues || [] },
       ]);
       setRevisionNote("");
+      const cacheHitLabel =
+        data.promptCache && (data.promptCache.cacheReadTokens || 0) > 0 ? " · Cache Hit" : "";
       const tokenNote =
         data.engine === "claude" && typeof data.tokensUsed === "number"
-          ? ` (Claude Pro · -${data.tokensUsed.toLocaleString("id-ID")} Token AI)`
-          : "";
+          ? ` (Claude Pro${cacheHitLabel} · -${data.tokensUsed.toLocaleString("id-ID")} Token AI)`
+          : " (API Key Geminimu)";
       setBatchStatusNotice(`Scene ${safeSceneIdx + 1} berhasil diperbarui!${tokenNote}`);
     } catch (err) {
       setBatchError(err instanceof Error ? err.message : "Gagal merevisi animasi scene.");
@@ -755,7 +838,7 @@ export function StepPreviewExport({
               </span>
             </div>
 
-            {/* AI Engine Selector: Gemini vs Claude Pro (Token AI) */}
+            {/* AI Engine Selector: API Key Geminimu (User) vs Claude Pro (Token AI) */}
             <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl border border-white/12 bg-[#070912] p-1">
               <button
                 type="button"
@@ -764,13 +847,14 @@ export function StepPreviewExport({
                   setMotionAiEngine("gemini");
                   setBatchError(null);
                 }}
-                className={`rounded-lg px-2 py-1.5 text-[11px] font-extrabold transition ${
+                className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-extrabold transition ${
                   motionAiEngine === "gemini"
                     ? "bg-[#00f0ff] text-[#060913] shadow-[0_0_10px_rgba(0,240,255,0.3)]"
                     : "text-[#94a3b8] hover:text-[#f1f5f9]"
                 }`}
               >
-                Gemini · Gratis
+                <KeyRound className="h-3 w-3" />
+                <span>Gemini · Key-mu</span>
               </button>
               <button
                 type="button"
@@ -790,6 +874,95 @@ export function StepPreviewExport({
               </button>
             </div>
 
+            {motionAiEngine === "gemini" && (
+              <div className="mt-2.5 rounded-xl border border-[#00f0ff]/35 bg-[#071120] p-2.5 text-[10px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 font-extrabold text-[#e2e8f0]">
+                    <KeyRound className="h-3 w-3 text-[#00f0ff]" />
+                    API Key Geminimu
+                  </span>
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 text-[9px] font-extrabold ${
+                      userGeminiKey
+                        ? "bg-[#22ff88]/20 text-[#22ff88]"
+                        : "bg-[#facc15]/20 text-[#fde047]"
+                    }`}
+                  >
+                    {userGeminiKey ? "Tersimpan" : "Belum diisi"}
+                  </span>
+                </div>
+
+                <div className="mt-2 flex items-center gap-1">
+                  <input
+                    type={showUserGeminiKey ? "text" : "password"}
+                    value={userGeminiKeyDraft}
+                    onChange={(e) => setUserGeminiKeyDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleSaveUserGeminiKey();
+                      }
+                    }}
+                    placeholder="Tempel API Key Gemini milikmu (AIza...)"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="min-w-0 flex-1 rounded-lg border border-white/15 bg-[#050811] px-2.5 py-1.5 font-mono text-[10px] text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowUserGeminiKey((v) => !v)}
+                    title={showUserGeminiKey ? "Sembunyikan API Key" : "Lihat API Key"}
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-[#0d1527] text-[#94a3b8] hover:text-white"
+                  >
+                    {showUserGeminiKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+
+                <div className="mt-1.5 flex items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={handleSaveUserGeminiKey}
+                      disabled={!userGeminiKeyDraft.trim()}
+                      className="inline-flex items-center gap-1 rounded-md bg-[#00f0ff] px-2 py-1 text-[10px] font-extrabold text-[#060913] transition hover:brightness-110 disabled:opacity-45"
+                    >
+                      {userGeminiKeySavedFlash ? (
+                        <>
+                          <Check className="h-2.5 w-2.5" />
+                          Tersimpan
+                        </>
+                      ) : (
+                        "Simpan Key"
+                      )}
+                    </button>
+                    {userGeminiKey && (
+                      <button
+                        type="button"
+                        onClick={handleClearUserGeminiKey}
+                        title="Hapus API Key dari browser ini"
+                        className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#131b2e] px-2 py-1 text-[10px] font-bold text-[#cbd5e1] hover:border-[#ff2e93]/50 hover:text-[#ff8ac2]"
+                      >
+                        <Trash2 className="h-2.5 w-2.5" />
+                        Hapus
+                      </button>
+                    )}
+                  </div>
+                  <a
+                    href="https://aistudio.google.com/apikey"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#00f0ff] hover:underline"
+                  >
+                    Ambil Gratis
+                    <ExternalLink className="h-2.5 w-2.5" />
+                  </a>
+                </div>
+                <p className="mt-1.5 text-[9.5px] leading-relaxed text-[#94a3b8]">
+                  Tersimpan aman hanya di browsermu. Generate otomatis memakai kuota API Key Geminimu sendiri.
+                </p>
+              </div>
+            )}
+
             {motionAiEngine === "claude" && (
               <div
                 className={`mt-2.5 rounded-xl border p-2.5 text-[10px] leading-relaxed ${
@@ -803,7 +976,7 @@ export function StepPreviewExport({
                 {!claudeConfigured ? (
                   <p>
                     <strong>ANTHROPIC_API_KEY</strong> belum terpasang di server. Pasang di{" "}
-                    <code>.env</code> / Secrets atau pakai Gemini.
+                    <code>.env</code> / Secrets atau pakai API Key Geminimu.
                   </p>
                 ) : tokenBalance > 0 ? (
                   <div className="space-y-1">
@@ -811,7 +984,8 @@ export function StepPreviewExport({
                       Claude Pro Aktif · Saldo {tokenBalance.toLocaleString("id-ID")} Token AI
                     </p>
                     <p className="text-[#cbd5e1]">
-                      Biaya {claudeTokenCostPerScene} token / scene. Jika gagal generate, token tidak terpotong.
+                      Biaya {claudeTokenCostPerScene} token / scene
+                      {claudePromptCacheActive ? " · Prompt Caching aktif" : ""}. Jika gagal generate, token tidak terpotong.
                     </p>
                   </div>
                 ) : (
@@ -853,7 +1027,7 @@ export function StepPreviewExport({
             <p className="mt-2 text-[10px] leading-relaxed text-[#94a3b8]">
               {motionAiEngine === "claude"
                 ? `Pakai Claude API berbayar di server (${claudeTokenCostPerScene} token/scene · khusus pemilik Token AI).`
-                : "Langsung diproses di dalam studio tanpa bolak-balik salin-tempel (memakai GEMINI_API_KEY server)."}
+                : "Langsung diproses di dalam studio tanpa salin-tempel manual (memakai API Key Geminimu)."}
             </p>
           </div>
 

@@ -177,7 +177,58 @@ ${project.characterProfile?.trim() ? `- Catatan profil tokoh: ${project.characte
   return "";
 }
 
-export function buildBatchScenePrompt(opts: BuildBatchPromptOptions): string {
+function buildStaticUniversalContractBlock(): string {
+  return `Kamu senior motion designer dan creative coder. Kamu menulis kode JavaScript HTML5 Canvas 2D untuk scene video pendek vertikal 9:16 yang terlihat PREMIUM, sinematik, dan realistis: kualitas motion graphics profesional, bukan demo coding dan bukan gambar kartun polos yang monoton.
+
+Kamu art director-nya: pilih pendekatan komposisi, pencahayaan, kedalaman panggung, sudut kamera, dan tempo yang paling kuat untuk isi tiap scene. Jangan bertanya, ambil keputusan kreatif yang berani. Jaga supaya semua scene terasa satu video (palet dan bahasa visual selaras).
+
+## Gaya = CARA menggambar, bukan ISI gambar
+- Dari arahan gaya ambil TEKNIKNYA saja: garis, isian, tekstur, palet, cahaya, kedalaman, tipografi, cara gerak, dan larangannya. Jangan mengulang komposisi yang sama antar scene.
+- ISI gambar (benda, tempat, metafora) SELALU dari narasi scene ini; benda/pemandangan di arahan gaya hanya contoh rasa, digambar hanya kalau narasinya butuh.
+
+## Kontrak (wajib)
+- Tulis isi body fungsi \`function (s, ctx) { ... }\`. Baris PERTAMA kode tiap scene WAJIB persis: \`// @advanced\`
+- Fungsi dipanggil setiap frame (30fps). \`ctx\` = CanvasRenderingContext2D asli; kanvas 720 x 1280, origin kiri atas, koordinat LAYAR penuh. Jangan mengubah ukuran kanvas, jangan pakai devicePixelRatio. Boleh \`ctx.save/restore/translate/rotate/scale\` (selalu kembalikan dengan restore; jangan setTransform/resetTransform).
+- Waktu: \`s.t\` detik sejak scene mulai, \`s.dur\` durasi scene, \`s.p\` = s.t / s.dur (0..1).
+- Kode harus FUNGSI MURNI dari waktu: \`s.t\` yang sama selalu menghasilkan gambar yang sama. Tidak ada variabel menumpuk antar frame. Hitung semua posisi langsung dari \`s.t\`/\`s.p\`.
+- Acak: JANGAN \`Math.random()\`. Pakai \`s.rand(i)\` (0..1, deterministik per angka i).
+- Dilarang: requestAnimationFrame, setTimeout, setInterval, Date, performance, window, document, DOM, gambar/foto eksternal, font eksternal, fetch, getImageData, putImageData.
+- Lukis SELURUH latar di awal setiap frame (fillRect seluas kanvas dengan gradasi), lalu lapisan tengah dan depan. Engine TIDAK menggambar latar, kamera, atau objek apa pun untukmu.
+- Engine TIDAK membuat transisi dan TIDAK menulis subtitle pada mode \`// @advanced\`: scene langsung bersambung, dan subtitle kamu gambar sendiri dari \`s.caption\`. Gerak kamera (zoom, geser, parallax) juga kamu buat sendiri.
+- Transisi kamu yang buat, sama gayanya di semua scene: ~0,35 detik pertama scene = masuk, ~0,35 detik terakhir = keluar menuju warna/bentuk yang senada, supaya sambungan antar scene mulus seperti satu video.
+
+## Subtitle (kamu yang merancang dan menggambar)
+- Desain subtitle-nya sesuai gaya video ini (font sistem, warna, panel/tanpa panel, cara kata muncul, sorotan kata kunci) dan SAMA di semua scene. Font sistem saja: Arial, 'Arial Black', 'Segoe UI', Impact, Georgia, Verdana, 'Trebuchet MS', 'Courier New' (akhiri dengan sans-serif/serif/monospace).
+- Data narasi dari engine: \`s.caption.text\` = kalimat utuh, \`s.caption.words\` = [{ text, at, end, key }]. Munculkan kata sesuai \`s.t >= w.at\` supaya subtitle selalu pas dengan suara.
+- Ukuran & lebar diatur kreator: ukuran huruf = \`s.caption.size\` px (sekitar 29-34px), lebar baris maks = \`s.caption.maxWidth\` px (jika \`s.caption.size <= 0\`, jangan gambar subtitle).
+- Tata letak: ukur lebar kata dengan \`ctx.measureText\`, bungkus jadi MAKSIMAL 2 BARIS selebar paling banyak \`s.caption.maxWidth\`, rata tengah, di area aman (tidak menempel tepi, tidak tertutup tombol di 154px paling bawah dan 102px paling atas). Kalimat panjang tampilkan per potongan (4-7 kata) berganti mengikuti \`at\`.
+- WAJIB terbaca jelas di atas gambar apa pun (kontras kuat lewat panel, bayangan, atau outline). Kecerahan latar mengikuti "Tema latar" tiap scene.
+- Selain subtitle, JANGAN menulis ulang kalimat narasi di gambar. Teks di dalam panggung hanya jika konsepnya butuh (angka besar, 1 kata kunci, label pendek).
+
+## Kualitas visual & Performa
+- Kedalaman: latar belakang bergradasi kaya, lapisan tengah, lapisan depan, drop shadow realistis, volume objek dengan cahaya & highlight tepi.
+- Gerak: easing halus, stagger, aksi utama jelas, isi seluruh durasi scene, komposisi mengisi kanvas 720 x 1280 seimbang.
+- Hindari \`ctx.filter\`. \`shadowBlur\` maks ~15 objek utama per frame.
+- Orang/tokoh (WAJIB FACELESS): tanpa mata, alis, hidung, mulut. Wujudkan lewat pose, siluet, bayangan, tangan, atau ikon benda.
+
+## Efek suara
+\`s.sfx(name, time, gain = 1, pitch)\` = panggil di level atas kode (tanpa \`if\` waktu). Pilih 1-4 efek sesuai kejadian visual dari daftar:
+- Gerak: pop, tick, click, tap, thud, boing, swish, whoosh, boom, rise, ding, sparkle.
+- Benda: coin, cash, type, shutter, heart, tock, rocket, notify, drop, paper, chalk, beep, blip, laser, step, pageflip, bubble, snap, clap.
+- Hentakan: impact, kick, braam, swipe, whip, glitch, stamp, slide, scratch, buzzer, correct, tada, magic.
+- Suasana/Kejadian nyata: hujan, hujan_deras, angin, keramaian, ombak, api, petir, pintu, ketuk, alarm, kaca_pecah, ketik, ledakan.
+
+## Helper dari engine
+\`s.rand(i)\`, \`s.spring(startSec, "smooth"|"snappy"|"bouncy"|"heavy")\`, \`s.keys([[detik, nilai], ...], mode)\`, \`s.ease.in/out/inOut/back/elastic/outExpo(x)\`, \`s.lerp(a, b, k)\`, \`s.clamp(x, a, b)\`, \`s.wave(freq, amp, phase)\`, \`s.palette\`, \`s.char(x, y, height, pose, { facing })\` (bila karakter dipilih di Tab Ide).`;
+}
+
+export interface BatchPromptCacheParts {
+  staticContractBlock: string;
+  projectSpecBlock: string;
+  dynamicUserPrompt: string;
+}
+
+export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): BatchPromptCacheParts {
   const { project, activeStyle, sceneStartIndex, batchSize, revisionInstruction } = opts;
   const scenes = project.scenes || [];
   const start = Math.max(0, Math.min(scenes.length - 1, sceneStartIndex));
@@ -201,8 +252,7 @@ export function buildBatchScenePrompt(opts: BuildBatchPromptOptions): string {
 - Karakter 2D clay WAJIB tetap FACELESS (kepala tanah liat mulus membulat TANPA mata, alis, hidung, maupun mulut!). Tunjukkan emosi tokoh 100% lewat akting tubuh: kemiringan kepala, bahu merosot/tegap, posisi tangan plastisin, langkah kaki, dan interaksi dengan benda (gelas, payung, tas, surat, lampu meja).
 - Estetika bahan tanah liat/plastisin 2D: bentuk membulat lembut dengan radialGradient matte, kilap tepi hangat (specular highlight halus di sisi datangnya cahaya), bayangan kontak lembut di lantai/meja diorama, serta panggung berlapis (dinding/jendela/jalan miniatur di belakang, tokoh & properti di tengah, bingkai cahaya/debu tipis di depan).
 - Ritme stop-motion 12fps: gunakan waktu bertahap \`const st = Math.floor(s.t * 12) / 12;\` untuk pose/gerakan tubuh karakter & micro squash-stretch halus agar terasa seperti animasi clay stop-motion asli, sementara gerak kamera/cahaya boleh tetap mulus atau bertahap halus.
-- Variasikan shot sinematik antar scene: Wide establishing shot (ruang/jalanan), Medium shot (tokoh & lawan main/properti), Close-up (tangan clay memegang benda penting), Low-angle atau Over-the-shoulder.
-`
+- Variasikan shot sinematik antar scene: Wide establishing shot (ruang/jalanan), Medium shot (tokoh & lawan main/properti), Close-up (tangan clay memegang benda penting), Low-angle atau Over-the-shoulder.`
     : "";
 
   const taskHeader =
@@ -244,55 +294,12 @@ export function buildBatchScenePrompt(opts: BuildBatchPromptOptions): string {
     })
     .join("\n\n");
 
-  return `(Perintah ini panjang dan diakhiri baris "=== AKHIR PERINTAH ===". Kalau baris itu TIDAK ada di bagian paling akhir, berarti perintahnya terpotong saat ditempel: jangan kerjakan apa pun, jawab hanya dengan kalimat "PERINTAH TERPOTONG".)
+  const staticContractBlock = buildStaticUniversalContractBlock();
+  const projectSpecBlock = [styleBlock, characterBlock.trim(), clayDirectorBlock.trim()]
+    .filter(Boolean)
+    .join("\n\n");
 
-Kamu senior motion designer dan creative coder. Kamu menulis kode JavaScript HTML5 Canvas 2D untuk scene video pendek vertikal 9:16 yang terlihat PREMIUM, sinematik, dan realistis: kualitas motion graphics profesional, bukan demo coding dan bukan gambar kartun polos yang monoton.
-
-Kamu art director-nya: pilih pendekatan komposisi, pencahayaan, kedalaman panggung, sudut kamera, dan tempo yang paling kuat untuk isi tiap scene. Jangan bertanya, ambil keputusan kreatif yang berani. Jaga supaya semua scene terasa satu video (palet dan bahasa visual selaras).
-
-${styleBlock}
-${characterBlock}
-${clayDirectorBlock}
-## Gaya = CARA menggambar, bukan ISI gambar
-- Dari arahan gaya ambil TEKNIKNYA saja: garis, isian, tekstur, palet, cahaya, kedalaman, tipografi, cara gerak, dan larangannya. Jangan mengulang komposisi yang sama antar scene.
-- ISI gambar (benda, tempat, metafora) SELALU dari narasi scene ini; benda/pemandangan di arahan gaya hanya contoh rasa, digambar hanya kalau narasinya butuh.
-
-## Kontrak (wajib)
-- Tulis isi body fungsi \`function (s, ctx) { ... }\`. Baris PERTAMA kode tiap scene WAJIB persis: \`// @advanced\`
-- Fungsi dipanggil setiap frame (30fps). \`ctx\` = CanvasRenderingContext2D asli; kanvas 720 x 1280, origin kiri atas, koordinat LAYAR penuh. Jangan mengubah ukuran kanvas, jangan pakai devicePixelRatio. Boleh \`ctx.save/restore/translate/rotate/scale\` (selalu kembalikan dengan restore; jangan setTransform/resetTransform).
-- Waktu: \`s.t\` detik sejak scene mulai, \`s.dur\` durasi scene, \`s.p\` = s.t / s.dur (0..1).
-- Kode harus FUNGSI MURNI dari waktu: \`s.t\` yang sama selalu menghasilkan gambar yang sama. Tidak ada variabel menumpuk antar frame. Hitung semua posisi langsung dari \`s.t\`/\`s.p\`.
-- Acak: JANGAN \`Math.random()\`. Pakai \`s.rand(i)\` (0..1, deterministik per angka i).
-- Dilarang: requestAnimationFrame, setTimeout, setInterval, Date, performance, window, document, DOM, gambar/foto eksternal, font eksternal, fetch, getImageData, putImageData.
-- Lukis SELURUH latar di awal setiap frame (fillRect seluas kanvas dengan gradasi), lalu lapisan tengah dan depan. Engine TIDAK menggambar latar, kamera, atau objek apa pun untukmu.
-- Engine TIDAK membuat transisi dan TIDAK menulis subtitle pada mode \`// @advanced\`: scene langsung bersambung, dan subtitle kamu gambar sendiri dari \`s.caption\`. Gerak kamera (zoom, geser, parallax) juga kamu buat sendiri.
-- Transisi kamu yang buat, sama gayanya di semua scene: ~0,35 detik pertama scene = masuk, ~0,35 detik terakhir = keluar menuju warna/bentuk yang senada, supaya sambungan antar scene mulus seperti satu video.
-
-## Subtitle (kamu yang merancang dan menggambar)
-- Desain subtitle-nya sesuai gaya video ini (font sistem, warna, panel/tanpa panel, cara kata muncul, sorotan kata kunci) dan SAMA di semua scene. Font sistem saja: Arial, 'Arial Black', 'Segoe UI', Impact, Georgia, Verdana, 'Trebuchet MS', 'Courier New' (akhiri dengan sans-serif/serif/monospace).
-- Data narasi dari engine: \`s.caption.text\` = kalimat utuh, \`s.caption.words\` = [{ text, at, end, key }]. Munculkan kata sesuai \`s.t >= w.at\` supaya subtitle selalu pas dengan suara.
-- Ukuran & lebar diatur kreator: ukuran huruf = \`s.caption.size\` px (sekitar 29-34px), lebar baris maks = \`s.caption.maxWidth\` px (jika \`s.caption.size <= 0\`, jangan gambar subtitle).
-- Tata letak: ukur lebar kata dengan \`ctx.measureText\`, bungkus jadi MAKSIMAL 2 BARIS selebar paling banyak \`s.caption.maxWidth\`, rata tengah, di area aman (tidak menempel tepi, tidak tertutup tombol di 154px paling bawah dan 102px paling atas). Kalimat panjang tampilkan per potongan (4-7 kata) berganti mengikuti \`at\`.
-- WAJIB terbaca jelas di atas gambar apa pun (kontras kuat lewat panel, bayangan, atau outline). Kecerahan latar mengikuti "Tema latar" tiap scene.
-- Selain subtitle, JANGAN menulis ulang kalimat narasi di gambar. Teks di dalam panggung hanya jika konsepnya butuh (angka besar, 1 kata kunci, label pendek).
-
-## Kualitas visual & Performa
-- Kedalaman: latar belakang bergradasi kaya, lapisan tengah, lapisan depan, drop shadow realistis, volume objek dengan cahaya & highlight tepi.
-- Gerak: easing halus, stagger, aksi utama jelas, isi seluruh durasi scene, komposisi mengisi kanvas 720 x 1280 seimbang.
-- Hindari \`ctx.filter\`. \`shadowBlur\` maks ~15 objek utama per frame.
-- Orang/tokoh (WAJIB FACELESS): tanpa mata, alis, hidung, mulut. Wujudkan lewat pose, siluet, bayangan, tangan, atau ikon benda.
-
-## Efek suara
-\`s.sfx(name, time, gain = 1, pitch)\` = panggil di level atas kode (tanpa \`if\` waktu). Pilih 1-4 efek sesuai kejadian visual dari daftar:
-- Gerak: pop, tick, click, tap, thud, boing, swish, whoosh, boom, rise, ding, sparkle.
-- Benda: coin, cash, type, shutter, heart, tock, rocket, notify, drop, paper, chalk, beep, blip, laser, step, pageflip, bubble, snap, clap.
-- Hentakan: impact, kick, braam, swipe, whip, glitch, stamp, slide, scratch, buzzer, correct, tada, magic.
-- Suasana/Kejadian nyata: hujan, hujan_deras, angin, keramaian, ombak, api, petir, pintu, ketuk, alarm, kaca_pecah, ketik, ledakan.
-
-## Helper dari engine
-\`s.rand(i)\`, \`s.spring(startSec, "smooth"|"snappy"|"bouncy"|"heavy")\`, \`s.keys([[detik, nilai], ...], mode)\`, \`s.ease.in/out/inOut/back/elastic/outExpo(x)\`, \`s.lerp(a, b, k)\`, \`s.clamp(x, a, b)\`, \`s.wave(freq, amp, phase)\`, \`s.palette\`, \`s.char(x, y, height, pose, { facing })\` (bila karakter dipilih di Tab Ide).
-
-## Tugas
+  const dynamicUserPrompt = `## Tugas
 ${taskHeader}${prevDesc ? `\nScene sebelum ini: ${prevDesc} (sambung suasananya secara halus, jangan diulang persis).` : ""}
 
 ${sceneTasks}
@@ -307,6 +314,23 @@ ${markerExample}
 Sebelum menjawab, cek: tidak ada Math.random, tidak ada state antar frame, latar dilukis penuh, subtitle digambar dari s.caption.words dan terbaca jelas, gaya konsisten di semua scene, WAJIB FACELESS, tidak ada bentuk terpotong aneh. Jangan tambahkan penjelasan di luar blok kode \`\`\`js.
 
 === AKHIR PERINTAH ===`;
+
+  return {
+    staticContractBlock,
+    projectSpecBlock,
+    dynamicUserPrompt,
+  };
+}
+
+export function buildBatchScenePrompt(opts: BuildBatchPromptOptions): string {
+  const parts = buildBatchScenePromptParts(opts);
+  return `(Perintah ini panjang dan diakhiri baris "=== AKHIR PERINTAH ===". Kalau baris itu TIDAK ada di bagian paling akhir, berarti perintahnya terpotong saat ditempel: jangan kerjakan apa pun, jawab hanya dengan kalimat "PERINTAH TERPOTONG".)
+
+${parts.staticContractBlock}
+
+${parts.projectSpecBlock}
+
+${parts.dynamicUserPrompt}`;
 }
 
 export function extractSfxCuesFromSceneCode(code: string, durationSec = 4): SfxCue[] {
@@ -470,6 +494,60 @@ export function parseBatchSceneJsResponse(
   }
 
   return results;
+}
+
+export function buildBatchSceneFixPromptParts(opts: {
+  errorMessage: string;
+  pastedText: string;
+  project: Pick<
+    MotionProject,
+    | "styleId"
+    | "artDirectorStyle"
+    | "brandAccentOverride"
+    | "aspectRatio"
+    | "scenes"
+    | "subtitleStyle"
+    | "subtitleScale"
+    | "characterId"
+    | "customCharacters"
+    | "characterProfile"
+  > & { goal?: string };
+  activeStyle?: VisualStyle;
+  sceneStartIndex: number;
+  batchSize: number;
+}): BatchPromptCacheParts {
+  const { errorMessage, pastedText, project, activeStyle, sceneStartIndex, batchSize } = opts;
+  const startNum = sceneStartIndex + 1;
+  const endNum = Math.min(project.scenes.length, sceneStartIndex + batchSize);
+  const snippet = pastedText.trim().slice(0, 12000);
+  const baseParts = buildBatchScenePromptParts({
+    project,
+    activeStyle,
+    sceneStartIndex,
+    batchSize,
+  });
+
+  const dynamicUserPrompt = `(PERBAIKAN KODE SCENE ${startNum}${endNum > startNum ? `–${endNum}` : ""} — akhiri baca hingga "=== AKHIR PERINTAH ===")
+
+Kode JavaScript Canvas 2D yang kamu berikan sebelumnya gagal divalidasi oleh engine Galore Motion dengan pesan error berikut:
+ERROR: ${errorMessage}
+
+Mohon PERBAIKI kode tersebut dan tulis ULANG seluruh scene batch ini (${startNum}${endNum > startNum ? ` sampai ${endNum}` : ""}) dengan patuh penuh pada aturan berikut:
+1. Pastikan setiap scene diawali baris penanda persis: \`// ===== SCENE <N> =====\` dan baris berikutnya \`// @advanced\`.
+2. Pastikan sintaks JavaScript 100% utuh dari awal hingga akhir (tidak terpotong, semua kurung kurawal \`{}\` dan kurung \`()\` tertutup rapi).
+3. DILARANG menggunakan API browser/terlarang (window, document, globalThis, fetch, eval, Function, localStorage, setTimeout, setInterval, requestAnimationFrame, new Image, new Audio, DOM, prototype, __proto__, constructor, Math.random, performance, Date). Gunakan HANYA \`ctx\`, \`s\`, \`Math\`, \`Path2D\`.
+4. Untuk angka acak gunakan \`s.rand(i)\`, untuk efek suara gunakan \`s.sfx(...)\`, dan untuk subtitle gunakan \`s.caption.words\` + \`s.caption.size\` + \`s.caption.maxWidth\`.
+
+${snippet ? `Cuplikan jawabanmu yang error (perbaiki bagian yang bermasalah):\n\`\`\`js\n${snippet}\n\`\`\`\n` : ""}
+Berikut spesifikasi batch scene yang harus ditulis ulang sampai tuntas (balas HANYA dengan SATU blok kode \`\`\`js lengkap):
+
+${baseParts.dynamicUserPrompt}`;
+
+  return {
+    staticContractBlock: baseParts.staticContractBlock,
+    projectSpecBlock: baseParts.projectSpecBlock,
+    dynamicUserPrompt,
+  };
 }
 
 export function buildBatchSceneFixPrompt(opts: {
