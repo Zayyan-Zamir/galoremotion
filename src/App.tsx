@@ -1258,6 +1258,10 @@ export default function App() {
                 onCreateNextEpisode={handleCreateNextEpisode}
                 tier={tier}
                 trialExportsUsed={trialExportsUsed}
+                tokenBalance={tokenBalance}
+                activeUserEmail={activeUserEmail}
+                memberCode={memberSession?.memberCode}
+                onOpenTokenModal={() => setTokenModalOpen(true)}
                 onExportCompleted={() => {
                   setTrialJustExportedThisVisit(true);
                   incrementMonthlyExports();

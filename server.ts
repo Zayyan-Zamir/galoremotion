@@ -135,6 +135,162 @@ async function generateTextWithRetry(
   throw lastErr;
 }
 
+const CLAUDE_ADVANCED_TOKENS_PER_SCENE = 100;
+
+function getAnthropicApiKey(): string {
+  return (process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_API_KEY || "").trim();
+}
+
+function getConfiguredClaudeModel(): string {
+  return (process.env.CLAUDE_MODEL || process.env.ANTHROPIC_MODEL || "claude-sonnet-4-20250514").trim();
+}
+
+class ClaudeApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function generateClaudeWithRetry(params: {
+  systemInstruction: string;
+  prompt: string;
+  maxTokens?: number;
+}): Promise<{ text: string; model: string }> {
+  const apiKey = getAnthropicApiKey();
+  if (!apiKey) {
+    throw new ClaudeApiError(
+      400,
+      "ANTHROPIC_API_KEY belum dipasang di server (.env atau Settings > Secrets)."
+    );
+  }
+
+  const customModel = (process.env.CLAUDE_MODEL || process.env.ANTHROPIC_MODEL || "").trim();
+  const candidateModels = customModel
+    ? Array.from(
+        new Set([
+          customModel,
+          "claude-sonnet-4-20250514",
+          "claude-3-7-sonnet-latest",
+          "claude-3-5-sonnet-latest",
+        ])
+      )
+    : ["claude-sonnet-4-20250514", "claude-3-7-sonnet-latest", "claude-3-5-sonnet-latest"];
+
+  const maxTokens = Math.min(16384, Math.max(2048, Number(params.maxTokens) || 8192));
+  let lastErr: unknown = null;
+
+  for (let i = 0; i < candidateModels.length; i++) {
+    const model = candidateModels[i];
+    const isLastModel = i === candidateModels.length - 1;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const resp = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: {
+            "x-api-key": apiKey,
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            model,
+            max_tokens: maxTokens,
+            temperature: 0.45,
+            system: params.systemInstruction,
+            messages: [{ role: "user", content: params.prompt }],
+          }),
+          signal: AbortSignal.timeout(95000),
+        });
+
+        const rawBody = await resp.text();
+        let parsed: {
+          content?: { type?: string; text?: string }[];
+          error?: { type?: string; message?: string };
+        } = {};
+        try {
+          parsed = rawBody ? (JSON.parse(rawBody) as typeof parsed) : {};
+        } catch {
+          parsed = {};
+        }
+
+        if (!resp.ok) {
+          const apiMsg = String(parsed?.error?.message || `Claude HTTP ${resp.status}`);
+          if (resp.status === 401 || resp.status === 403) {
+            throw new ClaudeApiError(
+              403,
+              "ANTHROPIC_API_KEY tidak valid atau belum aktif. Periksa kunci API Claude di server."
+            );
+          }
+          if (resp.status === 400 && /credit balance|billing/i.test(apiMsg)) {
+            throw new ClaudeApiError(
+              402,
+              "Saldo kredit API Claude (Anthropic) di server sedang habis. Silakan isi kredit di console.anthropic.com."
+            );
+          }
+          if (resp.status === 404 || parsed?.error?.type === "not_found_error") {
+            lastErr = new ClaudeApiError(404, `Model Claude "${model}" tidak ditemukan.`);
+            break; // try next fallback model
+          }
+          if (resp.status === 429 || resp.status === 529 || resp.status >= 500) {
+            lastErr = new ClaudeApiError(
+              resp.status,
+              resp.status === 429
+                ? "Batas rate limit Claude API tercapai sementara. Coba lagi sebentar lagi."
+                : "Server Claude AI sedang sibuk sementara. Silakan coba lagi."
+            );
+            if (attempt === 0) {
+              await sleep(900);
+              continue;
+            }
+            break;
+          }
+          throw new ClaudeApiError(resp.status >= 400 && resp.status < 600 ? resp.status : 500, apiMsg);
+        }
+
+        const text = (parsed.content || [])
+          .filter((block) => block.type === "text" && typeof block.text === "string")
+          .map((block) => block.text)
+          .join("\n")
+          .trim();
+
+        if (!text) {
+          throw new ClaudeApiError(502, "Claude API mengembalikan respons kosong. Silakan coba lagi.");
+        }
+        return { text, model };
+      } catch (err) {
+        if (err instanceof ClaudeApiError && (err.status === 403 || err.status === 402 || err.status === 400)) {
+          throw err;
+        }
+        lastErr = err;
+        if (attempt === 0 && isTransientError(err)) {
+          await sleep(700);
+          continue;
+        }
+        if (isLastModel) {
+          throw err;
+        }
+      }
+    }
+  }
+
+  throw lastErr instanceof Error
+    ? lastErr
+    : new ClaudeApiError(500, "Gagal menghubungi Claude API.");
+}
+
+function formatClaudeError(err: unknown): { status: number; message: string } {
+  if (err instanceof ClaudeApiError) {
+    return { status: err.status, message: err.message };
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  return {
+    status: 500,
+    message: msg.length > 220 ? "Terjadi kendala saat menghubungi Claude API. Silakan coba lagi." : msg,
+  };
+}
+
 async function generateTtsWithRetry(
   params: Omit<Parameters<typeof ttsAi.models.generateContent>[0], "model">
 ) {
@@ -2215,8 +2371,21 @@ async function createServer() {
     }
   });
 
+  // 2a-info. Query available motion @advanced AI engines
+  app.get("/api/ai/motion-engines", (_req: Request, res: Response) => {
+    const claudeConfigured = Boolean(getAnthropicApiKey());
+    const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
+    res.json({
+      geminiConfigured,
+      claudeConfigured,
+      claudeModel: claudeConfigured ? getConfiguredClaudeModel() : "",
+      claudeTokenCostPerScene: CLAUDE_ADVANCED_TOKENS_PER_SCENE,
+    });
+  });
+
   // 2b. Batch Generate Full @advanced 2D Canvas Scenes (1-6 scenes per batch)
   app.post("/api/gemini/draw-batch", async (req: Request, res: Response) => {
+    const requestedEngine = String(req.body?.aiEngine || "gemini").toLowerCase() === "claude" ? "claude" : "gemini";
     try {
       const {
         project,
@@ -2234,6 +2403,38 @@ async function createServer() {
 
       const startIdx = Math.max(0, Math.min(scenes.length - 1, Number(sceneStartIndex) || 0));
       const count = Math.max(1, Math.min(6, Number(batchSize) || 3));
+      const actualSceneCount = Math.max(1, Math.min(count, scenes.length - startIdx));
+
+      let verifiedEmail: string | null = null;
+      const requiredTokens = actualSceneCount * CLAUDE_ADVANCED_TOKENS_PER_SCENE;
+
+      if (requestedEngine === "claude") {
+        if (!getAnthropicApiKey()) {
+          res.status(400).json({
+            error: "Claude API (ANTHROPIC_API_KEY) belum dikonfigurasi di server.",
+          });
+          return;
+        }
+        verifiedEmail = await resolveVerifiedUserEmail(req);
+        if (!verifiedEmail) {
+          res.status(401).json({
+            error:
+              "Generate animasi @advanced dengan Claude Pro khusus pengguna yang memiliki Token AI. Silakan masuk akun terlebih dahulu.",
+            code: "AUTH_REQUIRED",
+          });
+          return;
+        }
+        const wallet = syncTokenOrdersForEmail(verifiedEmail);
+        if (wallet.balance < requiredTokens) {
+          res.status(402).json({
+            error: `Generate ${actualSceneCount} scene via Claude Pro membutuhkan ${requiredTokens.toLocaleString("id-ID")} Token AI (${CLAUDE_ADVANCED_TOKENS_PER_SCENE} token/scene), saldo kamu ${wallet.balance.toLocaleString("id-ID")} token. Silakan isi Token AI atau pilih Gemini.`,
+            code: "TOKEN_REQUIRED",
+            requiredTokens,
+            balance: wallet.balance,
+          });
+          return;
+        }
+      }
 
       const prompt = buildBatchScenePrompt({
         project,
@@ -2246,12 +2447,23 @@ async function createServer() {
       const systemInst =
         "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Jangan pakai API browser atau Math.random().";
 
-      const response = await generateTextWithRetry({
-        contents: prompt,
-        config: { systemInstruction: systemInst },
-      });
+      const generateCode = async (userPrompt: string) => {
+        if (requestedEngine === "claude") {
+          const claudeRes = await generateClaudeWithRetry({
+            systemInstruction: systemInst,
+            prompt: userPrompt,
+            maxTokens: Math.min(16384, Math.max(4096, actualSceneCount * 2800)),
+          });
+          return claudeRes.text;
+        }
+        const response = await generateTextWithRetry({
+          contents: userPrompt,
+          config: { systemInstruction: systemInst },
+        });
+        return response.text || "";
+      };
 
-      const rawText = response.text || "";
+      const rawText = await generateCode(prompt);
       let parsedItems;
       try {
         parsedItems = parseBatchSceneJsResponse(rawText, scenes, startIdx, count);
@@ -2265,23 +2477,39 @@ async function createServer() {
           sceneStartIndex: startIdx,
           batchSize: count,
         });
-        const retryResponse = await generateTextWithRetry({
-          contents: fixPrompt,
-          config: { systemInstruction: systemInst },
-        });
-        parsedItems = parseBatchSceneJsResponse(retryResponse.text || "", scenes, startIdx, count);
+        const retryText = await generateCode(fixPrompt);
+        parsedItems = parseBatchSceneJsResponse(retryText, scenes, startIdx, count);
       }
+
+      if (requestedEngine === "claude" && verifiedEmail) {
+        const deducted = deductTokensFromWallet(
+          verifiedEmail,
+          requiredTokens,
+          `Animasi @advanced Claude Pro (${actualSceneCount} scene)`
+        );
+        res.json({
+          results: parsedItems,
+          engine: "claude",
+          tokensUsed: requiredTokens,
+          tokenBalance: deducted.balance,
+        });
+        return;
+      }
+
       res.json({
         results: parsedItems,
+        engine: "gemini",
       });
     } catch (err) {
-      const formatted = formatGeminiError(err);
+      const formatted =
+        requestedEngine === "claude" ? formatClaudeError(err) : formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
   // 2c. Generate / Revise Single Scene Animated 2D Canvas Code (@advanced + Legacy compatible)
   app.post("/api/gemini/draw-2d", async (req: Request, res: Response) => {
+    const requestedEngine = String(req.body?.aiEngine || "gemini").toLowerCase() === "claude" ? "claude" : "gemini";
     try {
       const {
         project,
@@ -2297,6 +2525,53 @@ async function createServer() {
         revisionInstruction = "",
       } = req.body ?? {};
 
+      let verifiedEmail: string | null = null;
+      const requiredTokens = CLAUDE_ADVANCED_TOKENS_PER_SCENE;
+
+      if (requestedEngine === "claude") {
+        if (!getAnthropicApiKey()) {
+          res.status(400).json({
+            error: "Claude API (ANTHROPIC_API_KEY) belum dikonfigurasi di server.",
+          });
+          return;
+        }
+        verifiedEmail = await resolveVerifiedUserEmail(req);
+        if (!verifiedEmail) {
+          res.status(401).json({
+            error:
+              "Animasi @advanced dengan Claude Pro khusus pengguna yang memiliki Token AI. Silakan masuk akun terlebih dahulu.",
+            code: "AUTH_REQUIRED",
+          });
+          return;
+        }
+        const wallet = syncTokenOrdersForEmail(verifiedEmail);
+        if (wallet.balance < requiredTokens) {
+          res.status(402).json({
+            error: `Generate / revisi 1 scene via Claude Pro membutuhkan ${requiredTokens.toLocaleString("id-ID")} Token AI, saldo kamu ${wallet.balance.toLocaleString("id-ID")} token. Silakan isi Token AI atau pilih Gemini.`,
+            code: "TOKEN_REQUIRED",
+            requiredTokens,
+            balance: wallet.balance,
+          });
+          return;
+        }
+      }
+
+      const generateSingleCode = async (userPrompt: string, systemInst: string) => {
+        if (requestedEngine === "claude") {
+          const claudeRes = await generateClaudeWithRetry({
+            systemInstruction: systemInst,
+            prompt: userPrompt,
+            maxTokens: 6144,
+          });
+          return claudeRes.text;
+        }
+        const response = await generateTextWithRetry({
+          contents: userPrompt,
+          config: { systemInstruction: systemInst },
+        });
+        return response.text || "";
+      };
+
       // Preferred @advanced path when project scenes context is provided
       if (project && Array.isArray(project.scenes) && project.scenes.length > 0) {
         const idx = Math.max(0, Math.min(project.scenes.length - 1, Number(sceneIndex) || 0));
@@ -2309,11 +2584,7 @@ async function createServer() {
         });
         const systemInst =
           "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Jangan pakai API browser atau Math.random().";
-        const response = await generateTextWithRetry({
-          contents: prompt,
-          config: { systemInstruction: systemInst },
-        });
-        const rawText = response.text || "";
+        const rawText = await generateSingleCode(prompt, systemInst);
         let parsed;
         try {
           parsed = parseBatchSceneJsResponse(rawText, project.scenes, idx, 1);
@@ -2326,14 +2597,28 @@ async function createServer() {
             sceneStartIndex: idx,
             batchSize: 1,
           });
-          const retryResponse = await generateTextWithRetry({
-            contents: fixPrompt,
-            config: { systemInstruction: systemInst },
-          });
-          parsed = parseBatchSceneJsResponse(retryResponse.text || "", project.scenes, idx, 1);
+          const retryText = await generateSingleCode(fixPrompt, systemInst);
+          parsed = parseBatchSceneJsResponse(retryText, project.scenes, idx, 1);
         }
         const item = parsed[0];
-        res.json({ code: item.code, sfxCues: item.sfxCues });
+
+        if (requestedEngine === "claude" && verifiedEmail) {
+          const deducted = deductTokensFromWallet(
+            verifiedEmail,
+            requiredTokens,
+            `Revisi / Animasi Scene ${idx + 1} Claude Pro`
+          );
+          res.json({
+            code: item.code,
+            sfxCues: item.sfxCues,
+            engine: "claude",
+            tokensUsed: requiredTokens,
+            tokenBalance: deducted.balance,
+          });
+          return;
+        }
+
+        res.json({ code: item.code, sfxCues: item.sfxCues, engine: "gemini" });
         return;
       }
 
@@ -2395,16 +2680,12 @@ async function createServer() {
         revisionInstruction: typeof revisionInstruction === "string" ? revisionInstruction : "",
       });
 
-      const response = await generateTextWithRetry({
-        contents: prompt,
-        config: {
-          systemInstruction:
-            "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode // @advanced di dalam satu blok ```js. Jangan pakai browser globals atau Math.random().",
-        },
-      });
+      const systemInst =
+        "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode // @advanced di dalam satu blok ```js. Jangan pakai browser globals atau Math.random().";
+      const rawOut = await generateSingleCode(prompt, systemInst);
 
-      const fenceMatch = (response.text || "").match(/```(?:javascript|js|ts)?\s*([\s\S]*?)```/i);
-      const rawCode = (fenceMatch ? fenceMatch[1] : response.text || "").replace(/^\s*\/\/\s*=+\s*SCENE\s+\d+\s*=*\s*$/gim, "").trim();
+      const fenceMatch = rawOut.match(/```(?:javascript|js|ts)?\s*([\s\S]*?)```/i);
+      const rawCode = (fenceMatch ? fenceMatch[1] : rawOut).replace(/^\s*\/\/\s*=+\s*SCENE\s+\d+\s*=*\s*$/gim, "").trim();
       const validated = validateSceneJsBlock(rawCode);
       if (!validated) {
         res.status(422).json({
@@ -2413,9 +2694,27 @@ async function createServer() {
         return;
       }
       const sfxCues = extractSfxCuesFromSceneCode(validated, Number(durationSec) || 4);
-      res.json({ code: validated, sfxCues });
+
+      if (requestedEngine === "claude" && verifiedEmail) {
+        const deducted = deductTokensFromWallet(
+          verifiedEmail,
+          requiredTokens,
+          `Animasi Scene Claude Pro (${cleanHeadline || "Scene"})`
+        );
+        res.json({
+          code: validated,
+          sfxCues,
+          engine: "claude",
+          tokensUsed: requiredTokens,
+          tokenBalance: deducted.balance,
+        });
+        return;
+      }
+
+      res.json({ code: validated, sfxCues, engine: "gemini" });
     } catch (err) {
-      const formatted = formatGeminiError(err);
+      const formatted =
+        requestedEngine === "claude" ? formatClaudeError(err) : formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
     }
   });

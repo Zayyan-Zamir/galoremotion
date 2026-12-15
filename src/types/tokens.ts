@@ -83,6 +83,7 @@ export const TOKEN_COSTS = {
   highVideoPerMinute: 1500,
   generateScript: 50,
   generateBatchAdvanced: 250,
+  claudeAdvancedPerScene: 100,
   generateVisualImage: 100,
   elevenlabsMinPerVoice: 10,
   elevenlabsCharsPerToken: 10,

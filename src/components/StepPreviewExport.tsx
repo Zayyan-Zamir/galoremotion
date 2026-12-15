@@ -25,6 +25,8 @@ import { ASPECT_RATIO_DIMENSIONS, MUSIC_OPTIONS, getExportDimensions, resolveCha
 import { exportProjectToVideo, getAudioDurationSec } from "../engine/audioEngine";
 import { CHARACTER_POSES, inferCharacterPoseForScene } from "../engine/characterRenderer";
 import { computeSceneWordTimings, isAdvancedSceneCode } from "../engine/illustration2d";
+import { auth } from "../firebase";
+import { TOKEN_COSTS } from "../types/tokens";
 import {
   ExportResolution,
   MotionProject,
@@ -37,13 +39,14 @@ import {
   VisualStyle,
   WatermarkPosition,
 } from "../types/motion";
-import { postJson } from "../utils/apiClient";
+import { getJson, postJson } from "../utils/apiClient";
 import {
   buildBatchSceneFixPrompt,
   buildBatchScenePrompt,
   parseBatchSceneJsResponse,
 } from "../utils/batchScenePrompt";
 import { downloadPromptTxt, splitPromptIntoTwoParts } from "../utils/promptRelayHelper";
+import { applyServerTokenState, syncAiTokensFromServer } from "../utils/tokenStorage";
 import {
   deriveDefaultThumbnailOptions,
   GeneratedThumbnailResult,
@@ -91,6 +94,10 @@ interface StepPreviewExportProps {
   onCreateNextEpisode?: () => void;
   tier?: MembershipTier;
   trialExportsUsed?: number;
+  tokenBalance?: number;
+  activeUserEmail?: string;
+  memberCode?: string;
+  onOpenTokenModal?: () => void;
   onExportCompleted?: () => void;
   onUpgradeToMember?: () => void;
 }
@@ -116,6 +123,10 @@ export function StepPreviewExport({
   onCreateNextEpisode,
   tier = "member",
   trialExportsUsed = 0,
+  tokenBalance = 0,
+  activeUserEmail = "",
+  memberCode = "",
+  onOpenTokenModal,
   onExportCompleted,
   onUpgradeToMember,
 }: StepPreviewExportProps) {
@@ -141,11 +152,40 @@ export function StepPreviewExport({
 
   // Batch & single-scene @advanced animation states
   const batchSize = Math.max(1, Math.min(6, project.sceneBatchSize || 3));
+  const [motionAiEngine, setMotionAiEngine] = useState<"gemini" | "claude">("gemini");
+  const [userChoseEngine, setUserChoseEngine] = useState(false);
+  const [claudeConfigured, setClaudeConfigured] = useState(false);
+  const [claudeTokenCostPerScene, setClaudeTokenCostPerScene] = useState<number>(
+    TOKEN_COSTS.claudeAdvancedPerScene
+  );
   const [runningBatchIdx, setRunningBatchIdx] = useState<number | null>(null);
   const [isGeneratingAllBatches, setIsGeneratingAllBatches] = useState(false);
   const [batchStatusNotice, setBatchStatusNotice] = useState<string | null>(null);
   const [batchError, setBatchError] = useState<string | null>(null);
   const [failedBatchCtx, setFailedBatchCtx] = useState<{ startIdx: number; count: number; error: string } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    getJson<{
+      claudeConfigured?: boolean;
+      claudeTokenCostPerScene?: number;
+    }>("/api/ai/motion-engines")
+      .then((res) => {
+        if (!active) return;
+        const configured = Boolean(res.claudeConfigured);
+        setClaudeConfigured(configured);
+        if (typeof res.claudeTokenCostPerScene === "number" && res.claudeTokenCostPerScene > 0) {
+          setClaudeTokenCostPerScene(res.claudeTokenCostPerScene);
+        }
+        if (configured && tokenBalance > 0 && !userChoseEngine) {
+          setMotionAiEngine("claude");
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [tokenBalance, userChoseEngine]);
 
   // Manual Paste JS Modal state
   const [pasteModal, setPasteModal] = useState<{ startIdx: number; count: number; title: string } | null>(null);
@@ -347,26 +387,93 @@ export function StepPreviewExport({
     onUpdateProject({ scenes: nextScenes });
   };
 
+  const buildMotionRequestContext = async () => {
+    const headers: Record<string, string> = {};
+    if (motionAiEngine === "claude" && auth.currentUser) {
+      try {
+        const idToken = await auth.currentUser.getIdToken();
+        if (idToken) headers.Authorization = `Bearer ${idToken}`;
+      } catch {
+        // fallback to memberCode
+      }
+    }
+    return {
+      headers,
+      authPayload:
+        motionAiEngine === "claude"
+          ? {
+              aiEngine: "claude" as const,
+              userEmail: activeUserEmail,
+              memberCode,
+            }
+          : {
+              aiEngine: "gemini" as const,
+            },
+    };
+  };
+
+  const validateClaudeTokenPreflight = (sceneCount: number): string | null => {
+    if (motionAiEngine !== "claude") return null;
+    if (!claudeConfigured) {
+      return "Claude API (ANTHROPIC_API_KEY) belum terpasang di server. Pilih Gemini atau pasang kunci API Claude.";
+    }
+    if (!activeUserEmail && !auth.currentUser) {
+      return "Animasi Claude Pro khusus pengguna yang memiliki Token AI. Silakan masuk akun terlebih dahulu.";
+    }
+    const needed = Math.max(1, sceneCount) * claudeTokenCostPerScene;
+    if (tokenBalance < needed) {
+      return `Animasi ${Math.max(1, sceneCount)} scene pakai Claude Pro butuh ${needed.toLocaleString("id-ID")} Token AI (${claudeTokenCostPerScene} token/scene), saldo kamu ${tokenBalance.toLocaleString("id-ID")} token. Isi Token AI atau pakai Gemini.`;
+    }
+    return null;
+  };
+
   const handleGenerateBatchAi = async (startIdx: number, count: number, batchIndex: number) => {
     setBatchError(null);
     setFailedBatchCtx(null);
     setBatchStatusNotice(null);
+
+    const actualCount = Math.max(1, Math.min(count, project.scenes.length - startIdx));
+    const preflightErr = validateClaudeTokenPreflight(actualCount);
+    if (preflightErr) {
+      setBatchError(preflightErr);
+      return;
+    }
+
     setRunningBatchIdx(batchIndex);
     try {
+      const { headers, authPayload } = await buildMotionRequestContext();
       const data = await postJson<{
         results?: { sceneNumber: number; sceneIndex: number; code: string; sfxCues: SfxCue[] }[];
-      }>("/api/gemini/draw-batch", {
-        project,
-        activeStyle,
-        sceneStartIndex: startIdx,
-        batchSize: count,
-      });
+        engine?: "gemini" | "claude";
+        tokensUsed?: number;
+        tokenBalance?: number;
+      }>(
+        "/api/gemini/draw-batch",
+        {
+          project,
+          activeStyle,
+          sceneStartIndex: startIdx,
+          batchSize: count,
+          ...authPayload,
+        },
+        headers
+      );
+      if (typeof data.tokenBalance === "number" && activeUserEmail) {
+        applyServerTokenState(activeUserEmail, data.tokenBalance);
+        void syncAiTokensFromServer(activeUserEmail);
+      }
       if (!data.results || data.results.length === 0) {
         throw new Error("Batch AI tidak mengembalikan kode animasi.");
       }
       applyBatchResultsToProject(data.results);
       jumpToScene(startIdx);
-      setBatchStatusNotice(`Batch Scene ${startIdx + 1}–${startIdx + data.results.length} selesai dianimasikan!`);
+      const tokenNote =
+        data.engine === "claude" && typeof data.tokensUsed === "number"
+          ? ` (Claude Pro · -${data.tokensUsed.toLocaleString("id-ID")} Token AI)`
+          : "";
+      setBatchStatusNotice(
+        `Batch Scene ${startIdx + 1}–${startIdx + data.results.length} selesai dianimasikan!${tokenNote}`
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Gagal membuat animasi batch.";
       setBatchError(msg);
@@ -381,28 +488,55 @@ export function StepPreviewExport({
     setBatchError(null);
     setFailedBatchCtx(null);
     setBatchStatusNotice(null);
-    setIsGeneratingAllBatches(true);
 
     const incompleteBatches = batches.filter((b) => b.readyCount < b.scenes.length);
     const batchesToRun = incompleteBatches.length > 0 ? incompleteBatches : batches;
+    const totalScenesToRun = batchesToRun.reduce((sum, b) => sum + b.scenes.length, 0);
+
+    const preflightErr = validateClaudeTokenPreflight(totalScenesToRun);
+    if (preflightErr) {
+      setBatchError(preflightErr);
+      return;
+    }
+
+    setIsGeneratingAllBatches(true);
 
     let workingScenes = [...project.scenes];
     let currentStart = batchesToRun[0]?.startIdx ?? 0;
     let currentCount = batchesToRun[0]?.scenes.length || batchSize;
+    let totalTokensSpent = 0;
     try {
+      const { headers, authPayload } = await buildMotionRequestContext();
       for (const b of batchesToRun) {
         currentStart = b.startIdx;
         currentCount = b.scenes.length;
         setRunningBatchIdx(b.batchIndex);
-        setBatchStatusNotice(`Merender AI untuk Scene ${b.startIdx + 1}–${b.endIdx + 1}...`);
+        setBatchStatusNotice(
+          `Merender ${motionAiEngine === "claude" ? "Claude Pro" : "AI"} untuk Scene ${b.startIdx + 1}–${b.endIdx + 1}...`
+        );
         const data = await postJson<{
           results?: { sceneNumber: number; sceneIndex: number; code: string; sfxCues: SfxCue[] }[];
-        }>("/api/gemini/draw-batch", {
-          project: { ...project, scenes: workingScenes },
-          activeStyle,
-          sceneStartIndex: b.startIdx,
-          batchSize: b.scenes.length,
-        });
+          engine?: "gemini" | "claude";
+          tokensUsed?: number;
+          tokenBalance?: number;
+        }>(
+          "/api/gemini/draw-batch",
+          {
+            project: { ...project, scenes: workingScenes },
+            activeStyle,
+            sceneStartIndex: b.startIdx,
+            batchSize: b.scenes.length,
+            ...authPayload,
+          },
+          headers
+        );
+        if (typeof data.tokensUsed === "number") {
+          totalTokensSpent += data.tokensUsed;
+        }
+        if (typeof data.tokenBalance === "number" && activeUserEmail) {
+          applyServerTokenState(activeUserEmail, data.tokenBalance);
+          void syncAiTokensFromServer(activeUserEmail);
+        }
         if (data.results && data.results.length > 0) {
           const map = new Map(data.results.map((r) => [r.sceneIndex, r]));
           workingScenes = workingScenes.map((sc, idx) => {
@@ -418,7 +552,11 @@ export function StepPreviewExport({
           onUpdateProject({ scenes: workingScenes });
         }
       }
-      setBatchStatusNotice(`Semua ${workingScenes.length} scene selesai beranimasi @advanced!`);
+      const tokenNote =
+        totalTokensSpent > 0
+          ? ` (Claude Pro · -${totalTokensSpent.toLocaleString("id-ID")} Token AI)`
+          : "";
+      setBatchStatusNotice(`Semua ${workingScenes.length} scene selesai beranimasi @advanced!${tokenNote}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Proses animasi otomatis terhenti.";
       setBatchError(msg);
@@ -453,20 +591,47 @@ export function StepPreviewExport({
     if (!currentScene) return;
     setBatchError(null);
     setBatchStatusNotice(null);
+
+    const preflightErr = validateClaudeTokenPreflight(1);
+    if (preflightErr) {
+      setBatchError(preflightErr);
+      return;
+    }
+
     setIsRevisingScene(true);
     try {
-      const data = await postJson<{ code?: string; sfxCues?: SfxCue[] }>("/api/gemini/draw-2d", {
-        project,
-        activeStyle,
-        sceneIndex: safeSceneIdx,
-        revisionInstruction: revisionNote.trim(),
-      });
+      const { headers, authPayload } = await buildMotionRequestContext();
+      const data = await postJson<{
+        code?: string;
+        sfxCues?: SfxCue[];
+        engine?: "gemini" | "claude";
+        tokensUsed?: number;
+        tokenBalance?: number;
+      }>(
+        "/api/gemini/draw-2d",
+        {
+          project,
+          activeStyle,
+          sceneIndex: safeSceneIdx,
+          revisionInstruction: revisionNote.trim(),
+          ...authPayload,
+        },
+        headers
+      );
+      if (typeof data.tokenBalance === "number" && activeUserEmail) {
+        applyServerTokenState(activeUserEmail, data.tokenBalance);
+        void syncAiTokensFromServer(activeUserEmail);
+      }
       if (!data.code) throw new Error("AI tidak mengembalikan kode animasi scene.");
       applyBatchResultsToProject([
         { sceneIndex: safeSceneIdx, code: data.code, sfxCues: data.sfxCues || [] },
       ]);
       setRevisionNote("");
-      setBatchStatusNotice(`Scene ${safeSceneIdx + 1} berhasil diperbarui!`);
+      const tokenNote =
+        data.engine === "claude" && typeof data.tokensUsed === "number"
+          ? ` (Claude Pro · -${data.tokensUsed.toLocaleString("id-ID")} Token AI)`
+          : "";
+      setBatchStatusNotice(`Scene ${safeSceneIdx + 1} berhasil diperbarui!${tokenNote}`);
     } catch (err) {
       setBatchError(err instanceof Error ? err.message : "Gagal merevisi animasi scene.");
     } finally {
@@ -590,6 +755,82 @@ export function StepPreviewExport({
               </span>
             </div>
 
+            {/* AI Engine Selector: Gemini vs Claude Pro (Token AI) */}
+            <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl border border-white/12 bg-[#070912] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setUserChoseEngine(true);
+                  setMotionAiEngine("gemini");
+                  setBatchError(null);
+                }}
+                className={`rounded-lg px-2 py-1.5 text-[11px] font-extrabold transition ${
+                  motionAiEngine === "gemini"
+                    ? "bg-[#00f0ff] text-[#060913] shadow-[0_0_10px_rgba(0,240,255,0.3)]"
+                    : "text-[#94a3b8] hover:text-[#f1f5f9]"
+                }`}
+              >
+                Gemini · Gratis
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setUserChoseEngine(true);
+                  setMotionAiEngine("claude");
+                  setBatchError(null);
+                }}
+                className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-extrabold transition ${
+                  motionAiEngine === "claude"
+                    ? "bg-gradient-to-r from-[#ff6a13] to-[#ff2e93] text-white shadow-[0_0_12px_rgba(255,106,19,0.35)]"
+                    : "text-[#cbd5e1] hover:text-white"
+                }`}
+              >
+                {tokenBalance <= 0 && <Lock className="h-3 w-3 text-[#facc15]" />}
+                <span>Claude Pro</span>
+              </button>
+            </div>
+
+            {motionAiEngine === "claude" && (
+              <div
+                className={`mt-2.5 rounded-xl border p-2.5 text-[10px] leading-relaxed ${
+                  !claudeConfigured
+                    ? "border-[#facc15]/40 bg-[#1c1607] text-[#fde047]"
+                    : tokenBalance > 0
+                      ? "border-[#22ff88]/40 bg-[#081d15] text-[#bbf7d0]"
+                      : "border-[#ff2e93]/45 bg-[#2a0c1d] text-[#ff8ac2]"
+                }`}
+              >
+                {!claudeConfigured ? (
+                  <p>
+                    <strong>ANTHROPIC_API_KEY</strong> belum terpasang di server. Pasang di{" "}
+                    <code>.env</code> / Secrets atau pakai Gemini.
+                  </p>
+                ) : tokenBalance > 0 ? (
+                  <div className="space-y-1">
+                    <p className="font-extrabold text-[#22ff88]">
+                      Claude Pro Aktif · Saldo {tokenBalance.toLocaleString("id-ID")} Token AI
+                    </p>
+                    <p className="text-[#cbd5e1]">
+                      Biaya {claudeTokenCostPerScene} token / scene. Jika gagal generate, token tidak terpotong.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Khusus pemilik Token AI ({claudeTokenCostPerScene} token/scene).</span>
+                    {onOpenTokenModal && (
+                      <button
+                        type="button"
+                        onClick={onOpenTokenModal}
+                        className="shrink-0 rounded-lg bg-[#00f0ff] px-2 py-1 text-[10px] font-extrabold text-[#060913] hover:brightness-110"
+                      >
+                        Isi Token
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             <button
               type="button"
               onClick={handleGenerateAllBatchesAi}
@@ -610,7 +851,9 @@ export function StepPreviewExport({
                     : "Buat semua scene otomatis"}
             </button>
             <p className="mt-2 text-[10px] leading-relaxed text-[#94a3b8]">
-              Langsung diproses di dalam studio tanpa bolak-balik salin-tempel (memakai GEMINI_API_KEY server).
+              {motionAiEngine === "claude"
+                ? `Pakai Claude API berbayar di server (${claudeTokenCostPerScene} token/scene · khusus pemilik Token AI).`
+                : "Langsung diproses di dalam studio tanpa bolak-balik salin-tempel (memakai GEMINI_API_KEY server)."}
             </p>
           </div>
 
@@ -660,6 +903,16 @@ export function StepPreviewExport({
                 className="mt-3 space-y-2 rounded-xl border border-[#ff2e93]/55 bg-[#2a0c1d] p-3 text-[11px] font-bold text-[#ff8ac2]"
               >
                 <p>{batchError}</p>
+                {onOpenTokenModal && /token ai/i.test(batchError) && (
+                  <button
+                    type="button"
+                    onClick={onOpenTokenModal}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#00f0ff] px-2.5 py-1.5 text-[11px] font-extrabold text-[#060913] hover:brightness-110"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Isi Token AI Sekarang
+                  </button>
+                )}
                 {failedBatchCtx && (() => {
                   const fixPrompt = buildBatchSceneFixPrompt({
                     errorMessage: failedBatchCtx.error,
