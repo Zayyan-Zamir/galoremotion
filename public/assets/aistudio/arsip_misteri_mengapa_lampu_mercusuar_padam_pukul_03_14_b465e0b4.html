@@ -1,0 +1,1238 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Arsip Misteri: Mengapa Lampu Mercusuar Padam Pukul 03:14</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: #090A0C;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      font-family: "Courier New", Courier, monospace;
+    }
+    canvas#c {
+      display: block;
+      width: min(100vw, calc(100vh * 9 / 16));
+      height: min(100vh, calc(100vw * 16 / 9));
+      aspect-ratio: 9 / 16;
+      background-color: #111215;
+      box-shadow: 0 32px 120px rgba(0, 0, 0, 0.95);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c" width="1080" height="1920"></canvas>
+  <script>
+    (function () {
+      "use strict";
+
+      const canvas = document.getElementById("c");
+      const ctx = canvas.getContext("2d");
+      const W = 1080;
+      const H = 1920;
+      const END = 8;
+      const TWO_PI = Math.PI * 2;
+
+      // ============================================================
+      // CASE ARCHIVE NOIR PALETTE
+      // ============================================================
+      const COL_BG_DEEP = "#111215";
+      const COL_BG_DESK = "#1B1D22";
+      const COL_SILVER_BRIGHT = "#F4F4F5";
+      const COL_SILVER_MUTED = "#A1A1AA";
+      const COL_SLATE_DARK = "#27272A";
+      const COL_AMBER_EVIDENCE = "#F59E0B";
+      const COL_AMBER_LIGHT = "#FCD34D";
+      const COL_CRIMSON = "#EF4444";
+      const COL_CRIMSON_DARK = "#991B1B";
+
+      // ============================================================
+      // DETERMINISTIC PRNG & HASH HELPERS (ZERO Math.random())
+      // ============================================================
+      function hash1(n) {
+        let x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+        return x - Math.floor(x);
+      }
+
+      function mulberry32(seed) {
+        let a = seed >>> 0;
+        return function () {
+          a |= 0;
+          a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      const clamp = (v, min, max) => (v < min ? min : v > max ? max : v);
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const smoothstep = (e0, e1, x) => {
+        const t = clamp((x - e0) / (e1 - e0), 0, 1);
+        return t * t * (3 - 2 * t);
+      };
+      const easeOutCubic = (x) => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
+      const easeInOutCubic = (x) => {
+        const t = clamp(x, 0, 1);
+        return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      };
+      const easeOutBack = (x) => {
+        const t = clamp(x, 0, 1);
+        const c1 = 1.45;
+        const c3 = c1 + 1;
+        return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+      };
+
+      // ============================================================
+      // 1. PRECOMPUTED MONOCHROME MARITIME ARCHIVE MAP & FILM GRAIN
+      // ============================================================
+      const mapCanvas = document.createElement("canvas");
+      mapCanvas.width = W;
+      mapCanvas.height = H;
+      (function buildMaritimeArchiveMap() {
+        const mctx = mapCanvas.getContext("2d");
+        const rng = mulberry32(3140314);
+
+        // Dark archive desk slate base (#111215 -> #1B1D22)
+        const bgGrad = mctx.createRadialGradient(W * 0.5, H * 0.52, 160, W * 0.5, H * 0.52, 1180);
+        bgGrad.addColorStop(0.0, "#22252C");
+        bgGrad.addColorStop(0.55, COL_BG_DESK);
+        bgGrad.addColorStop(1.0, COL_BG_DEEP);
+        mctx.fillStyle = bgGrad;
+        mctx.fillRect(0, 0, W, H);
+
+        // Subtle maritime sector grid lines (lat/long degrees)
+        mctx.strokeStyle = "rgba(161, 161, 170, 0.085)";
+        mctx.lineWidth = 1.5;
+        const gridStep = 90;
+        for (let x = 90; x < W; x += gridStep) {
+          mctx.beginPath();
+          mctx.moveTo(x, 120);
+          mctx.lineTo(x, H - 120);
+          mctx.stroke();
+        }
+        for (let y = 180; y < H - 90; y += gridStep) {
+          mctx.beginPath();
+          mctx.moveTo(60, y);
+          mctx.lineTo(W - 60, y);
+          mctx.stroke();
+        }
+
+        // Crosshair tick intersections
+        mctx.strokeStyle = "rgba(244, 244, 245, 0.14)";
+        mctx.lineWidth = 1.5;
+        for (let x = 180; x < W - 90; x += 180) {
+          for (let y = 270; y < H - 180; y += 180) {
+            mctx.beginPath();
+            mctx.moveTo(x - 8, y);
+            mctx.lineTo(x + 8, y);
+            mctx.moveTo(x, y - 8);
+            mctx.lineTo(x, y + 8);
+            mctx.stroke();
+          }
+        }
+
+        // Monochrome Coastal Peninsula & Cape Contour ("TANJUNG KELAM")
+        // Mainland landmass on upper-left & west coast, open sea on east/south-east
+        mctx.save();
+        mctx.beginPath();
+        mctx.moveTo(60, 260);
+        mctx.lineTo(540, 260);
+        mctx.bezierCurveTo(510, 420, 420, 510, 470, 660);
+        mctx.bezierCurveTo(520, 790, 690, 810, 735, 915); // Cape headland where lighthouse sits
+        mctx.bezierCurveTo(755, 965, 665, 1020, 575, 1045);
+        mctx.bezierCurveTo(465, 1075, 390, 1185, 435, 1320); // Harbor bay curve
+        mctx.bezierCurveTo(475, 1440, 380, 1590, 260, 1690);
+        mctx.lineTo(60, 1690);
+        mctx.closePath();
+
+        mctx.fillStyle = "rgba(39, 39, 42, 0.72)";
+        mctx.fill();
+        mctx.strokeStyle = "rgba(244, 244, 245, 0.34)";
+        mctx.lineWidth = 3;
+        mctx.stroke();
+
+        // Topographic elevation rings inside mainland
+        for (let ring = 1; ring <= 3; ring++) {
+          mctx.save();
+          mctx.translate(-ring * 52, ring * 26);
+          mctx.strokeStyle = `rgba(161, 161, 170, ${(0.22 - ring * 0.04).toFixed(2)})`;
+          mctx.lineWidth = 1.6;
+          mctx.setLineDash([10, 8]);
+          mctx.stroke();
+          mctx.restore();
+        }
+        mctx.restore();
+
+        // Bathymetric depth contour rings radiating off Tanjung Kelam cape
+        for (let b = 1; b <= 4; b++) {
+          mctx.save();
+          mctx.strokeStyle = `rgba(161, 161, 170, ${(0.18 - b * 0.03).toFixed(2)})`;
+          mctx.lineWidth = 1.5;
+          mctx.setLineDash([6, 10]);
+          mctx.beginPath();
+          mctx.ellipse(735, 920, 70 + b * 68, 120 + b * 92, 0.25, -Math.PI * 0.65, Math.PI * 0.72);
+          mctx.stroke();
+          mctx.restore();
+        }
+
+        // Nautical Compass Rose in lower-right sea sector (x = 855, y = 1480)
+        mctx.save();
+        mctx.translate(855, 1480);
+        mctx.strokeStyle = "rgba(244, 244, 245, 0.24)";
+        mctx.lineWidth = 2;
+        mctx.beginPath();
+        mctx.arc(0, 0, 76, 0, TWO_PI);
+        mctx.arc(0, 0, 62, 0, TWO_PI);
+        mctx.stroke();
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * TWO_PI;
+          const r = i % 2 === 0 ? 86 : 54;
+          mctx.beginPath();
+          mctx.moveTo(0, 0);
+          mctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+          mctx.stroke();
+        }
+        mctx.fillStyle = "rgba(244, 244, 245, 0.42)";
+        mctx.font = "bold 20px 'Courier New', monospace";
+        mctx.textAlign = "center";
+        mctx.fillText("N", 0, -94);
+        mctx.restore();
+
+        // Subtle nautical chart typography & depth numbers
+        mctx.fillStyle = "rgba(161, 161, 170, 0.28)";
+        mctx.font = "bold 20px 'Courier New', monospace";
+        mctx.textAlign = "left";
+        mctx.fillText("SEKTOR MARITIM 07-B // SELAT UTARA", 95, 295);
+        mctx.fillText("06°14'22\"S  106°49'08\"E", 95, 325);
+        mctx.fillText("KEDALAMAN: 42M", 755, 1140);
+        mctx.fillText("ARUS BARAT 14 KT", 740, 1265);
+
+        // Faint aged paper crease folds & archival coffee/ink smudges
+        mctx.strokeStyle = "rgba(255, 255, 255, 0.045)";
+        mctx.lineWidth = 2;
+        mctx.beginPath();
+        mctx.moveTo(0, 640);
+        mctx.lineTo(W, 640);
+        mctx.moveTo(0, 1280);
+        mctx.lineTo(W, 1280);
+        mctx.moveTo(540, 0);
+        mctx.lineTo(540, H);
+        mctx.stroke();
+
+        for (let i = 0; i < 180; i++) {
+          const sx = rng() * W;
+          const sy = rng() * H;
+          const sr = 1 + rng() * 3.5;
+          mctx.fillStyle = rng() > 0.5
+            ? "rgba(244, 244, 245, 0.03)"
+            : "rgba(9, 10, 12, 0.14)";
+          mctx.beginPath();
+          mctx.arc(sx, sy, sr, 0, TWO_PI);
+          mctx.fill();
+        }
+      })();
+
+      // Precomputed Analog Film Grain Tile (shifted deterministically each frame)
+      const grainCanvas = document.createElement("canvas");
+      grainCanvas.width = 256;
+      grainCanvas.height = 256;
+      (function buildGrainTile() {
+        const gctx = grainCanvas.getContext("2d");
+        const rng = mulberry32(998877);
+        const img = gctx.createImageData(256, 256);
+        const d = img.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const v = rng();
+          const lum = v > 0.5 ? 244 : 18;
+          d[i] = lum;
+          d[i + 1] = lum;
+          d[i + 2] = lum;
+          d[i + 3] = Math.floor(8 + v * 14);
+        }
+        gctx.putImageData(img, 0, 0);
+      })();
+      const grainPattern = ctx.createPattern(grainCanvas, "repeat");
+
+      // Precomputed Floating Projector Dust Motes
+      const dustMotes = [];
+      (function initDustMotes() {
+        const rng = mulberry32(441122);
+        for (let i = 0; i < 64; i++) {
+          dustMotes.push({
+            x0: 80 + rng() * (W - 160),
+            y0: 140 + rng() * (H - 280),
+            driftX: (rng() - 0.5) * 95,
+            driftY: -(45 + rng() * 110),
+            r: 1.5 + rng() * 3.8,
+            phase: rng() * TWO_PI,
+            freq: 1 + Math.floor(rng() * 3),
+            isAmber: rng() > 0.72
+          });
+        }
+      })();
+
+      // ============================================================
+      // 2. THREE EVIDENCE PIN COORDINATES ON THE MARITIME MAP
+      // ============================================================
+      const EVIDENCE_PINS = [
+        {
+          id: "BUKTI A",
+          x: 725,
+          y: 915,
+          label: "MERCUSUAR TANJUNG KELAM",
+          sub: "LAMPU PADAM 03:14:00"
+        },
+        {
+          id: "BUKTI B",
+          x: 345,
+          y: 1215,
+          label: "DERMAGA PELABUHAN TUA",
+          sub: "FOTO ARSIP #14-B"
+        },
+        {
+          id: "BUKTI C",
+          x: 390,
+          y: 665,
+          label: "STASIUN RELAI RADIO",
+          sub: "SINYAL TERPUTUS"
+        }
+      ];
+
+      // ============================================================
+      // 3. VINTAGE BLACK-AND-WHITE POLAROID PHOTOGRAPH OF OLD HARBOR
+      // ============================================================
+      function drawHarborPolaroid(tau, lightPos, lightIntensity) {
+        const px = 275;
+        const py = 1365;
+        const rot = -0.11;
+
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(rot);
+
+        // Drop shadow on archive map
+        ctx.fillStyle = "rgba(0, 0, 0, 0.68)";
+        ctx.fillRect(-156, -184, 336, 402);
+
+        // Aged silver-white Polaroid frame
+        const frameGrad = ctx.createLinearGradient(-165, -195, 165, 195);
+        frameGrad.addColorStop(0, "#E4E4E7");
+        frameGrad.addColorStop(0.55, "#D4D4D8");
+        frameGrad.addColorStop(1, "#A1A1AA");
+        ctx.fillStyle = frameGrad;
+        ctx.fillRect(-165, -195, 330, 395);
+
+        ctx.strokeStyle = "#52525B";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-165, -195, 330, 395);
+
+        // Black & White Photo Window (-142, -172, 284, 284)
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(-142, -172, 284, 284);
+        ctx.clip();
+
+        // Moody monochrome night sky & sea inside Polaroid
+        const photoSky = ctx.createLinearGradient(0, -172, 0, 112);
+        photoSky.addColorStop(0, "#18181B");
+        photoSky.addColorStop(0.55, "#3F3F46");
+        photoSky.addColorStop(0.62, "#27272A");
+        photoSky.addColorStop(1, "#09090B");
+        ctx.fillStyle = photoSky;
+        ctx.fillRect(-142, -172, 284, 284);
+
+        // Moonlit water shimmer lines
+        ctx.fillStyle = "rgba(244, 244, 245, 0.25)";
+        for (let w = 0; w < 10; w++) {
+          const wy = 14 + w * 9;
+          const ww = 95 - w * 6;
+          ctx.fillRect(42 - ww * 0.5, wy, ww, 2.2);
+        }
+
+        // Old Harbor Wooden Pier Pilings & Planks (Left-to-Center)
+        ctx.fillStyle = "#18181B";
+        ctx.fillRect(-142, 24, 200, 14);
+        for (let p = -125; p <= 45; p += 34) {
+          ctx.fillRect(p, 38, 10, 74);
+        }
+        // Mooring bollard & coiled rope silhouette
+        ctx.fillRect(28, 8, 14, 16);
+
+        // Lighthouse Tower Silhouette on Distant Rocky Breakwater (Right)
+        ctx.fillStyle = "#09090B";
+        ctx.beginPath();
+        ctx.moveTo(45, 16);
+        ctx.lineTo(142, 16);
+        ctx.lineTo(142, 4);
+        ctx.lineTo(75, 4);
+        ctx.closePath();
+        ctx.fill();
+
+        // Tapered Lighthouse Tower (black & silver striped)
+        ctx.fillStyle = "#D4D4D8";
+        ctx.beginPath();
+        ctx.moveTo(86, 4);
+        ctx.lineTo(92, -92);
+        ctx.lineTo(108, -92);
+        ctx.lineTo(114, 4);
+        ctx.closePath();
+        ctx.fill();
+
+        // Dark horizontal lighthouse bands
+        ctx.fillStyle = "#18181B";
+        ctx.fillRect(88, -32, 24, 16);
+        ctx.fillRect(90, -68, 20, 14);
+
+        // Lantern room gallery & dome (unlit dark glass!)
+        ctx.fillRect(87, -108, 26, 16);
+        ctx.beginPath();
+        ctx.arc(100, -108, 13, Math.PI, 0);
+        ctx.fill();
+
+        // Subtle vintage photo scratches & vignette
+        ctx.strokeStyle = "rgba(244, 244, 245, 0.14)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-95, -160);
+        ctx.lineTo(-82, 95);
+        ctx.moveTo(60, -140);
+        ctx.lineTo(54, 80);
+        ctx.stroke();
+
+        ctx.restore();
+
+        // Handwritten/Typewritten Polaroid Caption on bottom white border
+        ctx.fillStyle = "#18181B";
+        ctx.font = "bold 21px 'Courier New', monospace";
+        ctx.textAlign = "left";
+        ctx.fillText("DERMAGA TIMUR • 03:11 WIB", -138, 146);
+        ctx.fillStyle = "#52525B";
+        ctx.font = "bold 17px 'Courier New', monospace";
+        ctx.fillText("ARSIP #14-B // KONDISI GELAP", -138, 174);
+
+        // Masking tape strip holding top corner of Polaroid
+        ctx.save();
+        ctx.translate(-118, -192);
+        ctx.rotate(-0.28);
+        ctx.fillStyle = "rgba(245, 158, 11, 0.34)";
+        ctx.fillRect(-44, -14, 88, 28);
+        ctx.restore();
+
+        ctx.restore();
+      }
+
+      // ============================================================
+      // 4. MECHANICAL SPLIT-FLAP ARCHIVE CLOCK ("03:13" -> "03:14")
+      // ============================================================
+      function drawMechanicalArchiveClock(tau) {
+        const cx = 540;
+        const cy = 345;
+
+        // Flip transition occurs sharply between 2.50s and 2.95s
+        const flipU = clamp((tau - 2.50) / 0.45, 0, 1);
+        const redFlash = smoothstep(2.50, 2.62, tau) * (1 - smoothstep(2.75, 3.25, tau));
+
+        // Subtle mechanical recoil thump when digit snaps to "14"
+        const snapKick = flipU > 0.5 && flipU < 1.0
+          ? Math.sin((flipU - 0.5) * Math.PI * 2) * 5
+          : 0;
+
+        ctx.save();
+        ctx.translate(cx, cy + snapKick);
+
+        // Clock housing drop shadow
+        ctx.fillStyle = "rgba(0, 0, 0, 0.72)";
+        ctx.beginPath();
+        ctx.roundRect(-248, -96, 512, 204, 18);
+        ctx.fill();
+
+        // Brushed dark steel clock casing
+        const caseGrad = ctx.createLinearGradient(0, -105, 0, 105);
+        caseGrad.addColorStop(0, "#27272A");
+        caseGrad.addColorStop(0.5, "#18181B");
+        caseGrad.addColorStop(1, "#09090B");
+        ctx.fillStyle = caseGrad;
+        ctx.strokeStyle = redFlash > 0.05 ? COL_CRIMSON : "#52525B";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.roundRect(-255, -105, 510, 200, 18);
+        ctx.fill();
+        ctx.stroke();
+
+        // Corner rivets & top archival plate
+        ctx.fillStyle = COL_SILVER_MUTED;
+        ctx.font = "bold 17px 'Courier New', monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("KRONOMETER KRONOLOGI KEJADIAN", 0, -76);
+
+        // Helper to draw a single split-flap module
+        function drawFlapUnit(fx, textTop, textBot, isCrimson) {
+          ctx.save();
+          ctx.translate(fx, 12);
+
+          // Card plate
+          ctx.fillStyle = "#111215";
+          ctx.strokeStyle = "#3F3F46";
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.roundRect(-86, -66, 172, 132, 10);
+          ctx.fill();
+          ctx.stroke();
+
+          // Upper half text
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(-84, -64, 168, 62);
+          ctx.clip();
+          ctx.fillStyle = isCrimson ? COL_CRIMSON : COL_SILVER_BRIGHT;
+          ctx.font = "900 104px 'Courier New', monospace";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(textTop, 0, 4);
+          ctx.restore();
+
+          // Lower half text
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(-84, 2, 168, 62);
+          ctx.clip();
+          ctx.fillStyle = isCrimson ? COL_CRIMSON : COL_SILVER_BRIGHT;
+          ctx.font = "900 104px 'Courier New', monospace";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(textBot, 0, 4);
+          ctx.restore();
+
+          // Mechanical split hinge bar across middle
+          ctx.fillStyle = "#09090B";
+          ctx.fillRect(-88, -2.5, 176, 5);
+          ctx.fillStyle = "#71717A";
+          ctx.fillRect(-92, -6, 8, 12);
+          ctx.fillRect(84, -6, 8, 12);
+
+          ctx.restore();
+        }
+
+        // Left Unit: Hours ("03")
+        const isAlarmActive = tau >= 2.68 && tau <= 6.8;
+        drawFlapUnit(-118, "03", "03", isAlarmActive);
+
+        // Blinking Colon Dots
+        const colonOn = Math.floor(tau * 2) % 2 === 0 || isAlarmActive;
+        ctx.fillStyle = isAlarmActive ? COL_CRIMSON : colonOn ? COL_AMBER_EVIDENCE : "#3F3F46";
+        ctx.beginPath();
+        ctx.arc(0, -12, 8, 0, TWO_PI);
+        ctx.arc(0, 34, 8, 0, TWO_PI);
+        ctx.fill();
+
+        // Right Unit: Minutes ("13" flipping mechanically to "14" at 2.50s)
+        const currentMin = flipU < 0.5 ? "13" : "14";
+        drawFlapUnit(118, currentMin, currentMin, isAlarmActive);
+
+        // Animated falling split-flap leaf during flip (2.50s -> 2.95s)
+        if (flipU > 0.01 && flipU < 0.99) {
+          const flapScaleY = Math.cos(flipU * Math.PI);
+          const showNewFace = flipU >= 0.5;
+          const flapDigit = showNewFace ? "14" : "13";
+
+          ctx.save();
+          ctx.translate(118, 12);
+          ctx.scale(1, flapScaleY);
+
+          ctx.fillStyle = showNewFace ? "#1F1416" : "#18181B";
+          ctx.strokeStyle = COL_CRIMSON;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.roundRect(-84, -64, 168, 64, [10, 10, 0, 0]);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(-84, -64, 168, 62);
+          ctx.clip();
+          ctx.fillStyle = showNewFace ? COL_CRIMSON : COL_SILVER_BRIGHT;
+          ctx.font = "900 104px 'Courier New', monospace";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(flapDigit, 0, 4);
+          ctx.restore();
+
+          ctx.restore();
+        }
+
+        // Crimson warning flash halo around clock at 2.50s - 3.25s
+        if (redFlash > 0.01) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          const rGrad = ctx.createRadialGradient(0, 0, 40, 0, 0, 380);
+          rGrad.addColorStop(0, `rgba(239, 68, 68, ${(0.45 * redFlash).toFixed(3)})`);
+          rGrad.addColorStop(1, "rgba(239, 68, 68, 0)");
+          ctx.fillStyle = rGrad;
+          ctx.fillRect(-380, -240, 760, 480);
+          ctx.restore();
+        }
+
+        ctx.restore();
+      }
+
+      // ============================================================
+      // 5. EVIDENCE PINS & TAUT CRIMSON INVESTIGATION STRINGS (2.5s - 6.8s)
+      // ============================================================
+      function drawEvidencePinsAndCrimsonStrings(tau, lightPos, lightIntensity) {
+        // Crimson threads snap taut from 2.65s -> 3.45s, stay taut through 6.3s, fade cleanly by 7.2s
+        const stringDraw = easeOutCubic(smoothstep(2.65, 3.45, tau));
+        const stringFade = 1 - smoothstep(6.35, 7.25, tau);
+        const stringAlpha = clamp(stringDraw * stringFade, 0, 1);
+
+        // Draw taut crimson threads connecting Pin 0 -> Pin 1 -> Pin 2 -> Pin 0
+        if (stringAlpha > 0.01) {
+          const segments = [
+            [EVIDENCE_PINS[0], EVIDENCE_PINS[1]],
+            [EVIDENCE_PINS[1], EVIDENCE_PINS[2]],
+            [EVIDENCE_PINS[2], EVIDENCE_PINS[0]]
+          ];
+
+          ctx.save();
+          ctx.lineCap = "round";
+
+          for (let s = 0; s < segments.length; s++) {
+            const pA = segments[s][0];
+            const pB = segments[s][1];
+            const segU = clamp((stringDraw * 3) - s * 0.75, 0, 1);
+            if (segU <= 0.01) continue;
+
+            const endX = lerp(pA.x, pB.x, segU);
+            const endY = lerp(pA.y, pB.y, segU);
+            // Subtle twang vibration right as thread snaps into pin
+            const twang = segU > 0.85 && tau < 3.65
+              ? Math.sin((tau - 2.65) * 48 + s) * 4 * (1 - (tau - 2.65))
+              : 0;
+            const midX = (pA.x + endX) * 0.5 + twang;
+            const midY = (pA.y + endY) * 0.5 + twang;
+
+            // Cast string shadow onto map below
+            ctx.save();
+            ctx.globalAlpha = stringAlpha * 0.65;
+            ctx.strokeStyle = "#09090B";
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.moveTo(pA.x + 8, pA.y + 12);
+            ctx.quadraticCurveTo(midX + 8, midY + 12, endX + 8, endY + 12);
+            ctx.stroke();
+            ctx.restore();
+
+            // Taut Crimson Investigation Thread (#EF4444)
+            ctx.save();
+            ctx.globalAlpha = stringAlpha;
+            ctx.shadowColor = "rgba(239, 68, 68, 0.7)";
+            ctx.shadowBlur = 12;
+            ctx.strokeStyle = COL_CRIMSON;
+            ctx.lineWidth = 4.2;
+            ctx.beginPath();
+            ctx.moveTo(pA.x, pA.y);
+            ctx.quadraticCurveTo(midX, midY, endX, endY);
+            ctx.stroke();
+
+            // Highlight fiber core
+            ctx.strokeStyle = "#FCA5A5";
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(pA.x, pA.y);
+            ctx.quadraticCurveTo(midX, midY, endX, endY);
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          ctx.restore();
+        }
+
+        // Draw Yellow/Amber Evidence Pushpins & Callout Tags on Map
+        for (let i = 0; i < EVIDENCE_PINS.length; i++) {
+          const pin = EVIDENCE_PINS[i];
+          const distToBeam = Math.hypot(pin.x - lightPos.x, pin.y - lightPos.y);
+          const beamLit = clamp(1 - distToBeam / 480, 0.25, 1) * lightIntensity;
+          const activeBoost = i === 0 ? 1.0 : clamp(beamLit + stringAlpha * 0.7, 0.35, 1);
+
+          ctx.save();
+          ctx.translate(pin.x, pin.y);
+
+          // Concentric radar/evidence target ring around primary lighthouse pin
+          if (i === 0) {
+            const pulseR = 32 + ((tau * 28) % 38);
+            const pulseA = (1 - (pulseR - 32) / 38) * 0.65 * activeBoost;
+            ctx.strokeStyle = `rgba(245, 158, 11, ${pulseA.toFixed(3)})`;
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(0, 0, pulseR, 0, TWO_PI);
+            ctx.stroke();
+          }
+
+          // Pin cast shadow
+          ctx.fillStyle = "rgba(0, 0, 0, 0.75)";
+          ctx.beginPath();
+          ctx.ellipse(9, 13, 13, 8, 0.3, 0, TWO_PI);
+          ctx.fill();
+
+          // Steel needle shaft
+          ctx.strokeStyle = COL_SILVER_BRIGHT;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(5, -14);
+          ctx.stroke();
+
+          // Amber-Yellow Pushpin Head (#F59E0B)
+          const headGrad = ctx.createRadialGradient(2, -20, 2, 5, -16, 16);
+          headGrad.addColorStop(0, COL_AMBER_LIGHT);
+          headGrad.addColorStop(0.6, COL_AMBER_EVIDENCE);
+          headGrad.addColorStop(1, "#B45309");
+          ctx.fillStyle = headGrad;
+          ctx.beginPath();
+          ctx.arc(5, -16, 15, 0, TWO_PI);
+          ctx.fill();
+          ctx.strokeStyle = "#18181B";
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
+          // Evidence Callout Tag Plate next to pin
+          const tagX = i === 0 ? -345 : 26;
+          const tagY = i === 0 ? -48 : -28;
+          const tagW = i === 0 ? 322 : 292;
+          const tagH = 62;
+
+          ctx.save();
+          ctx.globalAlpha = clamp(activeBoost * 1.15, 0.3, 1);
+
+          // Leader line from pin to tag
+          ctx.strokeStyle = i === 0 ? COL_AMBER_EVIDENCE : COL_SILVER_MUTED;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(i === 0 ? tagX + tagW : tagX, tagY + 18);
+          ctx.stroke();
+
+          // Tag background box
+          ctx.fillStyle = "rgba(17, 18, 21, 0.9)";
+          ctx.strokeStyle = i === 0 ? COL_AMBER_EVIDENCE : "#52525B";
+          ctx.lineWidth = 2;
+          ctx.fillRect(tagX, tagY, tagW, tagH);
+          ctx.strokeRect(tagX, tagY, tagW, tagH);
+
+          // Left amber accent bar
+          ctx.fillStyle = i === 0 ? COL_AMBER_EVIDENCE : COL_CRIMSON;
+          ctx.fillRect(tagX, tagY, 7, tagH);
+
+          ctx.fillStyle = COL_SILVER_BRIGHT;
+          ctx.font = "bold 20px 'Courier New', monospace";
+          ctx.textAlign = "left";
+          ctx.fillText(pin.label, tagX + 16, tagY + 25);
+
+          ctx.fillStyle = i === 0 ? COL_AMBER_LIGHT : COL_SILVER_MUTED;
+          ctx.font = "bold 17px 'Courier New', monospace";
+          ctx.fillText(pin.sub, tagX + 16, tagY + 49);
+
+          ctx.restore();
+          ctx.restore();
+        }
+      }
+
+      // ============================================================
+      // 6. BEAT 3 (3.6s - 6.2s): "CLASSIFIED" DOSSIER & RADIO FLATLINE WAVEFORM
+      // ============================================================
+      function drawClassifiedDossierAndRadioGraph(tau) {
+        // Glides forward into camera depth from 3.55s -> 4.35s, holds with slow parallax
+        // drift through 6.05s, and glides smoothly back out by 6.85s.
+        const glideIn = easeOutCubic(smoothstep(3.55, 4.35, tau));
+        const glideOut = easeInOutCubic(smoothstep(6.05, 6.85, tau));
+        const presence = clamp(glideIn * (1 - glideOut), 0, 1);
+
+        if (presence <= 0.005) return;
+
+        // Slow 3D documentary camera parallax float
+        const driftPhase = (tau - 3.6) * 1.4;
+        const parallaxX = Math.sin(driftPhase) * 18;
+        const parallaxY = Math.cos(driftPhase * 0.85) * 14;
+
+        // --- A. ARCHIVE DOSSIER CARD STAMPED "CLASSIFIED" ---
+        const cardX = lerp(-360, 425, glideIn) - glideOut * 780 + parallaxX;
+        const cardY = 860 + parallaxY;
+        const cardRot = lerp(-0.18, -0.045, glideIn) - glideOut * 0.14;
+        const cardScale = lerp(0.84, 1.03, presence);
+
+        ctx.save();
+        ctx.globalAlpha = clamp(presence * 1.25, 0, 1);
+        ctx.translate(cardX, cardY);
+        ctx.rotate(cardRot);
+        ctx.scale(cardScale, cardScale);
+
+        // Heavy noir drop shadow
+        ctx.fillStyle = "rgba(0, 0, 0, 0.82)";
+        ctx.beginPath();
+        ctx.roundRect(-270, -195, 560, 410, 8);
+        ctx.fill();
+
+        // Aged silver-ash archival dossier folder body
+        const docGrad = ctx.createLinearGradient(-280, -210, 280, 210);
+        docGrad.addColorStop(0, "#E4E4E7");
+        docGrad.addColorStop(0.6, "#D4D4D8");
+        docGrad.addColorStop(1, "#A1A1AA");
+        ctx.fillStyle = docGrad;
+        ctx.strokeStyle = "#3F3F46";
+        ctx.lineWidth = 3;
+
+        // Top folder tab + main sheet
+        ctx.beginPath();
+        ctx.moveTo(-280, -210);
+        ctx.lineTo(-90, -210);
+        ctx.lineTo(-65, -184);
+        ctx.lineTo(280, -184);
+        ctx.lineTo(280, 200);
+        ctx.lineTo(-280, 200);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Folder tab header text
+        ctx.fillStyle = "#18181B";
+        ctx.font = "bold 17px 'Courier New', monospace";
+        ctx.textAlign = "left";
+        ctx.fillText("BERKAS #TK-0314", -262, -191);
+
+        // Dossier typewritten forensic notes
+        ctx.fillStyle = "#18181B";
+        ctx.font = "bold 25px 'Courier New', monospace";
+        ctx.fillText("LAPORAN INVESTIGASI MERCUSUAR", -252, -142);
+
+        ctx.fillStyle = "#3F3F46";
+        ctx.font = "bold 19px 'Courier New', monospace";
+        ctx.fillText("LOKASI : TANJUNG KELAM (SEKTOR 07)", -252, -104);
+        ctx.fillText("STATUS : LISTRIK UTAMA & CADANGAN MATI", -252, -74);
+        ctx.fillText("WAKTU  : 03:14:00 WIB (SERENTAK)", -252, -44);
+
+        // Redacted black ink censor bars (classic documentary noir)
+        ctx.fillStyle = "#18181B";
+        ctx.fillRect(-252, -18, 220, 20);
+        ctx.fillRect(-16, -18, 175, 20);
+        ctx.fillRect(-252, 12, 310, 20);
+
+        // Paperclip on top-right corner
+        ctx.strokeStyle = "#52525B";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.roundRect(215, -202, 24, 58, 12);
+        ctx.stroke();
+
+        // BOLD CRIMSON RUBBER STAMP: "CLASSIFIED"
+        const stampSlam = easeOutBack(smoothstep(3.95, 4.35, tau));
+        if (stampSlam > 0.01) {
+          ctx.save();
+          ctx.translate(15, 112);
+          ctx.rotate(-0.14);
+          const sScale = lerp(1.65, 1.0, stampSlam);
+          ctx.scale(sScale, sScale);
+          ctx.globalAlpha = stampSlam * 0.92;
+
+          ctx.strokeStyle = COL_CRIMSON;
+          ctx.lineWidth = 7;
+          ctx.strokeRect(-195, -42, 390, 84);
+          ctx.lineWidth = 2.5;
+          ctx.strokeRect(-186, -34, 372, 68);
+
+          ctx.fillStyle = COL_CRIMSON;
+          ctx.font = "900 54px 'Courier New', monospace";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("CLASSIFIED", 0, 3);
+          ctx.restore();
+        }
+
+        ctx.restore();
+
+        // --- B. RADIO TELEMETRY SIGNAL WAVEFORM CARD (ABRUPT FLATLINE AT 03:14) ---
+        const waveX = lerp(1440, 625, glideIn) + glideOut * 780 - parallaxX * 1.25;
+        const waveY = 1320 - parallaxY * 1.1;
+        const waveRot = lerp(0.14, 0.035, glideIn) + glideOut * 0.12;
+        const waveScale = lerp(0.86, 1.04, presence);
+
+        ctx.save();
+        ctx.globalAlpha = clamp(presence * 1.25, 0, 1);
+        ctx.translate(waveX, waveY);
+        ctx.rotate(waveRot);
+        ctx.scale(waveScale, waveScale);
+
+        // Card shadow
+        ctx.fillStyle = "rgba(0, 0, 0, 0.85)";
+        ctx.beginPath();
+        ctx.roundRect(-295, -165, 610, 350, 10);
+        ctx.fill();
+
+        // Dark Oscilloscope Telemetry Screen Card
+        ctx.fillStyle = "#111215";
+        ctx.strokeStyle = COL_AMBER_EVIDENCE;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(-305, -175, 610, 350, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        // Card header strip
+        ctx.fillStyle = "#1B1D22";
+        ctx.fillRect(-302, -172, 604, 44);
+        ctx.fillStyle = COL_AMBER_LIGHT;
+        ctx.font = "bold 20px 'Courier New', monospace";
+        ctx.textAlign = "left";
+        ctx.fillText("TELEMETRI FREKUENSI SUAR • 156.8 MHz", -284, -144);
+
+        // Oscilloscope grid inside screen
+        const gx0 = -275;
+        const gy0 = -105;
+        const gw = 550;
+        const gh = 215;
+
+        ctx.strokeStyle = "rgba(161, 161, 170, 0.16)";
+        ctx.lineWidth = 1.2;
+        for (let x = gx0; x <= gx0 + gw; x += 55) {
+          ctx.beginPath();
+          ctx.moveTo(x, gy0);
+          ctx.lineTo(x, gy0 + gh);
+          ctx.stroke();
+        }
+        for (let y = gy0; y <= gy0 + gh; y += 43) {
+          ctx.beginPath();
+          ctx.moveTo(gx0, y);
+          ctx.lineTo(gx0 + gw, y);
+          ctx.stroke();
+        }
+
+        // Vertical Crimson Cutoff Line at 64% across graph ("03:14:00")
+        const cutoffX = gx0 + gw * 0.64;
+        const midY = gy0 + gh * 0.5;
+
+        ctx.save();
+        ctx.strokeStyle = COL_CRIMSON;
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.moveTo(cutoffX, gy0);
+        ctx.lineTo(cutoffX, gy0 + gh);
+        ctx.stroke();
+        ctx.restore();
+
+        // Live animated radio signal waveform before cutoff, then abrupt dead flatline!
+        const traceProg = smoothstep(3.85, 4.95, tau);
+        const traceEndX = lerp(gx0, gx0 + gw, traceProg);
+
+        ctx.save();
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+
+        // 1. Healthy Amber Signal before 03:14 cutoff
+        const activeEnd = Math.min(traceEndX, cutoffX);
+        if (activeEnd > gx0 + 2) {
+          ctx.shadowColor = "rgba(245, 158, 11, 0.75)";
+          ctx.shadowBlur = 12;
+          ctx.strokeStyle = COL_AMBER_LIGHT;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          for (let sx = gx0; sx <= activeEnd; sx += 4) {
+            const u = (sx - gx0) / gw;
+            // Sharp spike anomaly right before cutoff
+            const spike = sx > cutoffX - 28 ? Math.sin((sx - cutoffX) * 0.45) * 78 : 0;
+            const wave =
+              Math.sin(u * 42 - tau * 12) * 34 +
+              Math.cos(u * 95 + tau * 18) * 16 +
+              spike;
+            const sy = midY + wave;
+            if (sx === gx0) ctx.moveTo(sx, sy);
+            else ctx.lineTo(sx, sy);
+          }
+          ctx.stroke();
+        }
+
+        // 2. Abrupt Crimson Dead Flatline after 03:14 cutoff
+        if (traceEndX > cutoffX) {
+          ctx.shadowColor = "rgba(239, 68, 68, 0.85)";
+          ctx.shadowBlur = 14;
+          ctx.strokeStyle = COL_CRIMSON;
+          ctx.lineWidth = 4.5;
+          ctx.beginPath();
+          ctx.moveTo(cutoffX, midY);
+          ctx.lineTo(traceEndX, midY);
+          ctx.stroke();
+
+          // Glowing red terminal dot at end of flatline
+          ctx.fillStyle = COL_CRIMSON;
+          ctx.beginPath();
+          ctx.arc(traceEndX, midY, 6.5, 0, TWO_PI);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // Bottom timestamp labels beneath waveform
+        ctx.fillStyle = COL_SILVER_MUTED;
+        ctx.font = "bold 18px 'Courier New', monospace";
+        ctx.textAlign = "left";
+        ctx.fillText("03:13:45", gx0, gy0 + gh + 32);
+
+        ctx.fillStyle = COL_CRIMSON;
+        ctx.textAlign = "center";
+        ctx.fillText("▼ 03:14:00 (TERPUTUS)", cutoffX, gy0 + gh + 32);
+
+        ctx.restore();
+      }
+
+      // ============================================================
+      // 7. SWEEPING FLASHLIGHT BEAM & PROJECTOR DUST MOTES
+      // ============================================================
+      function computeFlashlightState(tau) {
+        const phase = (tau / END) * TWO_PI;
+
+        // Smooth periodic sweep across map:
+        // At t=0.0s & t=8.0s: centered gently over the lighthouse & harbor area, dimmed at boundary
+        // 0.0-2.5s: sweeps slowly from Polaroid harbor (#14-B) up to Lighthouse pin (Tanjung Kelam)
+        // 2.5-6.2s: expands wide illuminating the 3-pin web & floating dossier cards
+        // 6.2-8.0s: dims & narrows smoothly back to initial framing
+        const sweepX = 520 + Math.sin(phase - 0.5) * 235;
+        const sweepY = 1040 - Math.cos(phase) * 220;
+
+        const expandMid = smoothstep(2.4, 3.4, tau) * (1 - smoothstep(6.2, 7.6, tau));
+        const endDim = 1 - smoothstep(6.3, 7.85, tau) * 0.42;
+        const startRise = 0.58 + smoothstep(0.0, 0.75, tau) * 0.42;
+
+        const intensity = clamp(startRise * endDim, 0.45, 1.0);
+        const beamRadius = lerp(430, 680, expandMid) * lerp(0.84, 1.0, intensity);
+
+        return { x: sweepX, y: sweepY, radius: beamRadius, intensity };
+      }
+
+      function drawFlashlightIlluminationAndDust(tau, light) {
+        // 1. Warm-silver tungsten flashlight pool (lighter blend)
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        const poolGrad = ctx.createRadialGradient(
+          light.x,
+          light.y,
+          20,
+          light.x,
+          light.y,
+          light.radius
+        );
+        poolGrad.addColorStop(0.0, `rgba(254, 243, 199, ${(0.20 * light.intensity).toFixed(3)})`);
+        poolGrad.addColorStop(0.45, `rgba(244, 244, 245, ${(0.10 * light.intensity).toFixed(3)})`);
+        poolGrad.addColorStop(1.0, "rgba(17, 18, 21, 0)");
+        ctx.fillStyle = poolGrad;
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+
+        // 2. Floating Projector Dust Motes illuminated inside flashlight cone
+        const uLoop = tau / END;
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        for (let i = 0; i < dustMotes.length; i++) {
+          const d = dustMotes[i];
+          const dx = (((d.x0 + d.driftX * Math.sin(uLoop * TWO_PI + d.phase)) % W) + W) % W;
+          const dy = (((d.y0 + d.driftY * uLoop * 2) % H) + H) % H;
+
+          const distToBeam = Math.hypot(dx - light.x, dy - light.y);
+          const inBeam = clamp(1 - distToBeam / (light.radius * 1.15), 0.08, 1);
+          const twinkle = 0.5 + 0.5 * Math.sin(uLoop * TWO_PI * d.freq * 2 + d.phase);
+          const alpha = inBeam * twinkle * 0.65 * light.intensity;
+
+          if (alpha <= 0.015) continue;
+
+          ctx.fillStyle = d.isAmber
+            ? `rgba(252, 211, 77, ${alpha.toFixed(3)})`
+            : `rgba(244, 244, 245, ${alpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(dx, dy, d.r, 0, TWO_PI);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // 3. Deep Noir Shadow Mask outside the Flashlight Pool (creates dramatic beam falloff)
+        ctx.save();
+        const shadowMask = ctx.createRadialGradient(
+          light.x,
+          light.y,
+          light.radius * 0.42,
+          light.x,
+          light.y,
+          light.radius * 1.48
+        );
+        shadowMask.addColorStop(0.0, "rgba(9, 10, 12, 0)");
+        shadowMask.addColorStop(0.65, `rgba(9, 10, 12, ${(0.52 + (1 - light.intensity) * 0.22).toFixed(3)})`);
+        shadowMask.addColorStop(1.0, `rgba(9, 10, 12, ${(0.84 + (1 - light.intensity) * 0.12).toFixed(3)})`);
+        ctx.fillStyle = shadowMask;
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+      }
+
+      // ============================================================
+      // 8. DOCUMENTARY VIEWFINDER HUD ("REC ● 03:14:00"), GRAIN & VIGNETTE
+      // ============================================================
+      function drawDocumentaryHudAndPost(tau, light) {
+        // 1. Heavy Edge Noir Vignette
+        const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, 420, W * 0.5, H * 0.5, 1160);
+        vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+        vig.addColorStop(0.72, "rgba(9, 10, 12, 0.35)");
+        vig.addColorStop(1, "rgba(0, 0, 0, 0.85)");
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, W, H);
+
+        // 2. Deterministic Analog Film Grain Overlay
+        if (grainPattern) {
+          const gx = Math.floor(hash1(Math.floor(tau * 24) * 17) * 256);
+          const gy = Math.floor(hash1(Math.floor(tau * 24) * 31) * 256);
+          ctx.save();
+          ctx.translate(gx, gy);
+          ctx.fillStyle = grainPattern;
+          ctx.fillRect(-256, -256, W + 512, H + 512);
+          ctx.restore();
+        }
+
+        // 3. Viewfinder Corner L-Brackets & Documentary Recording Frame
+        const pad = 44;
+        const brk = 46;
+        ctx.save();
+        ctx.strokeStyle = "rgba(244, 244, 245, 0.55)";
+        ctx.lineWidth = 3;
+
+        // Top-Left
+        ctx.beginPath();
+        ctx.moveTo(pad, pad + brk);
+        ctx.lineTo(pad, pad);
+        ctx.lineTo(pad + brk, pad);
+        // Top-Right
+        ctx.moveTo(W - pad - brk, pad);
+        ctx.lineTo(W - pad, pad);
+        ctx.lineTo(W - pad, pad + brk);
+        // Bottom-Left
+        ctx.moveTo(pad, H - pad - brk);
+        ctx.lineTo(pad, H - pad);
+        ctx.lineTo(pad + brk, H - pad);
+        // Bottom-Right
+        ctx.moveTo(W - pad - brk, H - pad);
+        ctx.lineTo(W - pad, H - pad);
+        ctx.lineTo(W - pad, H - pad - brk);
+        ctx.stroke();
+
+        // Top-Left Recording Pill: "REC ● 03:14:00"
+        const recBlink = Math.sin(tau * Math.PI * 2) > -0.25;
+        ctx.fillStyle = "rgba(17, 18, 21, 0.78)";
+        ctx.strokeStyle = "rgba(244, 244, 245, 0.28)";
+        ctx.lineWidth = 2;
+        ctx.fillRect(68, 66, 336, 48);
+        ctx.strokeRect(68, 66, 336, 48);
+
+        if (recBlink) {
+          ctx.fillStyle = COL_CRIMSON;
+          ctx.beginPath();
+          ctx.arc(96, 90, 9, 0, TWO_PI);
+          ctx.fill();
+        }
+
+        ctx.fillStyle = COL_SILVER_BRIGHT;
+        ctx.font = "bold 24px 'Courier New', monospace";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText("REC   03:14:00", 118, 91);
+
+        // Top-Right Archive Reel Code
+        ctx.fillStyle = COL_SILVER_MUTED;
+        ctx.font = "bold 22px 'Courier New', monospace";
+        ctx.textAlign = "right";
+        ctx.fillText("KASUS // TK-1998-0314", W - 72, 91);
+
+        // Bottom Documentary Case Title Strip
+        ctx.fillStyle = "rgba(17, 18, 21, 0.82)";
+        ctx.fillRect(68, H - 122, W - 136, 56);
+        ctx.strokeStyle = "rgba(245, 158, 11, 0.45)";
+        ctx.strokeRect(68, H - 122, W - 136, 56);
+
+        ctx.fillStyle = COL_AMBER_EVIDENCE;
+        ctx.font = "bold 21px 'Courier New', monospace";
+        ctx.textAlign = "left";
+        ctx.fillText("ARSIP MISTERI:", 88, H - 93);
+
+        ctx.fillStyle = COL_SILVER_BRIGHT;
+        ctx.fillText("MENGAPA LAMPU MERCUSUAR PADAM 03:14?", 280, H - 93);
+
+        ctx.restore();
+      }
+
+      // ============================================================
+      // MAIN PURE DETERMINISTIC RENDERER: window.drawFrame(t)
+      // ============================================================
+      function drawFrame(t) {
+        const tau = (((Number(t) || 0) % END) + END) % END;
+
+        // Subtle documentary camera micro-pulse when archive clock snaps to 03:14 (2.5s - 3.1s)
+        const snapPulse = smoothstep(2.50, 2.65, tau) * (1 - smoothstep(2.75, 3.25, tau));
+        const camScale = 1 + snapPulse * 0.016;
+
+        ctx.clearRect(0, 0, W, H);
+
+        ctx.save();
+        ctx.translate(W * 0.5, H * 0.5);
+        ctx.scale(camScale, camScale);
+        ctx.translate(-W * 0.5, -H * 0.5);
+
+        // Compute sweeping flashlight beam state
+        const light = computeFlashlightState(tau);
+
+        // 1. Monochrome Maritime Archive Map & Sector Grid (#111215 & #1B1D22)
+        ctx.drawImage(mapCanvas, 0, 0);
+
+        // 2. Vintage Black-and-White Polaroid Photo of Old Harbor Pier
+        drawHarborPolaroid(tau, light, light.intensity);
+
+        // 3. Large Mechanical Split-Flap Archive Clock ("03:13" -> "03:14" at 2.5s)
+        drawMechanicalArchiveClock(tau);
+
+        // 4. Evidence Pins (#F59E0B) & Taut Crimson Investigation Strings (#EF4444)
+        drawEvidencePinsAndCrimsonStrings(tau, light, light.intensity);
+
+        // 5. Sweeping Flashlight Beam, Shadow Mask & Floating Projector Dust Motes
+        drawFlashlightIlluminationAndDust(tau, light);
+
+        // 6. Forward-Gliding "CLASSIFIED" Dossier Card & Radio Signal Flatline Graph (3.6s - 6.2s)
+        drawClassifiedDossierAndRadioGraph(tau);
+
+        ctx.restore();
+
+        // 7. Documentary Viewfinder Frame ("REC ● 03:14:00"), Analog Grain & Heavy Vignette
+        drawDocumentaryHudAndPost(tau, light);
+      }
+
+      // Mandatory technical contract exports
+      window.drawFrame = drawFrame;
+      window.END = END;
+      window.ready = Promise.resolve();
+
+      // Autoplay smooth 60fps loop via requestAnimationFrame
+      let startTime = null;
+      function loop(now) {
+        if (startTime === null) startTime = now;
+        const elapsed = ((now - startTime) / 1000) % END;
+        drawFrame(elapsed);
+        requestAnimationFrame(loop);
+      }
+
+      drawFrame(0);
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

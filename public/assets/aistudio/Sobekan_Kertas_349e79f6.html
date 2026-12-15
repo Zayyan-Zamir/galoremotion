@@ -1,0 +1,1935 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kucing Kertas Mencari Bintang Jatuh di Kamar Malam — Washi Paper Collage</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: #19181c;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    #stage {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    canvas#c {
+      display: block;
+      width: auto;
+      height: auto;
+      max-width: 100vw;
+      max-height: 100vh;
+      aspect-ratio: 9 / 16;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+      border-radius: 6px;
+      background: #F3EBD8;
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="c" width="1080" height="1920"></canvas>
+  </div>
+
+  <script>
+    /**
+     * Kucing Kertas Mencari Bintang Jatuh di Kamar Malam
+     * Style: 2D Washi Paper Collage (Sobekan Kertas & Origami Lipat)
+     * Resolution: 1080x1920 (9:16), 8s seamless loop at 10fps stop-motion
+     */
+    (function () {
+      const canvas = document.getElementById('c');
+      const ctx = canvas.getContext('2d');
+      const W = 1080;
+      const H = 1920;
+      const DURATION = 8;
+      const FPS = 10;
+
+      // Strict Washi Paper Palette
+      const PAL = {
+        creamWarm: '#F3EBD8',
+        creamBright: '#FBF6E9',
+        charcoal: '#2B2A2E',
+        terracotta: '#E07A3F',
+        indigoMid: '#2D4468',
+        indigoDeep: '#26365A',
+        goldFoil: '#F2B04E',
+        paperWhite: '#FFFFFF'
+      };
+
+      // =========================================================================
+      // 1. DETERMINISTIC PRNG (mulberry32 & spatial hash) - NO Math.random()
+      // =========================================================================
+      function mulberry32(seed) {
+        let a = seed >>> 0;
+        return function () {
+          a |= 0;
+          a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function hash1(n) {
+        const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+        return s - Math.floor(s);
+      }
+
+      function hash2(x, y) {
+        const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+        return s - Math.floor(s);
+      }
+
+      function clamp(v, min, max) {
+        return v < min ? min : v > max ? max : v;
+      }
+
+      function lerp(a, b, t) {
+        return a + (b - a) * t;
+      }
+
+      function smoothstep(e0, e1, x) {
+        const t = clamp((x - e0) / (e1 - e0), 0, 1);
+        return t * t * (3 - 2 * t);
+      }
+
+      function easeOutBack(t) {
+        const c1 = 1.70158;
+        const c3 = c1 + 1;
+        return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+      }
+
+      // =========================================================================
+      // 2. PRE-GENERATED DETERMINISTIC WASHI PAPER TEXTURE PATTERN
+      // =========================================================================
+      const washiPatternCanvas = document.createElement('canvas');
+      washiPatternCanvas.width = 256;
+      washiPatternCanvas.height = 256;
+      const wCtx = washiPatternCanvas.getContext('2d');
+
+      (function buildWashiTexture() {
+        const rng = mulberry32(90210);
+        wCtx.clearRect(0, 0, 256, 256);
+
+        // Subtle organic paper pulp mottling
+        for (let i = 0; i < 420; i++) {
+          const x = rng() * 256;
+          const y = rng() * 256;
+          const r = 4 + rng() * 16;
+          wCtx.fillStyle = rng() > 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(43,42,46,0.025)';
+          wCtx.beginPath();
+          wCtx.arc(x, y, r, 0, Math.PI * 2);
+          wCtx.fill();
+        }
+
+        // Mulberry long silk fibers (kozo threads)
+        for (let i = 0; i < 260; i++) {
+          const x = rng() * 256;
+          const y = rng() * 256;
+          const len = 10 + rng() * 34;
+          const ang = rng() * Math.PI * 2;
+          const bend = (rng() - 0.5) * 14;
+          const mx = x + Math.cos(ang) * (len * 0.5) - Math.sin(ang) * bend;
+          const my = y + Math.sin(ang) * (len * 0.5) + Math.cos(ang) * bend;
+          const ex = x + Math.cos(ang) * len;
+          const ey = y + Math.sin(ang) * len;
+
+          wCtx.strokeStyle = rng() > 0.35 ? 'rgba(251,246,233,0.16)' : 'rgba(43,42,46,0.06)';
+          wCtx.lineWidth = 0.6 + rng() * 0.9;
+          wCtx.beginPath();
+          wCtx.moveTo(x, y);
+          wCtx.quadraticCurveTo(mx, my, ex, ey);
+          wCtx.stroke();
+        }
+      })();
+
+      const washiPattern = ctx.createPattern(washiPatternCanvas, 'repeat');
+
+      // =========================================================================
+      // 3. TORN-PAPER & ORIGAMI FOLD RENDERING HELPERS
+      // =========================================================================
+
+      /**
+       * Subdivides a polygon into a jagged torn-paper path with fibrous deckle edge,
+       * subtle paper drop shadow, main Washi fill, fold creases, and fiber overlay.
+       */
+      function buildTornPolygon(points, closed, seed, jagAmp, stepLen) {
+        const torn = [];
+        const count = closed ? points.length : points.length - 1;
+        for (let i = 0; i < count; i++) {
+          const p1 = points[i];
+          const p2 = points[(i + 1) % points.length];
+          const dx = p2[0] - p1[0];
+          const dy = p2[1] - p1[1];
+          const dist = Math.hypot(dx, dy);
+          const steps = Math.max(1, Math.round(dist / stepLen));
+          const nx = dist > 0 ? -dy / dist : 0;
+          const ny = dist > 0 ? dx / dist : 0;
+
+          for (let s = 0; s < steps; s++) {
+            const u = s / steps;
+            const bx = p1[0] + dx * u;
+            const by = p1[1] + dy * u;
+            // Taper jag near corners so origami/cutout corners stay recognizable
+            const cornerTaper = Math.sin(u * Math.PI);
+            const h1 = hash2(seed + i * 31.7, s * 17.3) - 0.5;
+            const h2 = hash2(seed + i * 59.1, s * 23.9) - 0.5;
+            const offset = (h1 * 0.7 + h2 * 0.3) * jagAmp * (0.35 + 0.65 * cornerTaper);
+            torn.push([bx + nx * offset, by + ny * offset]);
+          }
+        }
+        if (!closed) {
+          torn.push([points[points.length - 1][0], points[points.length - 1][1]]);
+        }
+        return torn;
+      }
+
+      function tracePath(pts, closed) {
+        if (!pts.length) return;
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) {
+          ctx.lineTo(pts[i][0], pts[i][1]);
+        }
+        if (closed) ctx.closePath();
+      }
+
+      /**
+       * Draws a handcrafted torn-paper cutout piece.
+       */
+      function drawTornPiece(opts) {
+        const {
+          points,
+          fill,
+          seed = 1,
+          jagAmp = 4.5,
+          stepLen = 14,
+          deckleWidth = 4.2,
+          deckleColor = PAL.creamBright,
+          shadowBlur = 12,
+          shadowOffsetX = 4,
+          shadowOffsetY = 8,
+          shadowColor = 'rgba(28, 25, 32, 0.28)',
+          creases = [],
+          applyTexture = true
+        } = opts;
+
+        const torn = buildTornPolygon(points, true, seed, jagAmp, stepLen);
+
+        ctx.save();
+        // 1. Soft paper lift drop shadow
+        if (shadowBlur > 0 || shadowOffsetX !== 0 || shadowOffsetY !== 0) {
+          ctx.save();
+          ctx.shadowColor = shadowColor;
+          ctx.shadowBlur = shadowBlur;
+          ctx.shadowOffsetX = shadowOffsetX;
+          ctx.shadowOffsetY = shadowOffsetY;
+          tracePath(torn, true);
+          ctx.fillStyle = deckleWidth > 0 ? deckleColor : fill;
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // 2. Thin white/bright-cream fibrous deckle border (sobekan serat kertas)
+        if (deckleWidth > 0) {
+          tracePath(torn, true);
+          ctx.lineJoin = 'round';
+          ctx.lineWidth = deckleWidth;
+          ctx.strokeStyle = deckleColor;
+          ctx.stroke();
+        }
+
+        // 3. Main colored Washi paper body
+        tracePath(torn, true);
+        ctx.fillStyle = fill;
+        ctx.fill();
+
+        // 4. Clip inside paper piece for fold creases & fiber texture
+        ctx.clip();
+
+        if (applyTexture && washiPattern) {
+          ctx.fillStyle = washiPattern;
+          ctx.fillRect(-200, -200, W + 400, H + 400);
+        }
+
+        // 5. Origami / Paper Fold Creases (garis lipatan kertas cahaya & bayangan)
+        for (let c = 0; c < creases.length; c++) {
+          const cr = creases[c];
+          // Shadow side of fold
+          ctx.strokeStyle = cr.shadow || 'rgba(38, 54, 90, 0.22)';
+          ctx.lineWidth = cr.width || 4;
+          ctx.beginPath();
+          ctx.moveTo(cr.x1 + 2, cr.y1 + 2);
+          ctx.lineTo(cr.x2 + 2, cr.y2 + 2);
+          ctx.stroke();
+
+          // Highlight ridge of fold
+          ctx.strokeStyle = cr.light || 'rgba(251, 246, 233, 0.42)';
+          ctx.lineWidth = (cr.width || 4) * 0.65;
+          ctx.beginPath();
+          ctx.moveTo(cr.x1 - 1.5, cr.y1 - 1.5);
+          ctx.lineTo(cr.x2 - 1.5, cr.y2 - 1.5);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      /**
+       * Helper to build regular/organic circle or ellipse control points for torn paper shapes
+       */
+      function makeEllipsePoints(cx, cy, rx, ry, segments, seed) {
+        const pts = [];
+        for (let i = 0; i < segments; i++) {
+          const a = (i / segments) * Math.PI * 2;
+          const rJitter = 0.94 + hash2(seed, i * 11.3) * 0.12;
+          pts.push([cx + Math.cos(a) * rx * rJitter, cy + Math.sin(a) * ry * rJitter]);
+        }
+        return pts;
+      }
+
+      /**
+       * Helper to build 5-point torn paper star vertices
+       */
+      function makeStarPoints(cx, cy, outerR, innerR, rot, seed) {
+        const pts = [];
+        for (let i = 0; i < 10; i++) {
+          const a = rot + (i * Math.PI) / 5 - Math.PI / 2;
+          const baseR = i % 2 === 0 ? outerR : innerR;
+          const r = baseR * (0.9 + hash2(seed, i * 19.7) * 0.2);
+          pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+        }
+        return pts;
+      }
+
+      // =========================================================================
+      // 4. SCENE COMPONENT RENDERERS
+      // =========================================================================
+
+      /**
+       * Renders the deep indigo night sky outside the window:
+       * Crescent moon, twinkling torn stars, folded clouds, and layered folded hills + paper houses.
+       */
+      function drawNightWindowWorld(winX, winY, winW, winH, st, frameIdx) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(winX, winY, winW, winH);
+        ctx.clip();
+
+        // Base deep indigo sky paper
+        ctx.fillStyle = PAL.indigoDeep;
+        ctx.fillRect(winX, winY, winW, winH);
+
+        // Upper atmospheric torn paper band
+        drawTornPiece({
+          points: [
+            [winX - 20, winY - 20],
+            [winX + winW + 20, winY - 20],
+            [winX + winW + 20, winY + 340],
+            [winX - 20, winY + 380]
+          ],
+          fill: PAL.indigoMid,
+          seed: 101,
+          jagAmp: 6,
+          stepLen: 18,
+          deckleWidth: 3.5,
+          shadowBlur: 10,
+          creases: [
+            { x1: winX + 80, y1: winY + 120, x2: winX + 420, y2: winY + 190, width: 3 }
+          ]
+        });
+
+        // Apply Washi texture over sky
+        if (washiPattern) {
+          ctx.fillStyle = washiPattern;
+          ctx.fillRect(winX, winY, winW, winH);
+        }
+
+        // Crescent Moon (Torn gold foil paper with fold crease)
+        const moonX = winX + 145;
+        const moonY = winY + 150 + Math.sin((st / DURATION) * Math.PI * 2) * 5;
+        drawTornPiece({
+          points: [
+            [moonX - 18, moonY - 54],
+            [moonX + 26, moonY - 42],
+            [moonX + 46, moonY - 4],
+            [moonX + 34, moonY + 42],
+            [moonX - 12, moonY + 56],
+            [moonX + 10, moonY + 24],
+            [moonX + 12, moonY - 18]
+          ],
+          fill: PAL.goldFoil,
+          seed: 202,
+          jagAmp: 3.5,
+          stepLen: 10,
+          deckleWidth: 3.8,
+          shadowBlur: 14,
+          creases: [
+            { x1: moonX + 12, y1: moonY - 18, x2: moonX + 44, y2: moonY - 2, width: 3 }
+          ]
+        });
+
+        // Twinkling Torn-Paper Background Stars
+        const bgStars = [
+          { x: winX + 290, y: winY + 115, r: 16, ph: 0.2 },
+          { x: winX + 485, y: winY + 95, r: 21, ph: 1.4 },
+          { x: winX + 575, y: winY + 215, r: 15, ph: 2.7 },
+          { x: winX + 375, y: winY + 240, r: 18, ph: 3.9 },
+          { x: winX + 230, y: winY + 285, r: 13, ph: 5.1 },
+          { x: winX + 530, y: winY + 340, r: 17, ph: 0.9 },
+          { x: winX + 115, y: winY + 325, r: 14, ph: 4.2 }
+        ];
+
+        for (let i = 0; i < bgStars.length; i++) {
+          const s = bgStars[i];
+          const pulse = 0.82 + 0.24 * Math.sin((st / DURATION) * Math.PI * 4 + s.ph);
+          const rot = Math.sin((st / DURATION) * Math.PI * 2 + s.ph) * 0.14;
+          drawTornPiece({
+            points: makeStarPoints(s.x, s.y, s.r * pulse, s.r * 0.44 * pulse, rot, 300 + i * 13),
+            fill: i % 2 === 0 ? PAL.goldFoil : PAL.creamBright,
+            seed: 300 + i * 13,
+            jagAmp: 2.2,
+            stepLen: 8,
+            deckleWidth: 2.5,
+            shadowBlur: 8
+          });
+        }
+
+        // Folded Washi Paper Clouds drifting gently
+        const cloudDrift = Math.sin((st / DURATION) * Math.PI * 2) * 14;
+        // Cloud 1 (Right)
+        drawTornPiece({
+          points: [
+            [winX + 390 + cloudDrift, winY + 295],
+            [winX + 435 + cloudDrift, winY + 262],
+            [winX + 495 + cloudDrift, winY + 258],
+            [winX + 545 + cloudDrift, winY + 275],
+            [winX + 595 + cloudDrift, winY + 272],
+            [winX + 635 + cloudDrift, winY + 302],
+            [winX + 615 + cloudDrift, winY + 326],
+            [winX + 405 + cloudDrift, winY + 324]
+          ],
+          fill: PAL.creamWarm,
+          seed: 401,
+          jagAmp: 3.8,
+          stepLen: 12,
+          deckleWidth: 3.5,
+          shadowBlur: 10,
+          creases: [
+            { x1: winX + 495 + cloudDrift, y1: winY + 258, x2: winX + 485 + cloudDrift, y2: winY + 325, width: 3 },
+            { x1: winX + 545 + cloudDrift, y1: winY + 275, x2: winX + 560 + cloudDrift, y2: winY + 325, width: 2.5 }
+          ]
+        });
+
+        // Cloud 2 (Left lower)
+        drawTornPiece({
+          points: [
+            [winX + 55 - cloudDrift * 0.8, winY + 425],
+            [winX + 105 - cloudDrift * 0.8, winY + 395],
+            [winX + 170 - cloudDrift * 0.8, winY + 402],
+            [winX + 215 - cloudDrift * 0.8, winY + 428],
+            [winX + 195 - cloudDrift * 0.8, winY + 448],
+            [winX + 65 - cloudDrift * 0.8, winY + 446]
+          ],
+          fill: PAL.creamBright,
+          seed: 402,
+          jagAmp: 3.4,
+          stepLen: 12,
+          deckleWidth: 3.2,
+          shadowBlur: 9,
+          creases: [
+            { x1: winX + 115 - cloudDrift * 0.8, y1: winY + 397, x2: winX + 125 - cloudDrift * 0.8, y2: winY + 447, width: 2.8 }
+          ]
+        });
+
+        // Distant Layered Origami Paper Hills
+        // Back Hill (Indigo Mid with crisp fold ridge)
+        drawTornPiece({
+          points: [
+            [winX - 20, winY + winH + 20],
+            [winX - 20, winY + 620],
+            [winX + 185, winY + 515],
+            [winX + 410, winY + 605],
+            [winX + 585, winY + 530],
+            [winX + winW + 20, winY + 585],
+            [winX + winW + 20, winY + winH + 20]
+          ],
+          fill: PAL.indigoMid,
+          seed: 501,
+          jagAmp: 5.5,
+          stepLen: 16,
+          deckleWidth: 4,
+          shadowBlur: 14,
+          creases: [
+            { x1: winX + 185, y1: winY + 515, x2: winX + 150, y2: winY + 760, width: 4.5 },
+            { x1: winX + 585, y1: winY + 530, x2: winX + 550, y2: winY + 760, width: 4.5 }
+          ]
+        });
+
+        // Tiny Paper Houses nestled on the hills (with paper fold roofs & glowing gold windows)
+        // House 1 (Left hill)
+        const h1x = winX + 130;
+        const h1y = winY + 575;
+        drawTornPiece({
+          points: [
+            [h1x, h1y],
+            [h1x + 56, h1y - 6],
+            [h1x + 58, h1y + 48],
+            [h1x - 2, h1y + 50]
+          ],
+          fill: PAL.creamWarm,
+          seed: 511,
+          jagAmp: 2.2,
+          stepLen: 10,
+          deckleWidth: 2.8,
+          creases: [
+            { x1: h1x + 28, y1: h1y - 3, x2: h1x + 28, y2: h1y + 49, width: 2.5 }
+          ]
+        });
+        // House 1 Terracotta Folded Roof
+        drawTornPiece({
+          points: [
+            [h1x - 10, h1y + 3],
+            [h1x + 28, h1y - 34],
+            [h1x + 68, h1y - 2]
+          ],
+          fill: PAL.terracotta,
+          seed: 512,
+          jagAmp: 2.4,
+          stepLen: 9,
+          deckleWidth: 2.8,
+          creases: [
+            { x1: h1x + 28, y1: h1y - 34, x2: h1x + 28, y2: h1y + 1, width: 2.5 }
+          ]
+        });
+        // House 1 Gold Window
+        drawTornPiece({
+          points: [
+            [h1x + 12, h1y + 14],
+            [h1x + 24, h1y + 14],
+            [h1x + 24, h1y + 28],
+            [h1x + 12, h1y + 28]
+          ],
+          fill: PAL.goldFoil,
+          seed: 513,
+          jagAmp: 1.2,
+          stepLen: 6,
+          deckleWidth: 1.5,
+          shadowBlur: 2
+        });
+
+        // Front Hill (Charcoal / Deep Indigo layered paper ridge)
+        drawTornPiece({
+          points: [
+            [winX - 20, winY + winH + 20],
+            [winX - 20, winY + 710],
+            [winX + 140, winY + 660],
+            [winX + 350, winY + 585],
+            [winX + 540, winY + 675],
+            [winX + winW + 20, winY + 645],
+            [winX + winW + 20, winY + winH + 20]
+          ],
+          fill: PAL.charcoal,
+          seed: 502,
+          jagAmp: 5.5,
+          stepLen: 15,
+          deckleWidth: 4.2,
+          shadowBlur: 16,
+          creases: [
+            {
+              x1: winX + 350,
+              y1: winY + 585,
+              x2: winX + 315,
+              y2: winY + 860,
+              width: 5,
+              light: 'rgba(251, 246, 233, 0.28)',
+              shadow: 'rgba(15, 14, 18, 0.5)'
+            }
+          ]
+        });
+
+        // House 2 (On front hill)
+        const h2x = winX + 430;
+        const h2y = winY + 635;
+        drawTornPiece({
+          points: [
+            [h2x, h2y],
+            [h2x + 68, h2y + 4],
+            [h2x + 65, h2y + 62],
+            [h2x - 3, h2y + 58]
+          ],
+          fill: PAL.creamBright,
+          seed: 521,
+          jagAmp: 2.4,
+          stepLen: 10,
+          deckleWidth: 3,
+          creases: [
+            { x1: h2x + 34, y1: h2y + 2, x2: h2x + 32, y2: h2y + 60, width: 2.5 }
+          ]
+        });
+        drawTornPiece({
+          points: [
+            [h2x - 12, h2y + 2],
+            [h2x + 34, h2y - 38],
+            [h2x + 78, h2y + 6]
+          ],
+          fill: PAL.terracotta,
+          seed: 522,
+          jagAmp: 2.5,
+          stepLen: 9,
+          deckleWidth: 3,
+          creases: [
+            { x1: h2x + 34, y1: h2y - 38, x2: h2x + 34, y2: h2y + 4, width: 2.5 }
+          ]
+        });
+        drawTornPiece({
+          points: [
+            [h2x + 42, h2y + 18],
+            [h2x + 56, h2y + 19],
+            [h2x + 55, h2y + 35],
+            [h2x + 41, h2y + 34]
+          ],
+          fill: PAL.goldFoil,
+          seed: 523,
+          jagAmp: 1.2,
+          stepLen: 6,
+          deckleWidth: 1.5,
+          shadowBlur: 2
+        });
+
+        ctx.restore();
+      }
+
+      /**
+       * Renders the shooting star with a long jagged torn-paper gold ribbon tail
+       */
+      function drawShootingStar(x, y, angle, scale, ribbonLen, seedOffset) {
+        if (scale <= 0.01) return;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+        ctx.scale(scale, scale);
+
+        // Long torn-paper golden ribbon tail trailing behind (-X direction)
+        const tailPts = [
+          [0, -14],
+          [-ribbonLen * 0.35, -22],
+          [-ribbonLen * 0.72, -10],
+          [-ribbonLen, -18],
+          [-ribbonLen * 0.88, 0],
+          [-ribbonLen * 0.96, 15],
+          [-ribbonLen * 0.6, 8],
+          [-ribbonLen * 0.28, 20],
+          [0, 14]
+        ];
+
+        drawTornPiece({
+          points: tailPts,
+          fill: PAL.goldFoil,
+          seed: 700 + seedOffset,
+          jagAmp: 4.5,
+          stepLen: 14,
+          deckleWidth: 3.8,
+          shadowBlur: 12,
+          creases: [
+            { x1: -8, y1: 0, x2: -ribbonLen * 0.88, y2: 0, width: 3.5 }
+          ]
+        });
+
+        // Inner cream-gold highlight ribbon strip
+        drawTornPiece({
+          points: [
+            [-6, -6],
+            [-ribbonLen * 0.55, -8],
+            [-ribbonLen * 0.78, 0],
+            [-ribbonLen * 0.5, 7],
+            [-6, 6]
+          ],
+          fill: PAL.creamBright,
+          seed: 710 + seedOffset,
+          jagAmp: 2.5,
+          stepLen: 12,
+          deckleWidth: 2,
+          shadowBlur: 4
+        });
+
+        // Star head (5-pointed gold foil cutout)
+        drawTornPiece({
+          points: makeStarPoints(0, 0, 36, 16, 0.2, 720 + seedOffset),
+          fill: PAL.goldFoil,
+          seed: 720 + seedOffset,
+          jagAmp: 3.2,
+          stepLen: 9,
+          deckleWidth: 4.2,
+          shadowBlur: 14,
+          creases: [
+            { x1: -28, y1: -10, x2: 28, y2: 10, width: 3 },
+            { x1: -10, y1: 28, x2: 10, y2: -28, width: 3 }
+          ]
+        });
+
+        ctx.restore();
+      }
+
+      /**
+       * Renders the Faceless Folded-Paper / Torn-Paper Orange Cat (#E07A3F).
+       * Strictly NO eyes, eyebrows, nose, or mouth!
+       * Expresses emotion through ear tilt, head angle, arched back, tail swing, and paws/net.
+       */
+      function drawPaperCat(state) {
+        const {
+          x,
+          y,
+          scaleX = 1,
+          scaleY = 1,
+          bodyTilt = 0,
+          headTilt = 0,
+          earPerk = 0, // -1 droopy, 0 calm, +1 startled/excited
+          tailAngle = 0,
+          tailCurl = 0,
+          backArch = 0,
+          armMode = 'seated', // 'seated' | 'startled' | 'reaching' | 'hugging'
+          armReach = 0,
+          heldStarScale = 0,
+          frameIdx = 0
+        } = state;
+
+        // Subtle 10fps stop-motion paper jitter
+        const jitterX = (hash1(frameIdx * 13.1) - 0.5) * 2.2;
+        const jitterY = (hash1(frameIdx * 29.7) - 0.5) * 2.2;
+
+        ctx.save();
+        ctx.translate(x + jitterX, y + jitterY);
+        ctx.scale(scaleX, scaleY);
+
+        // 1. Articulated Origami / Torn-Paper Tail (drawn behind torso)
+        ctx.save();
+        ctx.translate(-48, -32);
+        ctx.rotate(tailAngle);
+        const tc = tailCurl * 26;
+        drawTornPiece({
+          points: [
+            [0, -14],
+            [-55, -28 - tc * 0.3],
+            [-115, -62 - tc * 0.7],
+            [-155, -118 - tc],
+            [-132, -138 - tc],
+            [-92, -88 - tc * 0.6],
+            [-38, -46 - tc * 0.2],
+            [6, -2]
+          ],
+          fill: PAL.terracotta,
+          seed: 801,
+          jagAmp: 3.8,
+          stepLen: 12,
+          deckleWidth: 4.2,
+          shadowBlur: 12,
+          creases: [
+            { x1: -2, y1: -8, x2: -142, y2: -126 - tc, width: 3.5 }
+          ]
+        });
+        // Cream paper tip on tail
+        drawTornPiece({
+          points: [
+            [-115, -62 - tc * 0.7],
+            [-155, -118 - tc],
+            [-132, -138 - tc],
+            [-95, -90 - tc * 0.6]
+          ],
+          fill: PAL.creamBright,
+          seed: 802,
+          jagAmp: 2.8,
+          stepLen: 10,
+          deckleWidth: 3,
+          shadowBlur: 4
+        });
+        ctx.restore();
+
+        // 2. Folded Paper Torso (with origami center crease & chest bib)
+        ctx.save();
+        ctx.rotate(bodyTilt);
+
+        const archOffset = backArch * 18;
+        drawTornPiece({
+          points: [
+            [-56, 0],
+            [-64 - archOffset, -68],
+            [-42 - archOffset * 0.5, -148],
+            [40, -148],
+            [58, -68],
+            [54, 0]
+          ],
+          fill: PAL.terracotta,
+          seed: 810,
+          jagAmp: 4.2,
+          stepLen: 13,
+          deckleWidth: 4.5,
+          shadowBlur: 16,
+          creases: [
+            { x1: 0, y1: -146, x2: -4, y2: -2, width: 4.5 },
+            { x1: -58, y1: -72, x2: 52, y2: -72, width: 3 }
+          ]
+        });
+
+        // Cream Washi chest patch
+        drawTornPiece({
+          points: [
+            [-22, -138],
+            [24, -138],
+            [32, -62],
+            [0, -44],
+            [-28, -64]
+          ],
+          fill: PAL.creamBright,
+          seed: 811,
+          jagAmp: 3,
+          stepLen: 11,
+          deckleWidth: 3.2,
+          shadowBlur: 6,
+          creases: [
+            { x1: 1, y1: -136, x2: 0, y2: -46, width: 3 }
+          ]
+        });
+
+        // Folded Hind Paws at base
+        drawTornPiece({
+          points: [
+            [-48, -14],
+            [-14, -18],
+            [-10, 6],
+            [-52, 6]
+          ],
+          fill: PAL.creamBright,
+          seed: 812,
+          jagAmp: 2.4,
+          stepLen: 9,
+          deckleWidth: 3.2
+        });
+        drawTornPiece({
+          points: [
+            [14, -18],
+            [48, -14],
+            [52, 6],
+            [10, 6]
+          ],
+          fill: PAL.creamBright,
+          seed: 813,
+          jagAmp: 2.4,
+          stepLen: 9,
+          deckleWidth: 3.2
+        });
+
+        // 3. Faceless Origami Cat Head (Smooth folded paper facets, ZERO facial features)
+        ctx.save();
+        ctx.translate(4, -162);
+        ctx.rotate(headTilt);
+
+        // Left & Right Folded Paper Ears
+        const earSpread = earPerk * 0.18;
+        // Back/Left Ear
+        ctx.save();
+        ctx.translate(-38, -36);
+        ctx.rotate(-0.18 - earSpread);
+        drawTornPiece({
+          points: [
+            [-24, 16],
+            [-12, -52],
+            [26, 8]
+          ],
+          fill: PAL.terracotta,
+          seed: 820,
+          jagAmp: 3,
+          stepLen: 10,
+          deckleWidth: 4,
+          creases: [
+            { x1: -12, y1: -50, x2: 0, y2: 12, width: 3 }
+          ]
+        });
+        // Inner ear cream triangle
+        drawTornPiece({
+          points: [
+            [-13, 8],
+            [-8, -32],
+            [12, 4]
+          ],
+          fill: PAL.creamBright,
+          seed: 821,
+          jagAmp: 2,
+          stepLen: 8,
+          deckleWidth: 2,
+          shadowBlur: 2
+        });
+        ctx.restore();
+
+        // Front/Right Ear
+        ctx.save();
+        ctx.translate(38, -36);
+        ctx.rotate(0.18 + earSpread);
+        drawTornPiece({
+          points: [
+            [-26, 8],
+            [12, -52],
+            [24, 16]
+          ],
+          fill: PAL.terracotta,
+          seed: 822,
+          jagAmp: 3,
+          stepLen: 10,
+          deckleWidth: 4,
+          creases: [
+            { x1: 12, y1: -50, x2: 0, y2: 12, width: 3 }
+          ]
+        });
+        drawTornPiece({
+          points: [
+            [-12, 4],
+            [8, -32],
+            [13, 8]
+          ],
+          fill: PAL.creamBright,
+          seed: 823,
+          jagAmp: 2,
+          stepLen: 8,
+          deckleWidth: 2,
+          shadowBlur: 2
+        });
+        ctx.restore();
+
+        // Main Faceless Origami Head Polygon (Clean geometric torn-paper diamond/hexagon)
+        drawTornPiece({
+          points: [
+            [-58, -34],
+            [0, -48],
+            [58, -34],
+            [68, 8],
+            [36, 42],
+            [-36, 42],
+            [-68, 8]
+          ],
+          fill: PAL.terracotta,
+          seed: 825,
+          jagAmp: 3.8,
+          stepLen: 12,
+          deckleWidth: 4.5,
+          shadowBlur: 14,
+          creases: [
+            // Subtle origami fold planes across the faceless head
+            { x1: 0, y1: -46, x2: 0, y2: 40, width: 4 },
+            { x1: -64, y1: 6, x2: 64, y2: 6, width: 3 }
+          ]
+        });
+
+        // Cheek paper fold accents (cream washi triangles at bottom-side cheeks, no eyes/mouth)
+        drawTornPiece({
+          points: [
+            [-62, 6],
+            [-32, 16],
+            [-34, 39]
+          ],
+          fill: PAL.creamWarm,
+          seed: 826,
+          jagAmp: 2,
+          stepLen: 8,
+          deckleWidth: 2,
+          shadowBlur: 2
+        });
+        drawTornPiece({
+          points: [
+            [62, 6],
+            [32, 16],
+            [34, 39]
+          ],
+          fill: PAL.creamWarm,
+          seed: 827,
+          jagAmp: 2,
+          stepLen: 8,
+          deckleWidth: 2,
+          shadowBlur: 2
+        });
+
+        ctx.restore(); // End head
+
+        // 4. Expressive Paper Paws & Star-Catching Net / Hugged Gold Star
+        if (armMode === 'seated') {
+          // Calm seated front paws resting forward
+          drawTornPiece({
+            points: [
+              [-28, -96],
+              [-10, -96],
+              [-8, -16],
+              [-32, -16]
+            ],
+            fill: PAL.terracotta,
+            seed: 830,
+            jagAmp: 2.6,
+            stepLen: 10,
+            deckleWidth: 3.5,
+            creases: [{ x1: -19, y1: -94, x2: -19, y2: -18, width: 2.5 }]
+          });
+          drawTornPiece({
+            points: [
+              [10, -96],
+              [28, -96],
+              [32, -16],
+              [8, -16]
+            ],
+            fill: PAL.terracotta,
+            seed: 831,
+            jagAmp: 2.6,
+            stepLen: 10,
+            deckleWidth: 3.5,
+            creases: [{ x1: 19, y1: -94, x2: 19, y2: -18, width: 2.5 }]
+          });
+        } else if (armMode === 'startled') {
+          // Both paper paws flung up in surprise!
+          drawTornPiece({
+            points: [
+              [-44, -106],
+              [-96, -158],
+              [-82, -174],
+              [-32, -120]
+            ],
+            fill: PAL.terracotta,
+            seed: 832,
+            jagAmp: 3,
+            stepLen: 10,
+            deckleWidth: 3.8
+          });
+          drawTornPiece({
+            points: [
+              [44, -106],
+              [96, -158],
+              [82, -174],
+              [32, -120]
+            ],
+            fill: PAL.terracotta,
+            seed: 833,
+            jagAmp: 3,
+            stepLen: 10,
+            deckleWidth: 3.8
+          });
+        } else if (armMode === 'reaching') {
+          // Paws reaching upward/right holding a Washi Paper Star-Catching Net!
+          const reachAng = -0.65 + armReach * 0.25;
+          ctx.save();
+          ctx.translate(22, -112);
+          ctx.rotate(reachAng);
+
+          // Paper net handle (charcoal ink paper strip with fold)
+          drawTornPiece({
+            points: [
+              [-12, -6],
+              [185, -5],
+              [185, 5],
+              [-12, 6]
+            ],
+            fill: PAL.charcoal,
+            seed: 840,
+            jagAmp: 2.2,
+            stepLen: 12,
+            deckleWidth: 3,
+            creases: [{ x1: 0, y1: 0, x2: 180, y2: 0, width: 2 }]
+          });
+
+          // Washi paper net hoop & translucent mesh bag
+          drawTornPiece({
+            points: [
+              [182, -8],
+              [220, -48],
+              [275, -42],
+              [298, 2],
+              [272, 46],
+              [216, 48],
+              [182, 8]
+            ],
+            fill: 'rgba(251, 246, 233, 0.78)',
+            seed: 841,
+            jagAmp: 3.6,
+            stepLen: 11,
+            deckleWidth: 4.5,
+            deckleColor: PAL.creamBright,
+            creases: [
+              { x1: 185, y1: 0, x2: 294, y2: 2, width: 2.5 },
+              { x1: 235, y1: -44, x2: 242, y2: 45, width: 2.5 }
+            ]
+          });
+
+          // Net rim ring (terracotta cutout)
+          drawTornPiece({
+            points: [
+              [180, -10],
+              [205, -46],
+              [216, -42],
+              [192, 0],
+              [216, 42],
+              [205, 46],
+              [180, 10]
+            ],
+            fill: PAL.terracotta,
+            seed: 842,
+            jagAmp: 2.5,
+            stepLen: 9,
+            deckleWidth: 2.8
+          });
+
+          // Cat paws gripping the net handle
+          drawTornPiece({
+            points: [
+              [-18, -14],
+              [14, -14],
+              [14, 14],
+              [-18, 14]
+            ],
+            fill: PAL.terracotta,
+            seed: 843,
+            jagAmp: 2.5,
+            stepLen: 8,
+            deckleWidth: 3.4
+          });
+          drawTornPiece({
+            points: [
+              [28, -13],
+              [56, -13],
+              [56, 13],
+              [28, 13]
+            ],
+            fill: PAL.creamBright,
+            seed: 844,
+            jagAmp: 2.4,
+            stepLen: 8,
+            deckleWidth: 3
+          });
+
+          ctx.restore();
+        } else if (armMode === 'hugging') {
+          // Glowing small gold paper star hugged close to the chest!
+          const pulse = 1 + Math.sin((frameIdx / FPS) * Math.PI * 3) * 0.06;
+          if (heldStarScale > 0.01) {
+            drawTornPiece({
+              points: makeStarPoints(
+                0,
+                -84,
+                38 * heldStarScale * pulse,
+                18 * heldStarScale * pulse,
+                0.15,
+                850
+              ),
+              fill: PAL.goldFoil,
+              seed: 850,
+              jagAmp: 3.2,
+              stepLen: 9,
+              deckleWidth: 4.2,
+              shadowBlur: 14,
+              creases: [
+                { x1: -26, y1: -84, x2: 26, y2: -84, width: 3 },
+                { x1: 0, y1: -110, x2: 0, y2: -58, width: 3 }
+              ]
+            });
+          }
+
+          // Paws wrapped affectionately around the hugged gold star
+          drawTornPiece({
+            points: [
+              [-54, -104],
+              [-14, -92],
+              [-16, -68],
+              [-56, -78]
+            ],
+            fill: PAL.terracotta,
+            seed: 851,
+            jagAmp: 2.8,
+            stepLen: 9,
+            deckleWidth: 3.6
+          });
+          drawTornPiece({
+            points: [
+              [54, -104],
+              [14, -92],
+              [16, -68],
+              [56, -78]
+            ],
+            fill: PAL.terracotta,
+            seed: 852,
+            jagAmp: 2.8,
+            stepLen: 9,
+            deckleWidth: 3.6
+          });
+        }
+
+        ctx.restore(); // End torso
+        ctx.restore(); // End cat
+      }
+
+      /**
+       * Renders hinged folded-paper window casements that swing open and shut smoothly
+       */
+      function drawWindowCasements(winX, winY, winW, winH, openAmt) {
+        const halfW = winW * 0.5;
+        // Foreshortening width as casement swings inward into room
+        const leafW = Math.max(36, halfW * Math.cos(openAmt * 1.18));
+        const swingLift = openAmt * 38;
+
+        // Left Casement Leaf
+        drawTornPiece({
+          points: [
+            [winX, winY],
+            [winX + leafW, winY - swingLift],
+            [winX + leafW, winY + winH + swingLift],
+            [winX, winY + winH]
+          ],
+          fill: 'rgba(251, 246, 233, 0.22)',
+          seed: 610,
+          jagAmp: 3,
+          stepLen: 14,
+          deckleWidth: 4,
+          shadowBlur: 14
+        });
+        // Left Casement Paper Mullion Frame
+        const fThick = 20 * Math.max(0.45, Math.cos(openAmt * 0.9));
+        // Outer & center frame bars
+        drawTornPiece({
+          points: [
+            [winX, winY],
+            [winX + leafW, winY - swingLift],
+            [winX + leafW, winY - swingLift + 22],
+            [winX, winY + 22]
+          ],
+          fill: PAL.creamBright,
+          seed: 611,
+          jagAmp: 2.5,
+          stepLen: 12,
+          deckleWidth: 3
+        });
+        drawTornPiece({
+          points: [
+            [winX, winY + winH - 22],
+            [winX + leafW, winY + winH + swingLift - 22],
+            [winX + leafW, winY + winH + swingLift],
+            [winX, winY + winH]
+          ],
+          fill: PAL.creamBright,
+          seed: 612,
+          jagAmp: 2.5,
+          stepLen: 12,
+          deckleWidth: 3
+        });
+        drawTornPiece({
+          points: [
+            [winX + leafW - fThick, winY - swingLift],
+            [winX + leafW, winY - swingLift],
+            [winX + leafW, winY + winH + swingLift],
+            [winX + leafW - fThick, winY + winH + swingLift]
+          ],
+          fill: PAL.creamBright,
+          seed: 613,
+          jagAmp: 2.5,
+          stepLen: 12,
+          deckleWidth: 3
+        });
+        // Horizontal cross muntin
+        drawTornPiece({
+          points: [
+            [winX, winY + winH * 0.48],
+            [winX + leafW, winY + winH * 0.48],
+            [winX + leafW, winY + winH * 0.48 + 16],
+            [winX, winY + winH * 0.48 + 16]
+          ],
+          fill: PAL.creamBright,
+          seed: 614,
+          jagAmp: 2.2,
+          stepLen: 12,
+          deckleWidth: 2.5
+        });
+
+        // Right Casement Leaf
+        const rxRight = winX + winW;
+        const rxInner = rxRight - leafW;
+        drawTornPiece({
+          points: [
+            [rxInner, winY - swingLift],
+            [rxRight, winY],
+            [rxRight, winY + winH],
+            [rxInner, winY + winH + swingLift]
+          ],
+          fill: 'rgba(251, 246, 233, 0.22)',
+          seed: 620,
+          jagAmp: 3,
+          stepLen: 14,
+          deckleWidth: 4,
+          shadowBlur: 14
+        });
+        drawTornPiece({
+          points: [
+            [rxInner, winY - swingLift],
+            [rxRight, winY],
+            [rxRight, winY + 22],
+            [rxInner, winY - swingLift + 22]
+          ],
+          fill: PAL.creamBright,
+          seed: 621,
+          jagAmp: 2.5,
+          stepLen: 12,
+          deckleWidth: 3
+        });
+        drawTornPiece({
+          points: [
+            [rxInner, winY + winH + swingLift - 22],
+            [rxRight, winY + winH - 22],
+            [rxRight, winY + winH],
+            [rxInner, winY + winH + swingLift]
+          ],
+          fill: PAL.creamBright,
+          seed: 622,
+          jagAmp: 2.5,
+          stepLen: 12,
+          deckleWidth: 3
+        });
+        drawTornPiece({
+          points: [
+            [rxInner, winY - swingLift],
+            [rxInner + fThick, winY - swingLift],
+            [rxInner + fThick, winY + winH + swingLift],
+            [rxInner, winY + winH + swingLift]
+          ],
+          fill: PAL.creamBright,
+          seed: 623,
+          jagAmp: 2.5,
+          stepLen: 12,
+          deckleWidth: 3
+        });
+        drawTornPiece({
+          points: [
+            [rxInner, winY + winH * 0.48],
+            [rxRight, winY + winH * 0.48],
+            [rxRight, winY + winH * 0.48 + 16],
+            [rxInner, winY + winH * 0.48 + 16]
+          ],
+          fill: PAL.creamBright,
+          seed: 624,
+          jagAmp: 2.2,
+          stepLen: 12,
+          deckleWidth: 2.5
+        });
+      }
+
+      /**
+       * Renders colorful folded-paper confetti pieces bursting and drifting through the room
+       */
+      function drawPaperConfetti(st, frameIdx) {
+        // Confetti burst starts right at t = 4.65s when the cat catches the shooting star!
+        const burstStart = 4.65;
+        if (st < burstStart) return;
+
+        const elapsed = st - burstStart;
+        const originX = 635;
+        const originY = 675;
+        const colors = [PAL.terracotta, PAL.goldFoil, PAL.creamBright, PAL.indigoMid];
+
+        // Fade out gently near t = 8.0s so frame 0 / frame 8 loops seamlessly
+        const loopFade = 1 - smoothstep(7.2, 8.0, st);
+        if (loopFade <= 0.02) return;
+
+        ctx.save();
+        ctx.globalAlpha = loopFade;
+
+        const count = 44;
+        for (let i = 0; i < count; i++) {
+          const r1 = hash1(i * 17.3 + 5.1);
+          const r2 = hash1(i * 31.9 + 9.7);
+          const r3 = hash1(i * 47.1 + 2.3);
+          const r4 = hash1(i * 61.7 + 8.9);
+
+          // Radial explosion impulse + gentle paper flutter gravity
+          const burstAng = -Math.PI * 0.92 + r1 * Math.PI * 1.15;
+          const burstSpeed = 240 + r2 * 460;
+          const drag = 1 - Math.exp(-elapsed * 2.1);
+
+          const vx = Math.cos(burstAng) * burstSpeed * 0.48 * drag;
+          const vy = Math.sin(burstAng) * burstSpeed * 0.42 * drag;
+          const driftFall = elapsed * elapsed * (48 + r3 * 42);
+          const sway = Math.sin(elapsed * (3.2 + r4 * 2.5) + i) * (24 + r1 * 28);
+
+          const px = originX + vx + sway;
+          const py = originY + vy + driftFall;
+
+          if (py > H + 60) continue;
+
+          const rot = r4 * Math.PI * 2 + elapsed * (2.5 + r2 * 4) * (i % 2 === 0 ? 1 : -1);
+          const flipScale = Math.cos(elapsed * (4 + r3 * 4) + i * 1.7);
+          const col = colors[i % colors.length];
+          const size = 14 + r3 * 12;
+
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(rot);
+          ctx.scale(1, Math.max(0.28, Math.abs(flipScale)));
+
+          if (i % 3 === 0) {
+            // Tiny folded gold/terracotta paper star
+            drawTornPiece({
+              points: makeStarPoints(0, 0, size, size * 0.45, 0, 900 + i),
+              fill: col,
+              seed: 900 + i,
+              jagAmp: 1.8,
+              stepLen: 7,
+              deckleWidth: 2,
+              shadowBlur: 5,
+              applyTexture: false
+            });
+          } else if (i % 3 === 1) {
+            // Folded paper triangle
+            drawTornPiece({
+              points: [
+                [-size, size * 0.7],
+                [0, -size],
+                [size, size * 0.7]
+              ],
+              fill: col,
+              seed: 900 + i,
+              jagAmp: 2,
+              stepLen: 8,
+              deckleWidth: 2.2,
+              shadowBlur: 5,
+              creases: [{ x1: 0, y1: -size, x2: 0, y2: size * 0.7, width: 2 }],
+              applyTexture: false
+            });
+          } else {
+            // Torn-paper parallelogram strip
+            drawTornPiece({
+              points: [
+                [-size * 1.1, -size * 0.45],
+                [size * 0.9, -size * 0.55],
+                [size * 1.1, size * 0.45],
+                [-size * 0.9, size * 0.55]
+              ],
+              fill: col,
+              seed: 900 + i,
+              jagAmp: 2,
+              stepLen: 8,
+              deckleWidth: 2.2,
+              shadowBlur: 5,
+              creases: [{ x1: 0, y1: -size * 0.5, x2: 0, y2: size * 0.5, width: 2 }],
+              applyTexture: false
+            });
+          }
+
+          ctx.restore();
+        }
+
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 5. MAIN PURE DETERMINISTIC FRAME RENDERER: window.drawFrame(t)
+      // =========================================================================
+      function drawFrame(t) {
+        // Wrap time cleanly into [0, 8) and quantize to 10fps stop-motion steps
+        const wrappedT = ((t % DURATION) + DURATION) % DURATION;
+        const st = Math.floor(wrappedT * FPS) / FPS;
+        const frameIdx = Math.round(st * FPS);
+
+        ctx.clearRect(0, 0, W, H);
+
+        // -----------------------------------------------------------------------
+        // A. BEDROOM BACKGROUND (Warm Cream Washi Wall & Layered Wainscoting)
+        // -----------------------------------------------------------------------
+        ctx.fillStyle = PAL.creamWarm;
+        ctx.fillRect(0, 0, W, H);
+
+        // Subtle torn-paper wall paneling layers for depth
+        drawTornPiece({
+          points: [
+            [-20, 1280],
+            [W + 20, 1272],
+            [W + 20, H + 20],
+            [-20, H + 20]
+          ],
+          fill: PAL.creamBright,
+          seed: 11,
+          jagAmp: 5,
+          stepLen: 20,
+          deckleWidth: 4,
+          shadowBlur: 12,
+          creases: [
+            { x1: 260, y1: 1280, x2: 260, y2: 1620, width: 3 },
+            { x1: 820, y1: 1276, x2: 820, y2: 1620, width: 3 }
+          ]
+        });
+
+        // Bedroom floor (Deep indigo & charcoal torn-paper floorboards)
+        drawTornPiece({
+          points: [
+            [-20, 1595],
+            [W + 20, 1590],
+            [W + 20, H + 20],
+            [-20, H + 20]
+          ],
+          fill: PAL.indigoMid,
+          seed: 12,
+          jagAmp: 5.5,
+          stepLen: 18,
+          deckleWidth: 4.5,
+          shadowBlur: 16,
+          creases: [
+            { x1: 0, y1: 1715, x2: W, y2: 1712, width: 4 },
+            { x1: 0, y1: 1825, x2: W, y2: 1828, width: 4 }
+          ]
+        });
+
+        // Woven terracotta & cream Washi floor rug
+        drawTornPiece({
+          points: [
+            [140, 1685],
+            [940, 1682],
+            [1015, 1855],
+            [65, 1860]
+          ],
+          fill: PAL.terracotta,
+          seed: 13,
+          jagAmp: 5,
+          stepLen: 16,
+          deckleWidth: 4.5,
+          shadowBlur: 14,
+          creases: [
+            { x1: 210, y1: 1715, x2: 870, y2: 1713, width: 3.5 },
+            { x1: 150, y1: 1825, x2: 930, y2: 1827, width: 3.5 }
+          ]
+        });
+
+        // -----------------------------------------------------------------------
+        // B. TALL BEDROOM WINDOW & NIGHT SKY WORLD
+        // -----------------------------------------------------------------------
+        const winX = 210;
+        const winY = 230;
+        const winW = 660;
+        const winH = 850;
+
+        // Outer charcoal ink paper window casing
+        drawTornPiece({
+          points: [
+            [winX - 28, winY - 28],
+            [winX + winW + 28, winY - 28],
+            [winX + winW + 28, winY + winH + 28],
+            [winX - 28, winY + winH + 28]
+          ],
+          fill: PAL.charcoal,
+          seed: 20,
+          jagAmp: 4.5,
+          stepLen: 16,
+          deckleWidth: 4.5,
+          shadowBlur: 18
+        });
+
+        // Night sky, moon, twinkling stars, clouds, hills & paper houses
+        drawNightWindowWorld(winX, winY, winW, winH, st, frameIdx);
+
+        // -----------------------------------------------------------------------
+        // C. SHOOTING STAR TIMELINE (2.5s - 4.7s)
+        // -----------------------------------------------------------------------
+        // Streaks diagonally across the night sky from 2.5s until caught in net at 4.65s
+        if (st >= 2.5 && st <= 4.75) {
+          const starU = clamp((st - 2.5) / 2.15, 0, 1);
+          const starX = lerp(845, 625, starU);
+          const starY = lerp(285, 680, starU);
+          const starScale =
+            st < 4.65
+              ? smoothstep(2.5, 2.75, st)
+              : 1 - smoothstep(4.65, 4.75, st);
+          const ribbonLen = lerp(195, 250, Math.sin(starU * Math.PI));
+          drawShootingStar(starX, starY, -0.58, starScale, ribbonLen, frameIdx);
+        }
+
+        // -----------------------------------------------------------------------
+        // D. HINGED WINDOW CASEMENTS, CURTAINS & WINDOWSILL
+        // -----------------------------------------------------------------------
+        // Casements swing open smoothly between 3.7s and 4.3s, stay open to catch star,
+        // and close gently between 6.3s and 7.2s for a seamless loop into t=0.
+        const winOpen =
+          smoothstep(3.7, 4.35, st) * (1 - smoothstep(6.25, 7.15, st));
+        drawWindowCasements(winX, winY, winW, winH, winOpen);
+
+        // Softly fluttering Washi paper curtains flanking the window
+        const curtainSway =
+          Math.sin((st / DURATION) * Math.PI * 2) * 8 + winOpen * 26;
+
+        // Left Curtain
+        drawTornPiece({
+          points: [
+            [135, 195],
+            [255, 195],
+            [245 - curtainSway * 0.4, 650],
+            [270 - curtainSway, 1140],
+            [125 - curtainSway * 0.5, 1145],
+            [142, 650]
+          ],
+          fill: PAL.creamBright,
+          seed: 31,
+          jagAmp: 4.5,
+          stepLen: 16,
+          deckleWidth: 4.2,
+          shadowBlur: 16,
+          creases: [
+            { x1: 175, y1: 198, x2: 168 - curtainSway * 0.6, y2: 1142, width: 4 },
+            { x1: 215, y1: 198, x2: 218 - curtainSway * 0.8, y2: 1140, width: 4 }
+          ]
+        });
+
+        // Right Curtain
+        drawTornPiece({
+          points: [
+            [825, 195],
+            [945, 195],
+            [938, 650],
+            [955 + curtainSway * 0.5, 1145],
+            [810 + curtainSway, 1140],
+            [835 + curtainSway * 0.4, 650]
+          ],
+          fill: PAL.creamBright,
+          seed: 32,
+          jagAmp: 4.5,
+          stepLen: 16,
+          deckleWidth: 4.2,
+          shadowBlur: 16,
+          creases: [
+            { x1: 865, y1: 198, x2: 862 + curtainSway * 0.8, y2: 1140, width: 4 },
+            { x1: 905, y1: 198, x2: 912 + curtainSway * 0.6, y2: 1142, width: 4 }
+          ]
+        });
+
+        // Charcoal Curtain Rod with Terracotta Finials
+        drawTornPiece({
+          points: [
+            [105, 182],
+            [975, 182],
+            [975, 204],
+            [105, 204]
+          ],
+          fill: PAL.charcoal,
+          seed: 33,
+          jagAmp: 2.5,
+          stepLen: 18,
+          deckleWidth: 3.5,
+          shadowBlur: 10
+        });
+        drawTornPiece({
+          points: makeEllipsePoints(102, 193, 20, 20, 10, 34),
+          fill: PAL.terracotta,
+          seed: 34,
+          jagAmp: 2.5,
+          stepLen: 8,
+          deckleWidth: 3
+        });
+        drawTornPiece({
+          points: makeEllipsePoints(978, 193, 20, 20, 10, 35),
+          fill: PAL.terracotta,
+          seed: 35,
+          jagAmp: 2.5,
+          stepLen: 8,
+          deckleWidth: 3
+        });
+
+        // Windowsill Ledge (Folded warm cream & charcoal shadow lip)
+        drawTornPiece({
+          points: [
+            [165, 1072],
+            [915, 1072],
+            [922, 1114],
+            [158, 1114]
+          ],
+          fill: PAL.creamBright,
+          seed: 36,
+          jagAmp: 3.8,
+          stepLen: 16,
+          deckleWidth: 4.2,
+          shadowBlur: 16,
+          creases: [{ x1: 165, y1: 1092, x2: 915, y2: 1092, width: 3.5 }]
+        });
+
+        // -----------------------------------------------------------------------
+        // E. BEDROOM PROPS: FOLDED WOOD-PAPER CHAIR & PLUMP WASHI CUSHION
+        // -----------------------------------------------------------------------
+        // Wooden-style folded paper chair on the left (330, 1180..1655)
+        const chairX = 330;
+        const chairSeatY = 1390;
+        // Chair Backrest & Posts (Charcoal ink paper with origami fold lines)
+        drawTornPiece({
+          points: [
+            [chairX - 95, 1155],
+            [chairX - 68, 1155],
+            [chairX - 62, 1655],
+            [chairX - 90, 1655]
+          ],
+          fill: PAL.charcoal,
+          seed: 41,
+          jagAmp: 3,
+          stepLen: 14,
+          deckleWidth: 3.8,
+          creases: [{ x1: chairX - 80, y1: 1160, x2: chairX - 76, y2: 1650, width: 3 }]
+        });
+        // Backrest horizontal slats
+        drawTornPiece({
+          points: [
+            [chairX - 88, 1185],
+            [chairX + 75, 1190],
+            [chairX + 75, 1235],
+            [chairX - 88, 1230]
+          ],
+          fill: PAL.charcoal,
+          seed: 42,
+          jagAmp: 3,
+          stepLen: 14,
+          deckleWidth: 3.5
+        });
+        drawTornPiece({
+          points: [
+            [chairX - 86, 1275],
+            [chairX + 70, 1278],
+            [chairX + 70, 1315],
+            [chairX - 86, 1312]
+          ],
+          fill: PAL.charcoal,
+          seed: 43,
+          jagAmp: 2.8,
+          stepLen: 14,
+          deckleWidth: 3.5
+        });
+        // Front Chair Leg
+        drawTornPiece({
+          points: [
+            [chairX + 68, chairSeatY + 10],
+            [chairX + 96, chairSeatY + 10],
+            [chairX + 102, 1655],
+            [chairX + 74, 1655]
+          ],
+          fill: PAL.charcoal,
+          seed: 44,
+          jagAmp: 3,
+          stepLen: 14,
+          deckleWidth: 3.8
+        });
+        // Chair Seat Cushion (Terracotta cutout)
+        drawTornPiece({
+          points: [
+            [chairX - 102, chairSeatY - 12],
+            [chairX + 108, chairSeatY - 8],
+            [chairX + 112, chairSeatY + 28],
+            [chairX - 105, chairSeatY + 26]
+          ],
+          fill: PAL.terracotta,
+          seed: 45,
+          jagAmp: 3.5,
+          stepLen: 14,
+          deckleWidth: 4,
+          creases: [{ x1: chairX - 96, y1: chairSeatY + 6, x2: chairX + 104, y2: chairSeatY + 8, width: 3 }]
+        });
+
+        // Plump Washi Cushion on the right (710, 1560) where the cat lands happily!
+        // Squashes down when the cat lands on it around t = 6.2s!
+        const landImpact =
+          Math.exp(-Math.pow((st - 6.32) * 5.5, 2)) * 0.24;
+        const cushScaleX = 1 + landImpact * 0.85;
+        const cushScaleY = 1 - landImpact;
+
+        ctx.save();
+        ctx.translate(715, 1630);
+        ctx.scale(cushScaleX, cushScaleY);
+        drawTornPiece({
+          points: [
+            [-145, -18],
+            [-115, -72],
+            [0, -84],
+            [115, -72],
+            [145, -18],
+            [128, 24],
+            [-128, 24]
+          ],
+          fill: PAL.creamBright,
+          seed: 51,
+          jagAmp: 4.5,
+          stepLen: 14,
+          deckleWidth: 4.5,
+          shadowBlur: 16,
+          creases: [
+            { x1: -115, y1: -70, x2: 115, y2: -70, width: 3.5 },
+            { x1: 0, y1: -82, x2: 0, y2: 20, width: 3 }
+          ]
+        });
+        // Gold foil decorative tassel corners on Washi cushion
+        drawTornPiece({
+          points: makeStarPoints(-138, -14, 16, 7, 0.3, 52),
+          fill: PAL.goldFoil,
+          seed: 52,
+          jagAmp: 2,
+          stepLen: 7,
+          deckleWidth: 2.5
+        });
+        drawTornPiece({
+          points: makeStarPoints(138, -14, 16, 7, -0.3, 53),
+          fill: PAL.goldFoil,
+          seed: 53,
+          jagAmp: 2,
+          stepLen: 7,
+          deckleWidth: 2.5
+        });
+        ctx.restore();
+
+        // -----------------------------------------------------------------------
+        // F. PAPER CAT CHOREOGRAPHY (0.0s -> 8.0s Seamless Loop)
+        // -----------------------------------------------------------------------
+        let catState = {
+          x: chairX + 5,
+          y: chairSeatY - 8,
+          scaleX: 1,
+          scaleY: 1,
+          bodyTilt: 0.04,
+          headTilt: -0.22,
+          earPerk: 0,
+          tailAngle: 0,
+          tailCurl: 0,
+          backArch: 0,
+          armMode: 'seated',
+          armReach: 0,
+          heldStarScale: 0,
+          frameIdx
+        };
+
+        if (st < 2.5) {
+          // BEAT 1 (0.0 - 2.5s): Seated calmly on chair looking up at twinkling stars, tail swaying
+          const sway = Math.sin((st / 2.5) * Math.PI * 2);
+          // Smooth transition from cushion at the very start if needed, or seated peacefully
+          catState.x = chairX + 8;
+          catState.y = chairSeatY - 8 + Math.abs(sway) * 2;
+          catState.bodyTilt = 0.04 + sway * 0.02;
+          catState.headTilt = -0.24 + Math.sin((st / 2.5) * Math.PI * 4) * 0.04;
+          catState.earPerk = 0.1 + sway * 0.08;
+          catState.tailAngle = sway * 0.28;
+          catState.tailCurl = 0.25 + sway * 0.15;
+          catState.armMode = 'seated';
+        } else if (st < 3.8) {
+          // BEAT 2 (2.5 - 3.8s): Shooting star appears! Cat leaps up startled from chair, swinging tail
+          const u = (st - 2.5) / 1.3;
+          const jumpArc = Math.sin(clamp(u, 0, 1) * Math.PI);
+          const squash = u < 0.2 ? 1 - u * 0.7 : 1 + jumpArc * 0.12;
+          catState.x = lerp(chairX + 8, 435, smoothstep(0.15, 1.0, u));
+          catState.y = chairSeatY - 8 - jumpArc * 235;
+          catState.scaleX = 2 - squash;
+          catState.scaleY = squash;
+          catState.bodyTilt = -0.12 + jumpArc * 0.22;
+          catState.headTilt = -0.32;
+          catState.earPerk = 1.0;
+          catState.backArch = 0.85;
+          catState.tailAngle = -0.45 + Math.sin(u * Math.PI * 3) * 0.45;
+          catState.tailCurl = -0.3;
+          catState.armMode = 'startled';
+        } else if (st < 6.2) {
+          // BEAT 3 (3.8 - 6.2s): Reaches toward open window with paper net & catches the shooting star!
+          const u = (st - 3.8) / 2.4;
+          const hover = Math.sin(u * Math.PI * 2) * 14;
+          // At u = 0.35 (t = 4.65s), the net swings briskly to scoop the star!
+          const scoop = Math.exp(-Math.pow((st - 4.65) * 4.5, 2));
+          catState.x = lerp(435, 515, smoothstep(0, 0.35, u)) + scoop * 28;
+          catState.y = lerp(1160, 1085, smoothstep(0, 0.3, u)) + hover - scoop * 35;
+          catState.scaleX = 1 - scoop * 0.08;
+          catState.scaleY = 1 + scoop * 0.1;
+          catState.bodyTilt = 0.22 + scoop * 0.14;
+          catState.headTilt = -0.18;
+          catState.earPerk = 0.9;
+          catState.backArch = 0.3;
+          catState.tailAngle = -0.25 + Math.sin(u * Math.PI * 4) * 0.25;
+          catState.tailCurl = 0.4;
+          catState.armMode = 'reaching';
+          catState.armReach = -0.3 + scoop * 1.15;
+        } else {
+          // BEAT 4 (6.2 - 8.0s): Lands happily on Washi cushion hugging the small gold star,
+          // then hops lightly back to the chair at 7.55-8.0s for a seamless loop into t=0!
+          const u = (st - 6.2) / 1.8;
+          if (u < 0.72) {
+            // Landing & cozy star hug on Washi cushion
+            const landU = clamp(u / 0.25, 0, 1);
+            const dropY = lerp(1095, 1562, easeOutBack(landU));
+            const landSquash = Math.exp(-Math.pow((st - 6.32) * 6, 2)) * 0.18;
+            const cuddleSway = Math.sin(u * Math.PI * 3) * 0.05;
+
+            catState.x = lerp(515, 712, smoothstep(0, 0.22, u));
+            catState.y = dropY;
+            catState.scaleX = 1 + landSquash;
+            catState.scaleY = 1 - landSquash;
+            catState.bodyTilt = cuddleSway;
+            catState.headTilt = 0.14 + cuddleSway * 1.4;
+            catState.earPerk = 0.45;
+            catState.tailAngle = 0.2 + Math.sin(u * Math.PI * 4) * 0.22;
+            catState.tailCurl = 0.65;
+            catState.armMode = 'hugging';
+            catState.heldStarScale = smoothstep(0.05, 0.22, u);
+          } else {
+            // Smooth playful hop back onto the chair to close the 8s loop seamlessly
+            const hopU = (u - 0.72) / 0.28;
+            const hopArc = Math.sin(hopU * Math.PI);
+            catState.x = lerp(712, chairX + 8, smoothstep(0, 1, hopU));
+            catState.y = lerp(1562, chairSeatY - 8, smoothstep(0, 1, hopU)) - hopArc * 195;
+            catState.bodyTilt = lerp(0, 0.04, hopU) - hopArc * 0.14;
+            catState.headTilt = lerp(0.14, -0.24, smoothstep(0, 1, hopU));
+            catState.earPerk = lerp(0.45, 0.1, hopU);
+            catState.tailAngle = lerp(0.2, 0, hopU) + hopArc * 0.25;
+            catState.tailCurl = lerp(0.65, 0.25, hopU);
+            catState.armMode = hopU < 0.55 ? 'hugging' : 'seated';
+            catState.heldStarScale = 1 - smoothstep(0.1, 0.6, hopU);
+          }
+        }
+
+        drawPaperCat(catState);
+
+        // -----------------------------------------------------------------------
+        // G. COLORFUL FOLDED-PAPER CONFETTI OVERLAY
+        // -----------------------------------------------------------------------
+        drawPaperConfetti(st, frameIdx);
+
+        // -----------------------------------------------------------------------
+        // H. SUBTLE OVERALL WASHI PAPER GRAIN & VIGNETTE POLISH
+        // -----------------------------------------------------------------------
+        ctx.save();
+        const vig = ctx.createRadialGradient(W * 0.5, H * 0.46, W * 0.35, W * 0.5, H * 0.5, H * 0.68);
+        vig.addColorStop(0, 'rgba(251, 246, 233, 0)');
+        vig.addColorStop(1, 'rgba(43, 42, 46, 0.14)');
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 6. TECHNICAL CONTRACT & AUTOPLAY LOOP
+      // =========================================================================
+      window.drawFrame = drawFrame;
+      window.END = DURATION;
+      window.ready = Promise.resolve();
+
+      // Render frame 0 immediately so initial frame is crisp and active
+      drawFrame(0);
+
+      let startTime = null;
+      function animate(now) {
+        if (startTime === null) startTime = now;
+        const elapsedSec = ((now - startTime) / 1000) % DURATION;
+        drawFrame(elapsedSec);
+        requestAnimationFrame(animate);
+      }
+
+      requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>

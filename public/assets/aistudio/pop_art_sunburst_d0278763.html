@@ -1,0 +1,1152 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Secangkir Espresso Pagi — Pop Art Sunburst Comic</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: #111827;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    #stage {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+    }
+    canvas#c {
+      display: block;
+      aspect-ratio: 9 / 16;
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      background: #FFF3D1;
+      border: 4px solid #111827;
+      box-shadow: 12px 12px 0px #000000;
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="c" width="1080" height="1920"></canvas>
+  </div>
+
+  <script>
+    (function () {
+      const canvas = document.getElementById('c');
+      const ctx = canvas.getContext('2d');
+      const W = 1080;
+      const H = 1920;
+      const DURATION = 8;
+      const FPS = 24;
+
+      // Palette Constants
+      const COL = {
+        cream: '#FFF3D1',
+        yellow: '#FACC15',
+        red: '#EF4444',
+        white: '#FFFFFF',
+        ink: '#111827',
+        coffeeDark: '#3B1E10',
+        coffeeMid: '#6F3B1E',
+        coffeeCrema: '#C87D44',
+        tableBlue: '#38BDF8',
+        tableShade: '#0284C7'
+      };
+
+      // Deterministic Hash & Mulberry32 PRNG (Zero Math.random)
+      function hash32(n) {
+        let h = (n ^ 0x9e3779b9) >>> 0;
+        h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+        h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+        return (h ^ (h >>> 16)) >>> 0;
+      }
+
+      function mulberry32(seed) {
+        let a = seed >>> 0;
+        return function () {
+          a |= 0;
+          a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      // Easing Helpers
+      function clamp(v, min, max) {
+        return v < min ? min : v > max ? max : v;
+      }
+
+      function lerp(a, b, t) {
+        return a + (b - a) * t;
+      }
+
+      function easeOutBack(x) {
+        const c1 = 1.70158;
+        const c3 = c1 + 1;
+        return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+      }
+
+      function easeInCubic(x) {
+        return x * x * x;
+      }
+
+      function easeOutCubic(x) {
+        return 1 - Math.pow(1 - x, 3);
+      }
+
+      function easeInOutCubic(x) {
+        return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+      }
+
+      // Pre-rendered Offscreen Halftone Pattern for crisp Ben-Day dots
+      const halftoneCanvas = document.createElement('canvas');
+      halftoneCanvas.width = 24;
+      halftoneCanvas.height = 24;
+      const hCtx = halftoneCanvas.getContext('2d');
+      hCtx.fillStyle = COL.ink;
+      hCtx.beginPath();
+      hCtx.arc(6, 6, 3.1, 0, Math.PI * 2);
+      hCtx.arc(18, 18, 3.1, 0, Math.PI * 2);
+      hCtx.fill();
+      const halftonePattern = ctx.createPattern(halftoneCanvas, 'repeat');
+
+      const redHalftoneCanvas = document.createElement('canvas');
+      redHalftoneCanvas.width = 22;
+      redHalftoneCanvas.height = 22;
+      const rhCtx = redHalftoneCanvas.getContext('2d');
+      rhCtx.fillStyle = COL.red;
+      rhCtx.beginPath();
+      rhCtx.arc(5.5, 5.5, 2.8, 0, Math.PI * 2);
+      rhCtx.arc(16.5, 16.5, 2.8, 0, Math.PI * 2);
+      rhCtx.fill();
+      const redHalftonePattern = ctx.createPattern(redHalftoneCanvas, 'repeat');
+
+      // Draw Ben-Day Corner Halftone Vignette
+      function drawCornerHalftones(invertMode) {
+        const corners = [
+          { cx: 56, cy: 56 },
+          { cx: W - 56, cy: 56 },
+          { cx: 56, cy: H - 56 },
+          { cx: W - 56, cy: H - 56 }
+        ];
+        const spacing = 24;
+        const maxDist = 360;
+        ctx.fillStyle = invertMode ? COL.white : COL.ink;
+
+        for (let c = 0; c < corners.length; c++) {
+          const { cx, cy } = corners[c];
+          const xStart = cx < W / 2 ? 48 : W - 48 - maxDist;
+          const yStart = cy < H / 2 ? 48 : H - 48 - maxDist;
+          for (let x = xStart; x <= xStart + maxDist; x += spacing) {
+            for (let y = yStart; y <= yStart + maxDist; y += spacing) {
+              const dist = Math.hypot(x - cx, y - cy);
+              if (dist < maxDist) {
+                const r = clamp((1 - dist / maxDist) * 7.5, 1.2, 7.5);
+                ctx.beginPath();
+                ctx.arc(x, y, r, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
+          }
+        }
+      }
+
+      // Draw Rotating Radial Sunburst Background
+      function drawSunburst(st, mode) {
+        const cx = W * 0.5;
+        const cy = H * 0.54;
+        const numRays = 24;
+        const stepAngle = (Math.PI * 2) / numRays;
+        // Seamless loop rotation: 2 full steps of 2-ray pattern over 8 seconds
+        const baseRot = (st / DURATION) * (stepAngle * 4);
+        const radius = 1400;
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(baseRot);
+
+        for (let i = 0; i < numRays; i++) {
+          const a0 = i * stepAngle;
+          const a1 = a0 + stepAngle;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(a0) * radius, Math.sin(a0) * radius);
+          ctx.lineTo(Math.cos(a1) * radius, Math.sin(a1) * radius);
+          ctx.closePath();
+
+          if (mode === 'impact1') {
+            ctx.fillStyle = i % 2 === 0 ? COL.ink : COL.white;
+          } else if (mode === 'impact2') {
+            ctx.fillStyle = i % 2 === 0 ? COL.red : COL.yellow;
+          } else if (mode === 'energetic') {
+            ctx.fillStyle = i % 2 === 0 ? COL.yellow : COL.red;
+          } else {
+            ctx.fillStyle = i % 2 === 0 ? COL.cream : COL.yellow;
+          }
+          ctx.fill();
+
+          // Crisp ink ray divider during energetic peak
+          if (mode === 'energetic' || mode === 'impact2') {
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = COL.ink;
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+
+      // Draw Comic Table Surface with Halftone Shading & Hard Shadow
+      function drawComicTable(tableY, bounceOffset, invertMode) {
+        const topY = tableY + bounceOffset;
+
+        // Hard drop shadow block below table edge
+        ctx.fillStyle = invertMode ? COL.red : COL.ink;
+        ctx.fillRect(40, topY + 28, W - 80, H - topY);
+
+        // Table surface base
+        ctx.fillStyle = invertMode ? COL.white : COL.cream;
+        ctx.fillRect(40, topY, W - 80, H - topY);
+
+        // Halftone shadow band across lower table
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(40, topY + 46, W - 80, H - topY);
+        ctx.fillStyle = invertMode ? redHalftonePattern : halftonePattern;
+        ctx.fill();
+        ctx.restore();
+
+        // Bold top rim highlight bar
+        ctx.fillStyle = invertMode ? COL.yellow : COL.red;
+        ctx.fillRect(40, topY, W - 80, 34);
+
+        // Thick 8px ink outline
+        ctx.lineWidth = 8;
+        ctx.strokeStyle = COL.ink;
+        ctx.strokeRect(40, topY, W - 80, H - topY + 20);
+        ctx.beginPath();
+        ctx.moveTo(40, topY + 34);
+        ctx.lineTo(W - 40, topY + 34);
+        ctx.stroke();
+      }
+
+      // Draw Jagged Comic Starburst Explosion
+      function drawStarburst(cx, cy, outerR, innerR, points, rot, fill, stroke, shadowOffset) {
+        function traceStar(ox, oy) {
+          ctx.beginPath();
+          const total = points * 2;
+          for (let i = 0; i < total; i++) {
+            const r = i % 2 === 0 ? outerR : innerR;
+            const ang = rot + (i * Math.PI) / points;
+            const px = cx + ox + Math.cos(ang) * r;
+            const py = cy + oy + Math.sin(ang) * r;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+        }
+
+        if (shadowOffset > 0) {
+          traceStar(shadowOffset, shadowOffset);
+          ctx.fillStyle = COL.ink;
+          ctx.fill();
+        }
+
+        traceStar(0, 0);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.lineWidth = 8;
+        ctx.lineJoin = 'miter';
+        ctx.strokeStyle = stroke;
+        ctx.stroke();
+      }
+
+      // Draw Faceless Pop Art Espresso Cup & Saucer
+      function drawEspressoCup(opts) {
+        const {
+          x,
+          y,
+          scaleX,
+          scaleY,
+          tilt,
+          cupFill,
+          saucerFill,
+          invertMode,
+          energyLevel
+        } = opts;
+
+        // Ground contact hard shadow on table
+        const shadowScale = clamp(1 - Math.max(0, (1240 - y) / 500), 0.35, 1.05);
+        ctx.save();
+        ctx.translate(x + 14, 1266);
+        ctx.scale(shadowScale, shadowScale);
+        ctx.fillStyle = COL.ink;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 210, 34, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(tilt);
+        ctx.scale(scaleX, scaleY);
+
+        const inkCol = COL.ink;
+        const mainCup = invertMode ? COL.white : cupFill;
+        const mainSaucer = invertMode ? COL.yellow : saucerFill;
+
+        // --- SAUCER ---
+        // Hard drop shadow
+        ctx.fillStyle = inkCol;
+        ctx.beginPath();
+        ctx.ellipse(14, 14, 215, 48, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Saucer main body
+        ctx.fillStyle = mainSaucer;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 215, 48, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 8;
+        ctx.strokeStyle = inkCol;
+        ctx.stroke();
+
+        // Saucer inner recess
+        ctx.fillStyle = COL.cream;
+        ctx.beginPath();
+        ctx.ellipse(0, -4, 132, 24, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 6;
+        ctx.stroke();
+
+        // --- CUP HANDLE (Right Side) ---
+        ctx.save();
+        // Handle hard shadow
+        ctx.lineWidth = 34;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = inkCol;
+        ctx.beginPath();
+        ctx.arc(146, -112, 56, -Math.PI * 0.48, Math.PI * 0.48);
+        ctx.stroke();
+
+        // Handle outer ink outline
+        ctx.lineWidth = 38;
+        ctx.strokeStyle = inkCol;
+        ctx.beginPath();
+        ctx.arc(134, -122, 56, -Math.PI * 0.48, Math.PI * 0.48);
+        ctx.stroke();
+
+        // Handle inner fill
+        ctx.lineWidth = 22;
+        ctx.strokeStyle = mainCup;
+        ctx.beginPath();
+        ctx.arc(134, -122, 56, -Math.PI * 0.48, Math.PI * 0.48);
+        ctx.stroke();
+        ctx.restore();
+
+        // --- CUP BODY (Strictly Faceless Pop Art Ceramic) ---
+        function traceCupBody(ox, oy) {
+          ctx.beginPath();
+          ctx.moveTo(-148 + ox, -210 + oy);
+          ctx.lineTo(148 + ox, -210 + oy);
+          ctx.bezierCurveTo(148 + ox, -52 + oy, 98 + ox, -6 + oy, 0 + ox, -6 + oy);
+          ctx.bezierCurveTo(-98 + ox, -6 + oy, -148 + ox, -52 + oy, -148 + ox, -210 + oy);
+          ctx.closePath();
+        }
+
+        // Cup hard drop shadow
+        traceCupBody(16, 14);
+        ctx.fillStyle = inkCol;
+        ctx.fill();
+
+        // Cup main fill
+        traceCupBody(0, 0);
+        ctx.fillStyle = mainCup;
+        ctx.fill();
+
+        // Ben-Day halftone shading on right side of cup
+        ctx.save();
+        traceCupBody(0, 0);
+        ctx.clip();
+        ctx.fillStyle = halftonePattern;
+        ctx.beginPath();
+        ctx.moveTo(35, -220);
+        ctx.lineTo(165, -220);
+        ctx.lineTo(165, 10);
+        ctx.lineTo(10, 10);
+        ctx.bezierCurveTo(60, -65, 65, -140, 35, -220);
+        ctx.closePath();
+        ctx.fill();
+
+        // Crisp white Pop Art specular reflection band on left
+        ctx.fillStyle = COL.white;
+        ctx.beginPath();
+        ctx.roundRect(-116, -182, 26, 112, 13);
+        ctx.fill();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = inkCol;
+        ctx.stroke();
+
+        // Decorative Pop Art racing stripe around cup waist
+        ctx.fillStyle = energyLevel > 0.5 ? COL.yellow : COL.cream;
+        ctx.fillRect(-155, -118, 310, 26);
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = inkCol;
+        ctx.strokeRect(-155, -118, 310, 26);
+        ctx.restore();
+
+        // Cup outer thick ink border
+        traceCupBody(0, 0);
+        ctx.lineWidth = 8;
+        ctx.strokeStyle = inkCol;
+        ctx.stroke();
+
+        // --- CUP TOP RIM & ESPRESSO CREMA ---
+        ctx.fillStyle = COL.white;
+        ctx.beginPath();
+        ctx.ellipse(0, -210, 148, 34, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 8;
+        ctx.strokeStyle = inkCol;
+        ctx.stroke();
+
+        // Rich dark espresso & golden crema inside
+        ctx.fillStyle = COL.coffeeDark;
+        ctx.beginPath();
+        ctx.ellipse(0, -206, 130, 25, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = COL.coffeeCrema;
+        ctx.beginPath();
+        ctx.ellipse(-12, -205, 96, 15, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = inkCol;
+        ctx.beginPath();
+        ctx.ellipse(0, -206, 130, 25, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      // Draw Sleepy Pop Art Question-Mark Steam (0.0 - 2.5s & fade-in 7.3 - 8.0s)
+      function drawSleepySteam(st, alpha, baseX, baseY) {
+        if (alpha <= 0.01) return;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+
+        const drift = Math.sin(st * Math.PI * 2) * 14;
+        const bob = Math.cos(st * Math.PI * 2) * 10;
+        const cx = baseX + drift;
+        const cy = baseY + bob;
+
+        // Curly question mark shape formed by stylized comic steam cloud
+        function traceSteamQ(ox, oy) {
+          ctx.beginPath();
+          // Question mark hook
+          ctx.moveTo(cx - 28 + ox, cy - 95 + oy);
+          ctx.bezierCurveTo(cx - 45 + ox, cy - 165 + oy, cx + 55 + ox, cy - 175 + oy, cx + 55 + ox, cy - 105 + oy);
+          ctx.bezierCurveTo(cx + 55 + ox, cy - 62 + oy, cx + 6 + ox, cy - 58 + oy, cx + 8 + ox, cy - 22 + oy);
+          ctx.lineTo(cx - 18 + ox, cy - 22 + oy);
+          ctx.bezierCurveTo(cx - 22 + ox, cy - 68 + oy, cx + 24 + ox, cy - 72 + oy, cx + 24 + ox, cy - 104 + oy);
+          ctx.bezierCurveTo(cx + 24 + ox, cy - 134 + oy, cx - 10 + ox, cy - 132 + oy, cx - 6 + ox, cy - 95 + oy);
+          ctx.closePath();
+        }
+
+        // Hard ink shadow
+        traceSteamQ(9, 9);
+        ctx.fillStyle = COL.ink;
+        ctx.fill();
+
+        // White steam fill with bold ink outline
+        traceSteamQ(0, 0);
+        ctx.fillStyle = COL.white;
+        ctx.fill();
+        ctx.lineWidth = 7;
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = COL.ink;
+        ctx.stroke();
+
+        // Question mark dot (puffed steam puff)
+        ctx.fillStyle = COL.ink;
+        ctx.beginPath();
+        ctx.arc(cx + 4, cy + 20, 17, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = COL.white;
+        ctx.beginPath();
+        ctx.arc(cx - 4, cy + 13, 17, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 7;
+        ctx.strokeStyle = COL.ink;
+        ctx.stroke();
+
+        // Small drifting Zzz-like comic puffs
+        const puffY = cy - 195 - ((st * 35) % 45);
+        ctx.fillStyle = COL.white;
+        ctx.beginPath();
+        ctx.arc(cx + 68, puffY, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 6;
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      // Draw Giant Pop Art Roasted Coffee Bean
+      function drawGiantCoffeeBean(x, y, rot, scale) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+        ctx.scale(scale, scale);
+
+        // Hard drop shadow
+        ctx.fillStyle = COL.ink;
+        ctx.beginPath();
+        ctx.ellipse(18, 18, 125, 168, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Main bean body
+        ctx.fillStyle = COL.coffeeMid;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 125, 168, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Halftone shadow crescent on right side
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 125, 168, 0, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.fillStyle = COL.coffeeDark;
+        ctx.beginPath();
+        ctx.ellipse(42, 10, 115, 168, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = halftonePattern;
+        ctx.beginPath();
+        ctx.ellipse(65, 15, 100, 168, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Glossy Pop Art highlight pill on upper left
+        ctx.fillStyle = COL.yellow;
+        ctx.beginPath();
+        ctx.ellipse(-62, -55, 22, 54, -0.32, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = COL.ink;
+        ctx.stroke();
+        ctx.restore();
+
+        // Bean outer ink outline
+        ctx.lineWidth = 9;
+        ctx.strokeStyle = COL.ink;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 125, 168, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Center S-curve roasted crease
+        ctx.lineCap = 'round';
+        ctx.lineWidth = 14;
+        ctx.strokeStyle = COL.ink;
+        ctx.beginPath();
+        ctx.moveTo(-8, -142);
+        ctx.bezierCurveTo(-48, -48, 48, 48, 8, 142);
+        ctx.stroke();
+
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = COL.coffeeCrema;
+        ctx.beginPath();
+        ctx.moveTo(-14, -140);
+        ctx.bezierCurveTo(-54, -48, 42, 48, 2, 140);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      // Draw Jagged Comic Speech/Action Bubble ("POW!" / "FRESH!")
+      function drawComicCallout(opts) {
+        const {
+          x,
+          y,
+          text,
+          scale,
+          rot,
+          bgCol,
+          textCol,
+          points
+        } = opts;
+        if (scale <= 0.01) return;
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+        ctx.scale(scale, scale);
+
+        const rx = text.length > 4 ? 225 : 195;
+        const ry = 118;
+
+        function traceJaggedBubble(ox, oy) {
+          ctx.beginPath();
+          const total = points * 2;
+          for (let i = 0; i < total; i++) {
+            const mult = i % 2 === 0 ? 1.18 : 0.84;
+            const ang = (i * Math.PI) / points;
+            const px = ox + Math.cos(ang) * rx * mult;
+            const py = oy + Math.sin(ang) * ry * mult;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+        }
+
+        // Solid hard black drop shadow
+        traceJaggedBubble(14, 14);
+        ctx.fillStyle = COL.ink;
+        ctx.fill();
+
+        // Main jagged bubble fill
+        traceJaggedBubble(0, 0);
+        ctx.fillStyle = bgCol;
+        ctx.fill();
+
+        // Inner halftone accent
+        ctx.save();
+        traceJaggedBubble(0, 0);
+        ctx.clip();
+        ctx.fillStyle = redHalftonePattern;
+        ctx.globalAlpha = 0.35;
+        ctx.fillRect(-rx * 1.3, 15, rx * 2.6, ry * 1.2);
+        ctx.restore();
+
+        // Thick 8px ink outline
+        traceJaggedBubble(0, 0);
+        ctx.lineWidth = 8;
+        ctx.lineJoin = 'miter';
+        ctx.strokeStyle = COL.ink;
+        ctx.stroke();
+
+        // Bold Comic Lettering with Hard Extrusion Shadow
+        ctx.font = '900 84px "Impact", "Arial Black", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        ctx.fillStyle = COL.ink;
+        ctx.fillText(text, 7, 9);
+
+        ctx.lineWidth = 10;
+        ctx.strokeStyle = COL.ink;
+        ctx.strokeText(text, 0, 2);
+
+        ctx.fillStyle = textCol;
+        ctx.fillText(text, 0, 2);
+
+        ctx.restore();
+      }
+
+      // Draw Yellow Lightning Bolt
+      function drawLightningBolt(x, y, scale, rot) {
+        if (scale <= 0.01) return;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+        ctx.scale(scale, scale);
+
+        const pts = [
+          [-16, -78],
+          [34, -78],
+          [4, -12],
+          [44, -12],
+          [-26, 82],
+          [-6, 12],
+          [-44, 12]
+        ];
+
+        function traceBolt(ox, oy) {
+          ctx.beginPath();
+          for (let i = 0; i < pts.length; i++) {
+            const px = pts[i][0] + ox;
+            const py = pts[i][1] + oy;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+        }
+
+        traceBolt(10, 10);
+        ctx.fillStyle = COL.ink;
+        ctx.fill();
+
+        traceBolt(0, 0);
+        ctx.fillStyle = COL.yellow;
+        ctx.fill();
+        ctx.lineWidth = 7;
+        ctx.lineJoin = 'miter';
+        ctx.strokeStyle = COL.ink;
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      // Draw Pop Art Coffee Splash Droplet
+      function drawCoffeeDrop(x, y, scale, rot) {
+        if (scale <= 0.01) return;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+        ctx.scale(scale, scale);
+
+        function traceDrop(ox, oy) {
+          ctx.beginPath();
+          ctx.moveTo(0 + ox, -44 + oy);
+          ctx.bezierCurveTo(30 + ox, -6 + oy, 34 + ox, 36 + oy, 0 + ox, 40 + oy);
+          ctx.bezierCurveTo(-34 + ox, 36 + oy, -30 + ox, -6 + oy, 0 + ox, -44 + oy);
+          ctx.closePath();
+        }
+
+        traceDrop(8, 8);
+        ctx.fillStyle = COL.ink;
+        ctx.fill();
+
+        traceDrop(0, 0);
+        ctx.fillStyle = COL.coffeeMid;
+        ctx.fill();
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = COL.ink;
+        ctx.stroke();
+
+        // Crisp white shine dot
+        ctx.fillStyle = COL.white;
+        ctx.beginPath();
+        ctx.arc(-9, 12, 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      // Draw 4-Point Twinkling Pop Art Star
+      function drawFourPointStar(x, y, size, rot, color) {
+        if (size <= 1) return;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+
+        const inner = size * 0.28;
+        function traceStar(ox, oy) {
+          ctx.beginPath();
+          for (let i = 0; i < 8; i++) {
+            const r = i % 2 === 0 ? size : inner;
+            const a = (i * Math.PI) / 4;
+            const px = ox + Math.cos(a) * r;
+            const py = oy + Math.sin(a) * r;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+        }
+
+        traceStar(7, 7);
+        ctx.fillStyle = COL.ink;
+        ctx.fill();
+
+        traceStar(0, 0);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.lineWidth = 6;
+        ctx.lineJoin = 'miter';
+        ctx.strokeStyle = COL.ink;
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      // Draw Speed Lines during Bean Drop & Explosion
+      function drawSpeedLines(alpha, radialMode, cx, cy) {
+        if (alpha <= 0.01) return;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = COL.ink;
+        ctx.lineCap = 'round';
+
+        if (radialMode) {
+          const rng = mulberry32(hash32(901));
+          for (let i = 0; i < 28; i++) {
+            const ang = (i / 28) * Math.PI * 2 + rng() * 0.1;
+            const r0 = 330 + rng() * 140;
+            const r1 = 880 + rng() * 200;
+            ctx.lineWidth = 5 + rng() * 6;
+            ctx.beginPath();
+            ctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0);
+            ctx.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
+            ctx.stroke();
+          }
+        } else {
+          const xs = [150, 240, 340, 740, 840, 930];
+          for (let i = 0; i < xs.length; i++) {
+            ctx.lineWidth = i % 2 === 0 ? 8 : 5;
+            ctx.beginPath();
+            ctx.moveTo(xs[i], 140 + (i % 3) * 90);
+            ctx.lineTo(xs[i], 760 + (i % 2) * 140);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+
+      // Draw Classic Comic Book Outer Frame & Gutter Border
+      function drawComicFrame() {
+        // Cream outer margin frame
+        ctx.fillStyle = COL.cream;
+        ctx.fillRect(0, 0, W, 38);
+        ctx.fillRect(0, H - 38, W, 38);
+        ctx.fillRect(0, 0, 38, H);
+        ctx.fillRect(W - 38, 0, 38, H);
+
+        // Bold 10px double-ink comic panel border
+        ctx.lineWidth = 10;
+        ctx.strokeStyle = COL.ink;
+        ctx.strokeRect(38, 38, W - 76, H - 76);
+
+        ctx.lineWidth = 4;
+        ctx.strokeRect(24, 24, W - 48, H - 48);
+      }
+
+      // =========================================================================
+      // PURE DETERMINISTIC FRAME RENDERER: window.drawFrame(t)
+      // =========================================================================
+      function drawFrame(t) {
+        // Wrap time cleanly to [0, 8) and quantize to snappy 24fps
+        const wrappedT = ((t % DURATION) + DURATION) % DURATION;
+        const frameIdx = Math.floor(wrappedT * FPS);
+        const st = frameIdx / FPS;
+
+        const rng = mulberry32(hash32(frameIdx + 1337));
+        const baseCupX = W * 0.5;
+        const baseCupY = 1236;
+
+        // Determine Phase & Visual Mode
+        const isImpact1 = st >= 2.85 && st < 2.94; // Frame 68-69: high-contrast black/white flash
+        const isImpact2 = st >= 2.94 && st < 3.04; // Frame 70-72: stark red/yellow flash
+        const isEnergetic = st >= 3.04 && st < 6.45;
+
+        let bgMode = 'sleepy';
+        if (isImpact1) bgMode = 'impact1';
+        else if (isImpact2) bgMode = 'impact2';
+        else if (isEnergetic) bgMode = 'energetic';
+
+        // 1. Clear & Draw Rotating Radial Sunburst
+        ctx.clearRect(0, 0, W, H);
+        drawSunburst(st, bgMode);
+
+        // 2. Ben-Day Halftone Corner Vignette
+        drawCornerHalftones(isImpact1);
+
+        // 3. Comic Table Surface
+        let tableBounce = 0;
+        if (st >= 2.85 && st < 3.4) {
+          const k = (st - 2.85) / 0.55;
+          tableBounce = Math.sin(k * Math.PI * 3) * (1 - k) * 26;
+        }
+        drawComicTable(1250, tableBounce, isImpact1);
+
+        // 4. Giant Starburst Explosion behind Cup (2.94s - 6.6s)
+        if (st >= 2.94 && st < 6.65) {
+          let burstScale = 1;
+          if (st < 3.4) {
+            burstScale = easeOutBack(clamp((st - 2.94) / 0.46, 0, 1));
+          } else if (st > 6.0) {
+            burstScale = 1 - easeInCubic(clamp((st - 6.0) / 0.65, 0, 1));
+          }
+          const pulse = 1 + Math.sin((st - 3.4) * Math.PI * 4) * 0.06;
+          const rot = (st - 2.94) * 0.45;
+
+          drawStarburst(
+            baseCupX,
+            1040,
+            510 * burstScale * pulse,
+            315 * burstScale * pulse,
+            16,
+            rot,
+            COL.red,
+            COL.ink,
+            16
+          );
+          drawStarburst(
+            baseCupX,
+            1040,
+            385 * burstScale * pulse,
+            235 * burstScale * pulse,
+            16,
+            -rot * 1.4,
+            COL.yellow,
+            COL.ink,
+            0
+          );
+        }
+
+        // 5. Speed Lines (Bean Drop 2.5-2.85s & Radial Burst 3.0-5.8s)
+        if (st >= 2.5 && st < 2.88) {
+          drawSpeedLines(0.75, false, baseCupX, 600);
+        } else if (st >= 3.0 && st < 6.0) {
+          const fadeOut = st > 5.4 ? 1 - (st - 5.4) / 0.6 : 1;
+          drawSpeedLines(0.55 * fadeOut, true, baseCupX, 1040);
+        }
+
+        // 6. Calculate Espresso Cup Pose (Strictly Faceless Squash-and-Stretch)
+        let cupX = baseCupX;
+        let cupY = baseCupY;
+        let scaleX = 1;
+        let scaleY = 1;
+        let tilt = 0;
+        let energyLevel = 0;
+        let steamAlpha = 0;
+
+        if (st < 2.5) {
+          // 0.0 - 2.5s: Sleepy, sluggish sway & gentle shiver
+          const sway = Math.sin((st / 2.5) * Math.PI * 2);
+          const shiver = Math.sin(st * Math.PI * 16) * 2.5;
+          cupX = baseCupX + shiver;
+          tilt = sway * 0.055;
+          scaleX = 1.03 + Math.abs(sway) * 0.025;
+          scaleY = 0.96 - Math.abs(sway) * 0.025;
+          steamAlpha = clamp(st / 0.35, 0.45, 1.0);
+        } else if (st < 2.85) {
+          // 2.5 - 2.85s: Anticipation shiver as giant bean drops
+          const p = (st - 2.5) / 0.35;
+          cupX = baseCupX + (rng() - 0.5) * 14 * p;
+          scaleX = 1.05 + p * 0.06;
+          scaleY = 0.95 - p * 0.06;
+          steamAlpha = 1 - p;
+        } else if (st < 3.4) {
+          // 2.85 - 3.4s: Impact squash followed by explosive rebound!
+          const p = (st - 2.85) / 0.55;
+          energyLevel = clamp(p * 1.5, 0, 1);
+          if (p < 0.28) {
+            // Heavy squash on bean impact
+            const sq = p / 0.28;
+            scaleX = lerp(1.36, 1.28, sq);
+            scaleY = lerp(0.68, 0.74, sq);
+            cupY = baseCupY + 18;
+          } else {
+            // Explosive upward stretch
+            const reb = easeOutBack((p - 0.28) / 0.72);
+            scaleX = lerp(1.28, 0.92, reb);
+            scaleY = lerp(0.74, 1.14, reb);
+            cupY = baseCupY - reb * 95;
+            tilt = Math.sin(reb * Math.PI) * -0.08;
+          }
+        } else if (st < 6.2) {
+          // 3.4 - 6.2s: Energetic rhythmic Pop Art bounce!
+          energyLevel = 1;
+          const phase = ((st - 3.4) / 2.8) * Math.PI * 8; // 4 crisp bounces
+          const bounce = Math.abs(Math.sin(phase));
+          const dir = Math.cos(phase * 0.5) >= 0 ? 1 : -1;
+          cupY = baseCupY - bounce * 145;
+          tilt = Math.sin(phase * 0.5) * 0.11;
+          // Stretch at peak of jump, squash near bottom
+          scaleX = lerp(1.12, 0.9, bounce);
+          scaleY = lerp(0.88, 1.13, bounce);
+          cupX = baseCupX + dir * bounce * 16;
+        } else {
+          // 6.2 - 8.0s: Heroic landing on halftone table & smooth ease back to sleepy loop
+          const p = (st - 6.2) / 1.8;
+          energyLevel = clamp(1 - p * 1.3, 0, 1);
+          if (p < 0.25) {
+            // Heroic squash landing
+            const land = p / 0.25;
+            const sq = Math.sin(land * Math.PI);
+            cupY = baseCupY;
+            scaleX = 1 + sq * 0.2;
+            scaleY = 1 - sq * 0.18;
+          } else {
+            // Settle into gentle sleepy sway matching t=0
+            const settle = easeInOutCubic((p - 0.25) / 0.75);
+            cupY = baseCupY;
+            scaleX = lerp(1.0, 1.03, settle);
+            scaleY = lerp(1.0, 0.96, settle);
+            steamAlpha = clamp((p - 0.45) / 0.55, 0, 0.45);
+          }
+        }
+
+        // 7. Draw Sleepy Question-Mark Steam
+        drawSleepySteam(st, steamAlpha, cupX + 10, cupY - 265);
+
+        // 8. Draw Espresso Cup & Saucer
+        drawEspressoCup({
+          x: cupX,
+          y: cupY,
+          scaleX,
+          scaleY,
+          tilt,
+          cupFill: energyLevel > 0.4 ? COL.red : '#F97316',
+          saucerFill: COL.white,
+          invertMode: isImpact1,
+          energyLevel
+        });
+
+        // 9. Falling Giant Roasted Coffee Bean (2.50s - 2.92s)
+        if (st >= 2.48 && st < 2.94) {
+          const p = clamp((st - 2.48) / 0.42, 0, 1);
+          const fall = easeInCubic(p);
+          const beanY = lerp(-240, baseCupY - 190, fall);
+          const beanRot = lerp(-0.45, 0.12, fall);
+          const stretchY = 1 + fall * 0.24;
+          const stretchX = 1 - fall * 0.14;
+
+          ctx.save();
+          ctx.translate(baseCupX, beanY);
+          ctx.scale(stretchX, stretchY);
+          drawGiantCoffeeBean(0, 0, beanRot, 1.05);
+          ctx.restore();
+        }
+
+        // 10. Energetic Coffee Droplets & Yellow Lightning Bolts (3.0s - 6.7s)
+        if (st >= 2.98 && st < 6.75) {
+          // Progress: 0 -> 1 burst out, hold, then pull back in at 6.15 - 6.75s
+          let radialProgress = 1;
+          if (st < 3.45) {
+            radialProgress = easeOutBack(clamp((st - 2.98) / 0.47, 0, 1));
+          } else if (st > 6.15) {
+            radialProgress = 1 - easeInCubic(clamp((st - 6.15) / 0.6, 0, 1));
+          }
+
+          // 8 Coffee Splash Droplets
+          const dropCount = 8;
+          for (let i = 0; i < dropCount; i++) {
+            const seed = hash32(200 + i);
+            const rGen = mulberry32(seed);
+            const baseAng = -Math.PI * 0.92 + (i / (dropCount - 1)) * Math.PI * 0.84;
+            const maxDist = 370 + rGen() * 210;
+            const bob = Math.sin(st * Math.PI * 3 + i) * 18;
+            const dist = maxDist * radialProgress + bob * radialProgress;
+            const dx = baseCupX + Math.cos(baseAng) * dist;
+            const dy = 1030 + Math.sin(baseAng) * dist * 1.15;
+            const dropScale = (0.75 + rGen() * 0.45) * radialProgress;
+
+            drawCoffeeDrop(dx, dy, dropScale, baseAng + Math.PI * 0.5);
+          }
+
+          // 6 Yellow Lightning Bolts
+          const boltSpecs = [
+            { ang: -2.55, dist: 430, rot: -0.35, sc: 1.05 },
+            { ang: -0.58, dist: 440, rot: 0.35, sc: 1.05 },
+            { ang: -2.95, dist: 460, rot: -0.65, sc: 0.85 },
+            { ang: -0.18, dist: 460, rot: 0.65, sc: 0.85 },
+            { ang: -1.92, dist: 520, rot: -0.15, sc: 0.9 },
+            { ang: -1.22, dist: 520, rot: 0.15, sc: 0.9 }
+          ];
+
+          for (let i = 0; i < boltSpecs.length; i++) {
+            const b = boltSpecs[i];
+            const jitter = Math.sin(st * Math.PI * 6 + i * 2) * 14 * radialProgress;
+            const bx = baseCupX + Math.cos(b.ang) * (b.dist * radialProgress + jitter);
+            const by = 1040 + Math.sin(b.ang) * (b.dist * radialProgress + jitter);
+            drawLightningBolt(bx, by, b.sc * radialProgress, b.rot);
+          }
+        }
+
+        // 11. Jagged Comic Action Callouts ("POW!" & "FRESH!") during 3.35s - 6.35s
+        if (st >= 3.35 && st < 6.35) {
+          let powScale = 1;
+          if (st < 3.7) {
+            powScale = easeOutBack(clamp((st - 3.35) / 0.35, 0, 1));
+          } else if (st > 5.95) {
+            powScale = 1 - easeInCubic(clamp((st - 5.95) / 0.4, 0, 1));
+          }
+          const powWobble = Math.sin((st - 3.35) * Math.PI * 4) * 0.05;
+
+          drawComicCallout({
+            x: 295,
+            y: 430 + Math.sin(st * Math.PI * 3) * 10,
+            text: 'POW!',
+            scale: powScale,
+            rot: -0.14 + powWobble,
+            bgCol: COL.yellow,
+            textCol: COL.red,
+            points: 14
+          });
+
+          if (st >= 3.65 && st < 6.35) {
+            let freshScale = 1;
+            if (st < 4.0) {
+              freshScale = easeOutBack(clamp((st - 3.65) / 0.35, 0, 1));
+            } else if (st > 5.95) {
+              freshScale = 1 - easeInCubic(clamp((st - 5.95) / 0.4, 0, 1));
+            }
+            const freshWobble = Math.cos((st - 3.65) * Math.PI * 4) * 0.05;
+
+            drawComicCallout({
+              x: 775,
+              y: 620 + Math.cos(st * Math.PI * 3) * 10,
+              text: 'FRESH!',
+              scale: freshScale,
+              rot: 0.12 + freshWobble,
+              bgCol: COL.white,
+              textCol: COL.red,
+              points: 16
+            });
+          }
+        }
+
+        // 12. Heroic Pop Art Twinkling Stars on Landing (6.2s - 7.85s)
+        if (st >= 6.2 && st < 7.85) {
+          const starProgress = (st - 6.2) / 1.65;
+          const starEnv = Math.sin(starProgress * Math.PI);
+          const stars = [
+            { x: 250, y: 980, maxR: 54, rot: 0.2, col: COL.yellow },
+            { x: 830, y: 950, maxR: 60, rot: -0.25, col: COL.white },
+            { x: 320, y: 1150, maxR: 38, rot: 0.4, col: COL.white },
+            { x: 770, y: 1130, maxR: 42, rot: -0.3, col: COL.yellow }
+          ];
+          for (let i = 0; i < stars.length; i++) {
+            const s = stars[i];
+            const twinkle = 0.75 + 0.25 * Math.sin(st * Math.PI * 8 + i);
+            drawFourPointStar(
+              s.x,
+              s.y,
+              s.maxR * starEnv * twinkle,
+              s.rot + st * 0.5,
+              s.col
+            );
+          }
+        }
+
+        // 13. Outer Classic Comic Book Panel Frame
+        drawComicFrame();
+      }
+
+      // Expose Required Technical Contract
+      window.drawFrame = drawFrame;
+      window.END = DURATION;
+      window.ready = Promise.resolve();
+
+      // Autoplay Continuous Loop via requestAnimationFrame
+      let startTime = null;
+      function loop(now) {
+        if (startTime === null) startTime = now;
+        const elapsedSec = (now - startTime) / 1000;
+        drawFrame(elapsedSec);
+        requestAnimationFrame(loop);
+      }
+
+      drawFrame(0);
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

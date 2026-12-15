@@ -2,6 +2,31 @@ import { VisualStyle } from "../types/motion";
 import { renderClaymationShowcase } from "./claymationPreview";
 import { renderMixedCollageShowcase } from "./collageShowcasePreview";
 import { ISOMETRIC_DURATION_SEC, renderIsometricEduShowcase } from "./isometricShowcasePreview";
+import { renderBlueprintShowcase } from "./previews/blueprintPreview";
+import { renderCelanimeShowcase } from "./previews/celanimePreview";
+import { renderChalkboardShowcase } from "./previews/chalkboardPreview";
+import { renderCrayonShowcase } from "./previews/crayonPreview";
+import { renderEditorialShowcase } from "./previews/editorialPreview";
+import { renderFuturistikShowcase } from "./previews/futuristikPreview";
+import { renderGlassdarkShowcase } from "./previews/glassdarkPreview";
+import { renderLightboxShowcase } from "./previews/lightboxPreview";
+import { renderMangapopShowcase } from "./previews/mangapopPreview";
+import { renderMinidocShowcase } from "./previews/minidocPreview";
+import { renderModern3dShowcase } from "./previews/modern3dPreview";
+import { renderNeobrutalShowcase } from "./previews/neobrutalPreview";
+import { renderOnelineShowcase } from "./previews/onelinePreview";
+import { renderPapercutShowcase } from "./previews/papercutPreview";
+import { renderPixelrpgShowcase } from "./previews/pixelrpgPreview";
+import { renderPopartShowcase } from "./previews/popartPreview";
+import { renderRetroShowcase } from "./previews/retroPreview";
+import { renderRubberhoseShowcase } from "./previews/rubberhosePreview";
+import { renderScribble3dShowcase } from "./previews/scribble3dPreview";
+import { renderSketchnoteShowcase } from "./previews/sketchnotePreview";
+import { renderSobekanShowcase } from "./previews/sobekanPreview";
+import { renderUiwebShowcase } from "./previews/uiwebPreview";
+import { renderUkiyoeShowcase } from "./previews/ukiyoePreview";
+import { renderWatercolorShowcase } from "./previews/watercolorPreview";
+import { renderWayangShowcase } from "./previews/wayangPreview";
 
 export interface StyleShowcaseResult {
   handled: boolean;
@@ -10,6 +35,31 @@ export interface StyleShowcaseResult {
 
 export function hasCustomShowcasePreview(style: VisualStyle): boolean {
   return (
+    style.id === "sobekan" ||
+    style.id === "modern3d" ||
+    style.id === "popart" ||
+    style.id === "scribble3d" ||
+    style.id === "papercut" ||
+    style.id === "blueprint" ||
+    style.id === "uiweb" ||
+    style.id === "futuristik" ||
+    style.id === "watercolor" ||
+    style.id === "editorial" ||
+    style.id === "mangapop" ||
+    style.id === "chalkboard" ||
+    style.id === "glassdark" ||
+    style.id === "neobrutal" ||
+    style.id === "oneline" ||
+    style.id === "retro" ||
+    style.id === "ukiyoe" ||
+    style.id === "celanime" ||
+    style.id === "pixelrpg" ||
+    style.id === "minidoc" ||
+    style.id === "sketchnote" ||
+    style.id === "lightbox" ||
+    style.id === "crayon" ||
+    style.id === "rubberhose" ||
+    style.id === "wayang" ||
     style.id === "science_pixel" ||
     style.pattern === "pixel_dither_lab" ||
     style.id === "neon_line" ||
@@ -1047,6 +1097,106 @@ export function renderStyleShowcasePreview(
   style: VisualStyle,
   elapsedSec: number
 ): StyleShowcaseResult {
+  if (style.id === "sobekan") {
+    renderSobekanShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "modern3d") {
+    renderModern3dShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "popart") {
+    renderPopartShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "scribble3d") {
+    renderScribble3dShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "papercut") {
+    renderPapercutShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "blueprint") {
+    renderBlueprintShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "uiweb") {
+    renderUiwebShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "futuristik") {
+    renderFuturistikShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "watercolor") {
+    renderWatercolorShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "editorial") {
+    renderEditorialShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "mangapop") {
+    renderMangapopShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "chalkboard") {
+    renderChalkboardShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "glassdark") {
+    renderGlassdarkShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "neobrutal") {
+    renderNeobrutalShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "oneline") {
+    renderOnelineShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "retro") {
+    renderRetroShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "ukiyoe") {
+    renderUkiyoeShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "celanime") {
+    renderCelanimeShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "pixelrpg") {
+    renderPixelrpgShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "minidoc") {
+    renderMinidocShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "sketchnote") {
+    renderSketchnoteShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "lightbox") {
+    renderLightboxShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "crayon") {
+    renderCrayonShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "rubberhose") {
+    renderRubberhoseShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
+  if (style.id === "wayang") {
+    renderWayangShowcase(ctx, w, h, elapsedSec);
+    return { handled: true, durationSec: 8.0 };
+  }
   if (style.id === "science_pixel" || style.pattern === "pixel_dither_lab") {
     renderSciencePixel180x320(ctx, w, h, elapsedSec);
     return { handled: true, durationSec: 8.0 };

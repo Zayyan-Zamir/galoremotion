@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Rusa Cahaya di Hutan Siluet Lentera Malam</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #060b12;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #c {
+    display: block;
+    max-width: 100vw;
+    max-height: 100vh;
+    width: auto;
+    height: auto;
+    aspect-ratio: 9 / 16;
+    box-shadow: 0 28px 90px rgba(0, 0, 0, 0.85);
+    background: #0f1d2e;
+  }
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+(() => {
+  'use strict';
+
+  const W = 1080;
+  const H = 1920;
+  const END = 8;
+  const TAU = Math.PI * 2;
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+
+  // =========================================================================
+  // 1. DETERMINISTIC PRNG & EASING (ZERO Math.random)
+  // =========================================================================
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function easeInOutSine(t) {
+    return 0.5 - 0.5 * Math.cos(Math.PI * clamp(t, 0, 1));
+  }
+
+  // =========================================================================
+  // 2. DETERMINISTIC FIREFLIES & PAPER TEXTURE
+  // =========================================================================
+  let paperPattern = null;
+  const FIREFLIES = [];
+
+  function initAssets() {
+    const oc = document.createElement('canvas');
+    oc.width = 256;
+    oc.height = 256;
+    const g = oc.getContext('2d');
+    const rng = mulberry32(202609);
+
+    for (let i = 0; i < 900; i++) {
+      g.fillStyle = rng() > 0.5 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.035)';
+      g.fillRect(rng() * 256, rng() * 256, 2, 2);
+    }
+    paperPattern = ctx.createPattern(oc, 'repeat');
+
+    // 140 glowing fireflies distributed across depth layers
+    for (let i = 0; i < 140; i++) {
+      FIREFLIES.push({
+        layer: i % 3, // 0=deep, 1=mid, 2=near
+        x0: 80 + rng() * (W - 160),
+        y0: 550 + rng() * 1150,
+        rise: 140 + rng() * 240,
+        swayAmp: 12 + rng() * 28,
+        phase: rng() * TAU,
+        r: 2.2 + rng() * 4.2,
+        goldMix: rng()
+      });
+    }
+  }
+
+  // =========================================================================
+  // 3. PAPER-CUT LAYER HELPERS (WITH RIM BACKLIGHT & DROP SHADOW)
+  // =========================================================================
+  function drawPaperPineTree(cx, baseY, height, width) {
+    ctx.moveTo(cx, baseY - height);
+    const tiers = 5;
+    for (let i = 1; i <= tiers; i++) {
+      const ty = lerp(baseY - height, baseY - height * 0.14, i / tiers);
+      const tw = (width * 0.5) * (0.28 + 0.72 * (i / tiers));
+      ctx.lineTo(cx + tw, ty);
+      ctx.lineTo(cx + tw * 0.52, ty - height * 0.045);
+    }
+    ctx.lineTo(cx + width * 0.12, baseY);
+    ctx.lineTo(cx - width * 0.12, baseY);
+    for (let i = tiers; i >= 1; i--) {
+      const ty = lerp(baseY - height, baseY - height * 0.14, i / tiers);
+      const tw = (width * 0.5) * (0.28 + 0.72 * (i / tiers));
+      ctx.lineTo(cx - tw * 0.52, ty - height * 0.045);
+      ctx.lineTo(cx - tw, ty);
+    }
+    ctx.closePath();
+  }
+
+  function renderPaperLayer(buildPathFn, fillCol, rimCol, rimAlpha) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(4, 9, 18, 0.78)';
+    ctx.shadowBlur = 28;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 10;
+
+    ctx.fillStyle = fillCol;
+    ctx.beginPath();
+    buildPathFn();
+    ctx.fill('evenodd');
+
+    // Subtle paper grain inside layer
+    ctx.shadowColor = 'transparent';
+    ctx.save();
+    ctx.clip('evenodd');
+    ctx.fillStyle = paperPattern || 'rgba(0,0,0,0)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+
+    // Thin glowing rim backlight on every cut-paper edge!
+    ctx.strokeStyle = rimCol;
+    ctx.globalAlpha = rimAlpha;
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawFireflies(layerIdx, t, warmth) {
+    const phase = (t / END) * TAU;
+    for (let i = 0; i < FIREFLIES.length; i++) {
+      const f = FIREFLIES[i];
+      if (f.layer !== layerIdx) continue;
+      // Seamless cyclic rise & fade across 8s loop
+      const cycle = ((t / END) + f.phase / TAU) % 1;
+      const y = f.y0 - cycle * f.rise;
+      const x = f.x0 + Math.sin(phase * 2 + f.phase) * f.swayAmp;
+      const fade = Math.sin(cycle * Math.PI);
+      const alpha = fade * lerp(0.32, 0.95, warmth);
+
+      if (alpha <= 0.02) continue;
+      const col = f.goldMix > 0.25 ? `rgba(253, 230, 138, ${alpha})` : `rgba(56, 189, 248, ${alpha})`;
+      ctx.save();
+      ctx.fillStyle = col;
+      ctx.shadowColor = f.goldMix > 0.25 ? '#fde68a' : '#38bdf8';
+      ctx.shadowBlur = f.r * 4.5;
+      ctx.beginPath();
+      ctx.arc(x, y, f.r, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // Graceful Silhouette Stag facing the moon & raising head (3.8s - 6.4s)
+  function drawSilhouetteStag(cx, baseY, headLift, rimAlpha) {
+    ctx.save();
+    ctx.translate(cx, baseY);
+
+    ctx.shadowColor = 'rgba(4, 9, 18, 0.72)';
+    ctx.shadowBlur = 22;
+    ctx.shadowOffsetY = 8;
+
+    ctx.fillStyle = '#0f1d2e';
+    ctx.strokeStyle = `rgba(253, 230, 138, ${0.45 + rimAlpha * 0.45})`;
+    ctx.lineWidth = 2.8;
+    ctx.lineJoin = 'round';
+
+    // Body & 4 slender legs
+    ctx.beginPath();
+    // Back leg left
+    ctx.moveTo(-58, 0);
+    ctx.lineTo(-46, -92);
+    ctx.quadraticCurveTo(-75, -135, -62, -168);
+    // Back & shoulders
+    ctx.quadraticCurveTo(-15, -178, 38, -172);
+    // Chest
+    ctx.quadraticCurveTo(66, -150, 56, -104);
+    // Front leg right
+    ctx.lineTo(62, 0);
+    ctx.lineTo(48, 0);
+    ctx.lineTo(42, -96);
+    // Belly
+    ctx.quadraticCurveTo(0, -104, -32, -100);
+    // Inner back leg
+    ctx.lineTo(-42, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Neck, Smooth Head & Antlers (rotates upward gracefully during 3.8-6.4s!)
+    ctx.save();
+    ctx.translate(42, -162);
+    ctx.rotate(-0.24 * headLift);
+
+    ctx.beginPath();
+    ctx.moveTo(-16, 10);
+    ctx.quadraticCurveTo(-4, -55, 8, -96);
+    // Smooth faceless deer head silhouette
+    ctx.quadraticCurveTo(22, -108, 48, -96);
+    ctx.quadraticCurveTo(54, -88, 44, -80);
+    ctx.quadraticCurveTo(22, -76, 16, -64);
+    ctx.quadraticCurveTo(18, -25, 16, 14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Majestic Paper-Cut Antlers
+    ctx.lineWidth = 5.5;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#0f1d2e';
+    ctx.beginPath();
+    // Main antler beam
+    ctx.moveTo(10, -96);
+    ctx.quadraticCurveTo(-6, -155, -34, -196);
+    ctx.moveTo(-2, -134);
+    ctx.quadraticCurveTo(20, -162, 24, -184);
+    ctx.moveTo(-18, -166);
+    ctx.quadraticCurveTo(-44, -174, -56, -192);
+    ctx.moveTo(-22, -176);
+    ctx.quadraticCurveTo(-12, -205, -24, -226);
+    ctx.stroke();
+
+    // Antler golden rim highlight
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = `rgba(253, 230, 138, ${0.42 + rimAlpha * 0.45})`;
+    ctx.stroke();
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 4. PURE drawFrame(t) — 60FPS SMOOTH LIGHTBOX DIORAMA
+  // =========================================================================
+  function drawFrame(t) {
+    const safeT = Number.isFinite(t) ? t : 0;
+    const wrappedT = ((safeT % END) + END) % END;
+    const phase = (wrappedT / END) * TAU;
+
+    // Warmth & Backlight Envelope:
+    // 0.0-2.6s: calm ice-blue + soft moon (0.25)
+    // 2.6-3.8s: warms & expands to 1.0
+    // 3.8-6.4s: glowing golden-aurora peak (1.0 -> 0.85)
+    // 6.4-8.0s: dims evenly back to 0.25
+    let warmth = 0.25;
+    if (wrappedT >= 2.6 && wrappedT < 3.8) {
+      warmth = lerp(0.25, 1.0, easeInOutSine((wrappedT - 2.6) / 1.2));
+    } else if (wrappedT >= 3.8 && wrappedT < 6.4) {
+      warmth = lerp(1.0, 0.85, (wrappedT - 3.8) / 2.6);
+    } else if (wrappedT >= 6.4) {
+      warmth = lerp(0.85, 0.25, easeInOutSine((wrappedT - 6.4) / 1.6));
+    }
+
+    // Stag head lift (3.8-6.4s)
+    let headLift = 0;
+    if (wrappedT >= 3.7 && wrappedT < 4.6) {
+      headLift = easeInOutSine((wrappedT - 3.7) / 0.9);
+    } else if (wrappedT >= 4.6 && wrappedT < 6.1) {
+      headLift = 1.0;
+    } else if (wrappedT >= 6.1 && wrappedT < 7.2) {
+      headLift = 1.0 - easeInOutSine((wrappedT - 6.1) / 1.1);
+    }
+
+    // Subtle parallax shift for foreground branches (3.8-6.4s smooth wave)
+    const parallax = Math.sin(phase) * 14 + headLift * 18;
+
+    // --- LAYER 0 (DEEPEST): GOLDEN & ICE-BLUE LIGHTBOX BACKLIGHT + FULL MOON ---
+    const bgGrad = ctx.createRadialGradient(W * 0.5, 640, 40, W * 0.5, 760, 1280);
+    bgGrad.addColorStop(0.0, '#fef3c7');
+    bgGrad.addColorStop(0.22, '#fde68a');
+    bgGrad.addColorStop(0.55, warmth > 0.5 ? '#5ea4c9' : '#38bdf8');
+    bgGrad.addColorStop(1.0, '#1a2e46');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Soft Blue-Gold Aurora Wave sweeping behind pines (3.8-6.4s)
+    if (warmth > 0.3) {
+      ctx.save();
+      const aurAlpha = clamp((warmth - 0.3) * 0.7, 0, 0.55);
+      const aurGrad = ctx.createLinearGradient(0, 260, W, 860);
+      aurGrad.addColorStop(0, `rgba(56, 189, 248, ${aurAlpha})`);
+      aurGrad.addColorStop(0.5, `rgba(253, 230, 138, ${aurAlpha * 0.9})`);
+      aurGrad.addColorStop(1, `rgba(56, 189, 248, ${aurAlpha * 0.5})`);
+      ctx.fillStyle = aurGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, 680);
+      for (let x = 0; x <= W; x += 40) {
+        const y = 470 + Math.sin(x * 0.006 + phase * 2) * 85 + Math.cos(x * 0.011 - phase) * 40;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(W, 840);
+      ctx.lineTo(0, 840);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Glowing Golden Full Moon (#FDE68A)
+    const moonX = W * 0.5;
+    const moonY = 585;
+    const moonR = 148 + warmth * 12;
+    ctx.save();
+    ctx.shadowColor = '#fde68a';
+    ctx.shadowBlur = 70 + warmth * 60;
+    ctx.fillStyle = '#fef9c3';
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, moonR, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+
+    // --- LAYER 1: DISTANT MISTY HILLS & FAR PINES (#2B4C6F) ---
+    renderPaperLayer(() => {
+      ctx.moveTo(0, H);
+      ctx.lineTo(0, 1140);
+      ctx.quadraticCurveTo(280, 1040, 540, 1120);
+      ctx.quadraticCurveTo(820, 1200, W, 1080);
+      ctx.lineTo(W, H);
+      ctx.closePath();
+      drawPaperPineTree(210, 1120, 320, 140);
+      drawPaperPineTree(330, 1135, 250, 110);
+      drawPaperPineTree(780, 1140, 340, 150);
+      drawPaperPineTree(900, 1115, 270, 120);
+    }, '#264466', '#bae6fd', 0.35 + warmth * 0.25);
+
+    drawFireflies(0, wrappedT, warmth);
+
+    // --- LAYER 2: MIDGROUND FOREST RIDGE (#1E3652) ---
+    renderPaperLayer(() => {
+      ctx.moveTo(0, H);
+      ctx.lineTo(0, 1270);
+      ctx.quadraticCurveTo(260, 1210, 540, 1285);
+      ctx.quadraticCurveTo(840, 1340, W, 1230);
+      ctx.lineTo(W, H);
+      ctx.closePath();
+      drawPaperPineTree(140 + parallax * 0.2, 1290, 460, 190);
+      drawPaperPineTree(290 + parallax * 0.2, 1280, 350, 150);
+      drawPaperPineTree(820 + parallax * 0.2, 1300, 440, 185);
+      drawPaperPineTree(965 + parallax * 0.2, 1270, 390, 165);
+    }, '#1c334d', '#fde68a', 0.32 + warmth * 0.42);
+
+    // --- LAYER 3: HERO HILL & GRACEFUL SILHOUETTE STAG (#16283E) ---
+    renderPaperLayer(() => {
+      ctx.moveTo(0, H);
+      ctx.lineTo(0, 1450);
+      ctx.quadraticCurveTo(340, 1375, 560, 1410);
+      ctx.quadraticCurveTo(820, 1445, W, 1480);
+      ctx.lineTo(W, H);
+      ctx.closePath();
+      drawPaperPineTree(110 + parallax * 0.35, 1460, 540, 220);
+      drawPaperPineTree(970 + parallax * 0.35, 1490, 520, 215);
+    }, '#15273d', '#fde68a', 0.40 + warmth * 0.45);
+
+    // Hero Stag standing gracefully on the central ridge facing the moon
+    drawSilhouetteStag(525, 1408, headLift, warmth);
+
+    drawFireflies(1, wrappedT, warmth);
+
+    // --- LAYER 4: FOREGROUND ROCKS & PINE SILHOUETTES (#101F33) ---
+    renderPaperLayer(() => {
+      ctx.moveTo(0, H);
+      ctx.lineTo(0, 1610);
+      ctx.quadraticCurveTo(220, 1550, 410, 1650);
+      ctx.quadraticCurveTo(640, 1740, 860, 1620);
+      ctx.quadraticCurveTo(980, 1560, W, 1630);
+      ctx.lineTo(W, H);
+      ctx.closePath();
+      drawPaperPineTree(65 + parallax * 0.6, 1640, 620, 260);
+      drawPaperPineTree(1015 + parallax * 0.6, 1660, 640, 270);
+    }, '#101f33', '#38bdf8', 0.28 + warmth * 0.35);
+
+    drawFireflies(2, wrappedT, warmth);
+
+    // --- LAYER 5 (FRONTMOST): ARCHED PAPER CAVE & BRANCHES FRAME (#0A1422) ---
+    renderPaperLayer(() => {
+      // Outer paper lightbox frame with organic cave-arch & overhanging pine boughs
+      ctx.moveTo(0, 0);
+      ctx.lineTo(W, 0);
+      ctx.lineTo(W, H);
+      ctx.lineTo(0, H);
+      ctx.closePath();
+
+      // Inner cut-out window (counter-clockwise for even-odd / hole)
+      ctx.moveTo(115, 220);
+      ctx.bezierCurveTo(280, 105 + parallax * 0.3, 800, 105 - parallax * 0.3, 965, 220);
+      ctx.bezierCurveTo(1035, 390, 1020, 1480, 975, 1745);
+      ctx.bezierCurveTo(790, 1815, 290, 1815, 105, 1745);
+      ctx.bezierCurveTo(60, 1480, 45, 390, 115, 220);
+      ctx.closePath();
+    }, '#0a1422', '#38bdf8', 0.30 + warmth * 0.28);
+
+    // Hanging foreground branch silhouettes with subtle parallax
+    renderPaperLayer(() => {
+      const px = parallax;
+      ctx.moveTo(0, 180);
+      ctx.quadraticCurveTo(160 + px, 235, 285 + px, 295);
+      ctx.quadraticCurveTo(210 + px, 325, 130 + px, 280);
+      ctx.quadraticCurveTo(65 + px * 0.5, 270, 0, 310);
+      ctx.closePath();
+
+      ctx.moveTo(W, 240);
+      ctx.quadraticCurveTo(W - 180 + px, 290, W - 300 + px, 360);
+      ctx.quadraticCurveTo(W - 210 + px, 385, W - 120 + px, 340);
+      ctx.quadraticCurveTo(W - 55 + px * 0.5, 330, W, 370);
+      ctx.closePath();
+    }, '#08101c', '#fde68a', 0.25 + warmth * 0.35);
+  }
+
+  // =========================================================================
+  // 5. INIT, GLOBAL CONTRACT & AUTOPLAY
+  // =========================================================================
+  initAssets();
+
+  window.drawFrame = drawFrame;
+  window.END = END;
+  window.ready = Promise.resolve();
+
+  drawFrame(0);
+
+  let startTime = null;
+  function tick(now) {
+    if (startTime === null) startTime = now;
+    const elapsed = ((now - startTime) / 1000) % END;
+    drawFrame(elapsed);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1367 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kereta Senja Melintas di Stasiun Tepi Laut Retro Anime</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: #0A0D18;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    canvas#c {
+      display: block;
+      width: min(100vw, calc(100vh * 9 / 16));
+      height: min(100vh, calc(100vw * 16 / 9));
+      aspect-ratio: 9 / 16;
+      background-color: #161B33;
+      box-shadow: 0 32px 110px rgba(0, 0, 0, 0.9), 0 0 60px rgba(255, 77, 141, 0.14);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c" width="1080" height="1920"></canvas>
+  <script>
+    (function () {
+      "use strict";
+
+      const canvas = document.getElementById("c");
+      const ctx = canvas.getContext("2d");
+      const W = 1080;
+      const H = 1920;
+      const END = 8;
+      const TWO_PI = Math.PI * 2;
+
+      // ============================================================
+      // 1995 RETRO CEL ANIMATION COLOR PALETTE
+      // ============================================================
+      const INK = "#161B33";
+      const NAVY_SHADOW = "#21294A";
+      const NAVY_MID = "#2F3B69";
+      const MAGENTA_GLOW = "#FF4D8D";
+      const MAGENTA_DEEP = "#C92A6D";
+      const PEACH_SUN = "#FF9E7D";
+      const GOLD_LIGHT = "#FDE68A";
+      const GOLD_WARM = "#FBBF24";
+      const SEA_CYAN = "#38BDF8";
+      const SEA_DEEP = "#0284C7";
+      const SEA_SHADOW = "#0C4A6E";
+      const CEL_WHITE = "#F8FAFC";
+      const TRAIN_CREAM = "#FFFBEB";
+      const TRAIN_CREAM_SHAD = "#CBD5E1";
+      const TRAIN_TEAL = "#0EA5E9";
+      const TRAIN_TEAL_SHAD = "#0369A1";
+      const CRIMSON_SIGNAL = "#FF2A55";
+
+      // ============================================================
+      // DETERMINISTIC PRNG & HASH HELPERS (ZERO Math.random())
+      // ============================================================
+      function hash1(n) {
+        let x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+        return x - Math.floor(x);
+      }
+
+      function mulberry32(seed) {
+        let a = seed >>> 0;
+        return function () {
+          a |= 0;
+          a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      const clamp = (v, min, max) => (v < min ? min : v > max ? max : v);
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const smoothstep = (e0, e1, x) => {
+        const t = clamp((x - e0) / (e1 - e0), 0, 1);
+        return t * t * (3 - 2 * t);
+      };
+      const easeInCubic = (x) => {
+        const t = clamp(x, 0, 1);
+        return t * t * t;
+      };
+      const easeOutCubic = (x) => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
+      const easeInOutCubic = (x) => {
+        const t = clamp(x, 0, 1);
+        return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      };
+
+      // ============================================================
+      // PRECOMPUTED 1995 CELLULOID GRAIN & PAINTED SKY BACKDROP
+      // ============================================================
+      const grainTile = document.createElement("canvas");
+      grainTile.width = 256;
+      grainTile.height = 256;
+      (function buildCelluloidGrain() {
+        const gctx = grainTile.getContext("2d");
+        const rng = mulberry32(19950916);
+        const img = gctx.createImageData(256, 256);
+        const d = img.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const v = rng();
+          const lum = v > 0.5 ? 255 : 18;
+          d[i] = lum;
+          d[i + 1] = lum;
+          d[i + 2] = lum + 12;
+          d[i + 3] = Math.floor(5 + v * 9);
+        }
+        gctx.putImageData(img, 0, 0);
+      })();
+      const grainPattern = ctx.createPattern(grainTile, "repeat");
+
+      // Offscreen painted gouache sunset sky + towering cumulonimbus cloud banks
+      const skyBackdrop = document.createElement("canvas");
+      skyBackdrop.width = W + 160;
+      skyBackdrop.height = 1150;
+      (function paintGouacheSunsetSky() {
+        const sctx = skyBackdrop.getContext("2d");
+        const sw = skyBackdrop.width;
+        const sh = skyBackdrop.height;
+
+        // Twilight gradient: deep indigo top -> violet-navy -> vibrant magenta -> warm peach horizon
+        const skyGrad = sctx.createLinearGradient(0, 0, 0, sh);
+        skyGrad.addColorStop(0.0, "#161B33");
+        skyGrad.addColorStop(0.28, "#21294A");
+        skyGrad.addColorStop(0.55, "#5B2C6F");
+        skyGrad.addColorStop(0.78, "#FF4D8D");
+        skyGrad.addColorStop(0.93, "#FF9E7D");
+        skyGrad.addColorStop(1.0, "#FDE68A");
+        sctx.fillStyle = skyGrad;
+        sctx.fillRect(0, 0, sw, sh);
+
+        // Low setting twilight sun orb near right-center horizon
+        const sunX = sw * 0.72;
+        const sunY = sh * 0.90;
+        const sunGlow = sctx.createRadialGradient(sunX, sunY, 12, sunX, sunY, 420);
+        sunGlow.addColorStop(0, "rgba(255, 251, 235, 0.95)");
+        sunGlow.addColorStop(0.18, "rgba(253, 230, 138, 0.72)");
+        sunGlow.addColorStop(0.48, "rgba(255, 77, 141, 0.34)");
+        sunGlow.addColorStop(1, "rgba(255, 77, 141, 0)");
+        sctx.fillStyle = sunGlow;
+        sctx.fillRect(0, 0, sw, sh);
+
+        // Helper for 1995 anime painted gouache cloud puffs with crisp cel shadow + luminous rim
+        function drawGouacheCloudCluster(cx, cy, puffs) {
+          // 1. Golden-pink sunlit rim silhouette (offset slightly toward sun)
+          sctx.fillStyle = "#FFC4D6";
+          sctx.beginPath();
+          for (let i = 0; i < puffs.length; i++) {
+            const p = puffs[i];
+            sctx.moveTo(cx + p.x + 8 + p.r, cy + p.y - 8);
+            sctx.arc(cx + p.x + 8, cy + p.y - 8, p.r * 1.02, 0, TWO_PI);
+          }
+          sctx.fill();
+
+          // 2. Main magenta-rose sunlit cloud body (#FF4D8D -> #FF85B3)
+          const bodyGrad = sctx.createLinearGradient(cx, cy - 260, cx, cy + 160);
+          bodyGrad.addColorStop(0, "#FFA6C9");
+          bodyGrad.addColorStop(0.5, "#FF4D8D");
+          bodyGrad.addColorStop(1, "#C92A6D");
+          sctx.fillStyle = bodyGrad;
+          sctx.beginPath();
+          for (let i = 0; i < puffs.length; i++) {
+            const p = puffs[i];
+            sctx.moveTo(cx + p.x + p.r, cy + p.y);
+            sctx.arc(cx + p.x, cy + p.y, p.r, 0, TWO_PI);
+          }
+          sctx.fill();
+
+          // 3. Hard-edge 2-tone twilight indigo-violet cloud shadow belly
+          sctx.fillStyle = "#3B2854";
+          sctx.beginPath();
+          for (let i = 0; i < puffs.length; i++) {
+            const p = puffs[i];
+            if (p.shadow) {
+              sctx.moveTo(cx + p.x - 10 + p.r * 0.88, cy + p.y + 18);
+              sctx.arc(cx + p.x - 10, cy + p.y + 18, p.r * 0.88, 0, TWO_PI);
+            }
+          }
+          sctx.fill();
+        }
+
+        // Towering Left Cumulonimbus Thunderhead
+        drawGouacheCloudCluster(320, 620, [
+          { x: 0, y: -230, r: 95, shadow: false },
+          { x: -75, y: -155, r: 105, shadow: false },
+          { x: 78, y: -145, r: 112, shadow: false },
+          { x: -135, y: -55, r: 120, shadow: true },
+          { x: 0, y: -45, r: 135, shadow: true },
+          { x: 130, y: -35, r: 118, shadow: false },
+          { x: -175, y: 65, r: 130, shadow: true },
+          { x: -35, y: 75, r: 145, shadow: true },
+          { x: 115, y: 70, r: 135, shadow: true },
+          { x: 235, y: 95, r: 110, shadow: true }
+        ]);
+
+        // Distant Horizon Wispy Cloud Bank
+        drawGouacheCloudCluster(880, 790, [
+          { x: -120, y: -35, r: 78, shadow: false },
+          { x: -20, y: -65, r: 96, shadow: false },
+          { x: 95, y: -40, r: 85, shadow: false },
+          { x: -160, y: 30, r: 88, shadow: true },
+          { x: -30, y: 35, r: 102, shadow: true },
+          { x: 105, y: 30, r: 94, shadow: true },
+          { x: 210, y: 45, r: 82, shadow: true }
+        ]);
+      })();
+
+      // Precomputed deterministic evening stars & drifting sakura/wind petals
+      const twilightStars = [];
+      (function initStars() {
+        const rng = mulberry32(19950401);
+        for (let i = 0; i < 65; i++) {
+          twilightStars.push({
+            x: rng() * W,
+            y: 45 + rng() * 440,
+            size: 1.5 + rng() * 3.0,
+            phase: rng() * TWO_PI,
+            freq: 1 + Math.floor(rng() * 3),
+            isCross: rng() > 0.72
+          });
+        }
+      })();
+
+      const windPetals = [];
+      (function initPetals() {
+        const rng = mulberry32(951216);
+        for (let i = 0; i < 38; i++) {
+          windPetals.push({
+            x0: rng() * (W + 240),
+            y0: 360 + rng() * 1240,
+            vx: -(180 + rng() * 240), // drifts right-to-left in sea breeze
+            vy: 35 + rng() * 75,
+            size: 7 + rng() * 9,
+            rot0: rng() * TWO_PI,
+            rotSpeed: (rng() > 0.5 ? 1 : -1) * (2 + rng() * 4),
+            phase: rng() * TWO_PI,
+            isGold: rng() > 0.74
+          });
+        }
+      })();
+
+      // Precomputed sharp cel speedlines for 2.5s - 3.6s approach
+      const celSpeedlines = [];
+      (function initSpeedlines() {
+        const rng = mulberry32(778899);
+        for (let i = 0; i < 64; i++) {
+          const isTopOrBottom = i % 2 === 0;
+          celSpeedlines.push({
+            x: isTopOrBottom ? rng() * W : (rng() > 0.5 ? rng() * 160 : W - rng() * 160),
+            y: isTopOrBottom ? (rng() > 0.5 ? rng() * 340 : H - rng() * 380) : rng() * H,
+            len: 260 + rng() * 520,
+            thick: 2 + rng() * 5.5,
+            isCyan: rng() > 0.55,
+            seed: i
+          });
+        }
+      })();
+
+      // ============================================================
+      // HELPER: ANAMORPHIC LENS FLARE & WARM 1995 HALATION
+      // ============================================================
+      function drawAnamorphicFlare(x, y, radius, streakWidth, intensity, coreCol, streakCol) {
+        if (intensity <= 0.01) return;
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = clamp(intensity, 0, 1);
+
+        // 1. Warm radial celluloid halation bloom
+        const rad = ctx.createRadialGradient(x, y, 2, x, y, radius);
+        rad.addColorStop(0, "#FFFFFF");
+        rad.addColorStop(0.22, coreCol);
+        rad.addColorStop(0.6, streakCol);
+        rad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = rad;
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, TWO_PI);
+        ctx.fill();
+
+        // 2. Signature 90s horizontal anamorphic lens streak
+        const hGrad = ctx.createLinearGradient(x - streakWidth, y, x + streakWidth, y);
+        hGrad.addColorStop(0, "rgba(56, 189, 248, 0)");
+        hGrad.addColorStop(0.32, streakCol);
+        hGrad.addColorStop(0.5, "#FFFFFF");
+        hGrad.addColorStop(0.68, streakCol);
+        hGrad.addColorStop(1, "rgba(56, 189, 248, 0)");
+
+        ctx.fillStyle = hGrad;
+        ctx.beginPath();
+        ctx.moveTo(x - streakWidth, y);
+        ctx.quadraticCurveTo(x, y - 9, x + streakWidth, y);
+        ctx.quadraticCurveTo(x, y + 9, x - streakWidth, y);
+        ctx.closePath();
+        ctx.fill();
+
+        // 3. Crisp 4-point star glint
+        ctx.strokeStyle = "#FFFFFF";
+        ctx.lineWidth = 2.5;
+        const starR = radius * 0.48;
+        ctx.beginPath();
+        ctx.moveTo(x - starR * 1.6, y);
+        ctx.lineTo(x + starR * 1.6, y);
+        ctx.moveTo(x, y - starR);
+        ctx.lineTo(x, y + starR);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      // ============================================================
+      // 1. SKY, TWILIGHT STARS & SHIMMERING COASTAL SEA (#38BDF8)
+      // ============================================================
+      function drawSkyAndCoastalSea(tau, st12) {
+        const phase = (tau / END) * TWO_PI;
+        const horizonY = 1040;
+
+        // Subtle cloud drift across sky
+        const skyShiftX = -40 + Math.sin(phase) * 28;
+        ctx.drawImage(skyBackdrop, skyShiftX, 0);
+
+        // Evening stars twinkling in upper indigo twilight (brighter in 0-2.5s & 6.2-8.0s)
+        const starBoost = 0.65 + 0.35 * Math.cos(phase);
+        ctx.save();
+        for (let i = 0; i < twilightStars.length; i++) {
+          const s = twilightStars[i];
+          const tw = 0.45 + 0.55 * Math.sin(phase * s.freq + s.phase);
+          const alpha = clamp(tw * starBoost, 0, 1);
+          ctx.fillStyle = `rgba(255, 251, 235, ${alpha.toFixed(3)})`;
+          if (s.isCross && alpha > 0.65) {
+            const r = s.size * 2.4;
+            ctx.beginPath();
+            ctx.moveTo(s.x - r, s.y);
+            ctx.lineTo(s.x + r, s.y);
+            ctx.moveTo(s.x, s.y - r);
+            ctx.lineTo(s.x, s.y + r);
+            ctx.strokeStyle = `rgba(253, 230, 138, ${(alpha * 0.85).toFixed(3)})`;
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+          }
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.size * 0.65, 0, TWO_PI);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // Distant Coastal Peninsula Silhouette on left horizon
+        ctx.fillStyle = NAVY_SHADOW;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-20, horizonY);
+        ctx.lineTo(290, horizonY);
+        ctx.quadraticCurveTo(220, horizonY - 22, 130, horizonY - 34);
+        ctx.quadraticCurveTo(45, horizonY - 46, -20, horizonY - 42);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Sparkling Cyan Coastal Sea (#38BDF8 -> #0284C7)
+        const seaH = 390;
+        const seaGrad = ctx.createLinearGradient(0, horizonY, 0, horizonY + seaH);
+        seaGrad.addColorStop(0.0, "#7DD3FC");
+        seaGrad.addColorStop(0.22, SEA_CYAN);
+        seaGrad.addColorStop(0.68, SEA_DEEP);
+        seaGrad.addColorStop(1.0, SEA_SHADOW);
+        ctx.fillStyle = seaGrad;
+        ctx.fillRect(-20, horizonY, W + 40, seaH);
+
+        // Crisp horizon ink line
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(-20, horizonY);
+        ctx.lineTo(W + 20, horizonY);
+        ctx.stroke();
+
+        // Hard-edge cel water wave bands & shimmering sunset reflection path
+        const sunPathX = 740 + skyShiftX * 0.5;
+        const waveRows = 22;
+        for (let r = 0; r < waveRows; r++) {
+          const v = r / waveRows;
+          const wy = horizonY + 8 + Math.pow(v, 1.35) * 320;
+          const rowStep = Math.floor(st12 * 12);
+
+          // Deep cel wave shadow bands
+          ctx.fillStyle = r % 2 === 0 ? "rgba(12, 74, 110, 0.36)" : "rgba(56, 189, 248, 0.25)";
+          const segCount = 6;
+          for (let c = 0; c < segCount; c++) {
+            const wx = ((c * 210 + rowStep * 18 + r * 47) % (W + 220)) - 110;
+            const ww = 75 + hash1(r * 13 + c) * 95;
+            const wh = 2.5 + v * 5.5;
+            ctx.fillRect(wx, wy, ww, wh);
+          }
+
+          // Shimmering golden-magenta sun sparkles on water
+          const sparkleSpan = 60 + v * 190;
+          const glintX = sunPathX + Math.sin(rowStep * 1.7 + r * 2.3) * sparkleSpan * 0.55;
+          const glintW = 24 + (1 - v) * 44 + Math.cos(rowStep * 2.1 + r) * 14;
+          ctx.fillStyle = r < 8 ? GOLD_LIGHT : MAGENTA_GLOW;
+          ctx.globalAlpha = 0.78 - v * 0.35;
+          ctx.fillRect(glintX - glintW * 0.5, wy - 1, glintW, 3 + v * 3);
+          ctx.globalAlpha = 1;
+        }
+      }
+
+      // ============================================================
+      // 2. COASTAL EMBANKMENT, STEEL RAILS & OVERHEAD CATENARY WIRES
+      // ============================================================
+      function drawTracksAndCatenary(tau, trainPassGlow) {
+        const phase = (tau / END) * TWO_PI;
+        const trackTopY = 1235;
+        const trackBotY = 1430;
+
+        // Crushed ballast gravel bed between sea wall and station platform
+        const ballastGrad = ctx.createLinearGradient(0, trackTopY, 0, trackBotY);
+        ballastGrad.addColorStop(0, "#1E2542");
+        ballastGrad.addColorStop(1, "#14192E");
+        ctx.fillStyle = ballastGrad;
+        ctx.fillRect(-20, trackTopY, W + 40, trackBotY - trackTopY);
+
+        // Seaside concrete seawall & steel guardrail separating sea from tracks
+        ctx.fillStyle = NAVY_MID;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 4;
+        ctx.fillRect(-20, trackTopY - 22, W + 40, 26);
+        ctx.strokeRect(-20, trackTopY - 22, W + 40, 26);
+
+        // Guardrail posts & horizontal bars
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(-20, trackTopY - 56);
+        ctx.lineTo(W + 20, trackTopY - 56);
+        ctx.moveTo(-20, trackTopY - 38);
+        ctx.lineTo(W + 20, trackTopY - 38);
+        for (let px = 40; px < W; px += 120) {
+          ctx.moveTo(px, trackTopY - 62);
+          ctx.lineTo(px, trackTopY - 22);
+        }
+        ctx.stroke();
+
+        // Wooden/concrete railway sleepers (ties)
+        ctx.fillStyle = "#283052";
+        for (let sx = -10; sx < W + 20; sx += 36) {
+          ctx.fillRect(sx, trackTopY + 34, 18, 128);
+        }
+
+        // Twin Steel Rails (reflect warm golden window light when train passes!)
+        const railYs = [trackTopY + 56, trackTopY + 132];
+        for (let i = 0; i < railYs.length; i++) {
+          const ry = railYs[i];
+          // Base cool twilight steel
+          ctx.fillStyle = "#64748B";
+          ctx.fillRect(-20, ry - 4, W + 40, 8);
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 2.5;
+          ctx.strokeRect(-20, ry - 4, W + 40, 8);
+
+          // Top specular gleam (shifts from magenta-cyan to bright gold as train passes)
+          ctx.fillStyle = trainPassGlow > 0.05 ? GOLD_WARM : "#93C5FD";
+          ctx.globalAlpha = 0.55 + trainPassGlow * 0.45;
+          ctx.fillRect(-20, ry - 3, W + 40, 3);
+          ctx.globalAlpha = 1;
+        }
+
+        // Overhead Catenary Utility Poles & Swaying Power Wires
+        const poleXs = [155, 895];
+        const wireSway = Math.sin(phase * 2) * 7;
+        for (let p = 0; p < poleXs.length; p++) {
+          const px = poleXs[p];
+          // Main steel lattice pole
+          ctx.fillStyle = NAVY_SHADOW;
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 4;
+          ctx.fillRect(px - 10, 260, 20, trackTopY - 260);
+          ctx.strokeRect(px - 10, 260, 20, trackTopY - 260);
+
+          // Cross-arm bracket extending over tracks
+          ctx.fillStyle = NAVY_MID;
+          ctx.beginPath();
+          ctx.moveTo(px - 16, 460);
+          ctx.lineTo(px + 95, 460);
+          ctx.lineTo(px + 95, 474);
+          ctx.lineTo(px - 16, 474);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Diagonal support strut
+          ctx.beginPath();
+          ctx.moveTo(px + 10, 525);
+          ctx.lineTo(px + 72, 474);
+          ctx.stroke();
+        }
+
+        // Catenary power lines swaying softly in ocean breeze
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-40, 445);
+        ctx.quadraticCurveTo(155, 468, 525, 488 + wireSway);
+        ctx.quadraticCurveTo(895, 468, W + 40, 445);
+
+        ctx.moveTo(-40, 495);
+        ctx.quadraticCurveTo(155, 512, 525, 524 + wireSway * 0.8);
+        ctx.quadraticCurveTo(895, 512, W + 40, 495);
+        ctx.stroke();
+      }
+
+      // ============================================================
+      // 3. RETRO COMMUTER TRAIN (APPROACH, HIGH-SPEED PASS, RECEDE)
+      // ============================================================
+      function drawCommuterTrain(tau) {
+        // Timeline:
+        // 2.65s - 3.60s: Train approaches along coastal curve with twin headlights + anamorphic streaks
+        // 3.60s - 6.20s: Train streaks past platform at high speed with glowing golden windows
+        // 6.20s - 7.55s: Train recedes into twilight horizon with crimson tail lights
+
+        if (tau < 2.62 || tau > 7.58) return 0;
+
+        let passIntensity = 0;
+
+        // --- BEAT 2: APPROACHING TRAIN HEADLIGHTS ON COASTAL CURVE (2.62s -> 3.62s) ---
+        if (tau >= 2.62 && tau <= 3.65) {
+          const u = easeInCubic((tau - 2.62) / 1.0);
+          const tx = lerp(960, 650, u);
+          const ty = lerp(1195, 1280, u);
+          const sc = lerp(0.16, 1.05, u);
+
+          ctx.save();
+          ctx.translate(tx, ty);
+          ctx.scale(sc, sc);
+
+          // Front nose of classic 1995 Japanese commuter train (cream & coastal sky-blue livery)
+          ctx.fillStyle = TRAIN_CREAM_SHAD;
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.roundRect(-135, -240, 270, 240, [34, 34, 10, 10]);
+          ctx.fill();
+          ctx.stroke();
+
+          // Lit side edge of nose
+          ctx.fillStyle = TRAIN_CREAM;
+          ctx.beginPath();
+          ctx.roundRect(-125, -234, 175, 228, [30, 12, 6, 8]);
+          ctx.fill();
+
+          // Coastal blue horizontal livery band
+          ctx.fillStyle = TRAIN_TEAL;
+          ctx.fillRect(-133, -108, 266, 46);
+          ctx.strokeRect(-133, -108, 266, 46);
+
+          // Twin front cab windshields (hard-edge dark navy reflection)
+          ctx.fillStyle = INK;
+          ctx.beginPath();
+          ctx.roundRect(-108, -206, 94, 76, 10);
+          ctx.roundRect(14, -206, 94, 76, 10);
+          ctx.fill();
+
+          // Diagonal magenta-cyan cel glass sheen on windshields
+          ctx.fillStyle = "rgba(56, 189, 248, 0.35)";
+          ctx.beginPath();
+          ctx.moveTo(-98, -200);
+          ctx.lineTo(-65, -200);
+          ctx.lineTo(-92, -136);
+          ctx.lineTo(-104, -136);
+          ctx.closePath();
+          ctx.fill();
+
+          // Twin lower headlights
+          const hlPositions = [
+            [-84, -42],
+            [84, -42]
+          ];
+          for (const [hx, hy] of hlPositions) {
+            ctx.fillStyle = "#FFFFFF";
+            ctx.beginPath();
+            ctx.arc(hx, hy, 18, 0, TWO_PI);
+            ctx.fill();
+            ctx.stroke();
+          }
+
+          ctx.restore();
+
+          // Intense anamorphic headlight flares in world space
+          const flareAlpha = smoothstep(2.65, 3.1, tau) * (1 - smoothstep(3.52, 3.65, tau));
+          const flareSpan = lerp(240, 820, u);
+          drawAnamorphicFlare(
+            tx - 84 * sc,
+            ty - 42 * sc,
+            lerp(65, 210, u),
+            flareSpan,
+            flareAlpha,
+            GOLD_LIGHT,
+            "rgba(56, 189, 248, 0.72)"
+          );
+          drawAnamorphicFlare(
+            tx + 84 * sc,
+            ty - 42 * sc,
+            lerp(65, 210, u),
+            flareSpan,
+            flareAlpha,
+            GOLD_LIGHT,
+            "rgba(255, 77, 141, 0.65)"
+          );
+        }
+
+        // --- BEAT 3: HIGH-SPEED TRAIN STREAKING PAST PLATFORM (3.55s -> 6.25s) ---
+        if (tau >= 3.55 && tau <= 6.25) {
+          const u = (tau - 3.55) / 2.70;
+          passIntensity = smoothstep(3.55, 3.85, tau) * (1 - smoothstep(5.95, 6.25, tau));
+
+          // Multi-car train sweeps rapidly from right (+1600) to left (-3800)
+          const trainFrontX = lerp(1420, -3450, u);
+          const trainBaseY = 1326;
+          const carW = 920;
+          const carH = 345;
+          const carGap = 24;
+          const numCars = 4;
+
+          ctx.save();
+          // Subtle high-speed vibration
+          const vibY = Math.sin(tau * 55) * 2.5 * passIntensity;
+          ctx.translate(0, vibY);
+
+          for (let c = 0; c < numCars; c++) {
+            const cx = trainFrontX + c * (carW + carGap);
+            if (cx > W + 120 || cx + carW < -120) continue;
+
+            // Main car body (2-tone cel cream)
+            ctx.fillStyle = TRAIN_CREAM;
+            ctx.strokeStyle = INK;
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            if (c === 0) {
+              ctx.roundRect(cx, trainBaseY - carH, carW, carH, [42, 8, 6, 12]);
+            } else {
+              ctx.roundRect(cx, trainBaseY - carH, carW, carH, 8);
+            }
+            ctx.fill();
+            ctx.stroke();
+
+            // Lower cel-shaded shadow band along car skirt
+            ctx.fillStyle = TRAIN_CREAM_SHAD;
+            ctx.fillRect(cx + 4, trainBaseY - 78, carW - 8, 74);
+
+            // Coastal sky-blue & magenta retro stripe
+            ctx.fillStyle = TRAIN_TEAL;
+            ctx.fillRect(cx + 3, trainBaseY - 148, carW - 6, 54);
+            ctx.strokeRect(cx + 3, trainBaseY - 148, carW - 6, 54);
+
+            ctx.fillStyle = MAGENTA_GLOW;
+            ctx.fillRect(cx + 3, trainBaseY - 94, carW - 6, 14);
+
+            // Roofline AC units & pantograph silhouette
+            ctx.fillStyle = NAVY_MID;
+            ctx.fillRect(cx + 160, trainBaseY - carH - 22, 180, 22);
+            ctx.strokeRect(cx + 160, trainBaseY - carH - 22, 180, 22);
+            ctx.fillRect(cx + 560, trainBaseY - carH - 22, 180, 22);
+            ctx.strokeRect(cx + 560, trainBaseY - carH - 22, 180, 22);
+
+            // Glowing Golden Passenger Windows & Sliding Doors
+            const winSlots = [95, 220, 425, 550, 745];
+            for (let w = 0; w < winSlots.length; w++) {
+              const wx = cx + winSlots[w];
+              const wy = trainBaseY - 292;
+              const ww = 104;
+              const wh = 114;
+
+              // Warm golden interior glow
+              const wGrad = ctx.createLinearGradient(wx, wy, wx, wy + wh);
+              wGrad.addColorStop(0, "#FFFBEB");
+              wGrad.addColorStop(0.55, GOLD_LIGHT);
+              wGrad.addColorStop(1, GOLD_WARM);
+              ctx.fillStyle = wGrad;
+              ctx.beginPath();
+              ctx.roundRect(wx, wy, ww, wh, 12);
+              ctx.fill();
+
+              // Silhouette of seated passengers inside warm lit windows
+              if ((c + w) % 2 === 0) {
+                ctx.fillStyle = "rgba(22, 27, 51, 0.42)";
+                ctx.beginPath();
+                ctx.arc(wx + ww * 0.48, wy + 52, 16, 0, TWO_PI);
+                ctx.roundRect(wx + ww * 0.24, wy + 70, ww * 0.48, 44, [12, 12, 0, 0]);
+                ctx.fill();
+              }
+
+              ctx.strokeStyle = INK;
+              ctx.lineWidth = 4.5;
+              ctx.beginPath();
+              ctx.roundRect(wx, wy, ww, wh, 12);
+              ctx.stroke();
+            }
+
+            // Sliding passenger doors
+            const doorSlots = [338, 662];
+            for (let d = 0; d < doorSlots.length; d++) {
+              const dx = cx + doorSlots[d];
+              const dy = trainBaseY - 296;
+              ctx.fillStyle = TRAIN_CREAM_SHAD;
+              ctx.strokeStyle = INK;
+              ctx.lineWidth = 4;
+              ctx.fillRect(dx, dy, 72, 245);
+              ctx.strokeRect(dx, dy, 72, 245);
+
+              // Door glass pane
+              ctx.fillStyle = GOLD_LIGHT;
+              ctx.fillRect(dx + 12, dy + 16, 48, 96);
+              ctx.strokeRect(dx + 12, dy + 16, 48, 96);
+            }
+
+            // Leading headlight on Car 0 or Crimson Tail Lights on last Car 3
+            if (c === 0) {
+              ctx.fillStyle = "#FFFFFF";
+              ctx.beginPath();
+              ctx.arc(cx + 28, trainBaseY - 52, 16, 0, TWO_PI);
+              ctx.fill();
+              ctx.stroke();
+            }
+            if (c === numCars - 1) {
+              const tailX = cx + carW - 28;
+              const tailY = trainBaseY - 52;
+              ctx.fillStyle = CRIMSON_SIGNAL;
+              ctx.beginPath();
+              ctx.arc(tailX, tailY, 15, 0, TWO_PI);
+              ctx.fill();
+              ctx.stroke();
+            }
+          }
+
+          // Golden light spill cast onto the tracks beneath the passing train
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          const trackGlow = ctx.createLinearGradient(0, trainBaseY - 20, 0, trainBaseY + 75);
+          trackGlow.addColorStop(0, `rgba(253, 230, 138, ${(0.36 * passIntensity).toFixed(3)})`);
+          trackGlow.addColorStop(1, "rgba(251, 191, 36, 0)");
+          ctx.fillStyle = trackGlow;
+          ctx.fillRect(0, trainBaseY - 20, W, 95);
+          ctx.restore();
+
+          ctx.restore();
+        }
+
+        // --- BEAT 4: RECEDING TRAIN TOWARD STARLIT HORIZON (6.15s -> 7.55s) ---
+        if (tau >= 6.15 && tau <= 7.55) {
+          const u = easeOutCubic((tau - 6.15) / 1.4);
+          const rx = lerp(280, 140, u);
+          const ry = lerp(1265, 1185, u);
+          const sc = lerp(0.55, 0.08, u);
+          const fade = 1 - smoothstep(7.1, 7.55, tau);
+
+          ctx.save();
+          ctx.globalAlpha = fade;
+          ctx.translate(rx, ry);
+          ctx.scale(sc, sc);
+
+          // Rear end of commuter train receding along coastal curve
+          ctx.fillStyle = NAVY_SHADOW;
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.roundRect(-120, -220, 240, 220, [28, 28, 8, 8]);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = TRAIN_TEAL_SHAD;
+          ctx.fillRect(-118, -98, 236, 40);
+
+          // Twin glowing crimson tail lights
+          ctx.fillStyle = CRIMSON_SIGNAL;
+          ctx.beginPath();
+          ctx.arc(-74, -38, 16, 0, TWO_PI);
+          ctx.arc(74, -38, 16, 0, TWO_PI);
+          ctx.fill();
+
+          ctx.restore();
+
+          // Crimson anamorphic tail-light glints receding into dusk
+          const tailGlow = (1 - u * 0.65) * fade;
+          drawAnamorphicFlare(
+            rx - 74 * sc,
+            ry - 38 * sc,
+            lerp(95, 28, u),
+            lerp(360, 90, u),
+            tailGlow,
+            "#FDA4AF",
+            "rgba(255, 42, 85, 0.72)"
+          );
+          drawAnamorphicFlare(
+            rx + 74 * sc,
+            ry - 38 * sc,
+            lerp(95, 28, u),
+            lerp(360, 90, u),
+            tailGlow,
+            "#FDA4AF",
+            "rgba(255, 42, 85, 0.72)"
+          );
+        }
+
+        return passIntensity;
+      }
+
+      // ============================================================
+      // 4. SEASIDE STATION PLATFORM, CROSSING SIGNAL & FACELESS COMMUTER
+      // ============================================================
+      function drawStationPlatformAndCommuter(tau, st12, trainPassGlow) {
+        const platTopY = 1412;
+
+        // 1. Station Platform Concrete Deck & Yellow Tactile Safety Line
+        const deckGrad = ctx.createLinearGradient(0, platTopY, 0, H);
+        deckGrad.addColorStop(0, "#334155");
+        deckGrad.addColorStop(0.25, NAVY_MID);
+        deckGrad.addColorStop(1, INK);
+        ctx.fillStyle = deckGrad;
+        ctx.fillRect(-20, platTopY, W + 40, H - platTopY + 20);
+
+        // Warm golden reflection cast across platform edge during train pass
+        if (trainPassGlow > 0.01) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          const pGlow = ctx.createLinearGradient(0, platTopY, 0, platTopY + 180);
+          pGlow.addColorStop(0, `rgba(253, 230, 138, ${(0.28 * trainPassGlow).toFixed(3)})`);
+          pGlow.addColorStop(1, "rgba(251, 191, 36, 0)");
+          ctx.fillStyle = pGlow;
+          ctx.fillRect(-20, platTopY, W + 40, 180);
+          ctx.restore();
+        }
+
+        // White concrete platform coping edge
+        ctx.fillStyle = trainPassGlow > 0.1 ? GOLD_LIGHT : "#CBD5E1";
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 4.5;
+        ctx.fillRect(-20, platTopY, W + 40, 26);
+        ctx.strokeRect(-20, platTopY, W + 40, 26);
+
+        // Yellow tactile warning paving strip
+        ctx.fillStyle = "#FACC15";
+        ctx.fillRect(-20, platTopY + 46, W + 40, 28);
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3;
+        ctx.strokeRect(-20, platTopY + 46, W + 40, 28);
+        // Tactile dot bumps
+        ctx.fillStyle = "#CA8A04";
+        for (let bx = 12; bx < W; bx += 28) {
+          ctx.beginPath();
+          ctx.arc(bx, platTopY + 55, 3, 0, TWO_PI);
+          ctx.arc(bx + 14, platTopY + 65, 3, 0, TWO_PI);
+          ctx.fill();
+        }
+
+        // 2. Retro Japanese Seaside Station Signpost & Wooden Bench (Left-Mid Platform)
+        const signX = 215;
+        const signBaseY = platTopY + 150;
+
+        // Twin steel sign legs
+        ctx.fillStyle = NAVY_SHADOW;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 4;
+        ctx.fillRect(signX - 75, signBaseY - 290, 12, 290);
+        ctx.strokeRect(signX - 75, signBaseY - 290, 12, 290);
+        ctx.fillRect(signX + 63, signBaseY - 290, 12, 290);
+        ctx.strokeRect(signX + 63, signBaseY - 290, 12, 290);
+
+        // Enamel station signboard
+        ctx.fillStyle = CEL_WHITE;
+        ctx.beginPath();
+        ctx.roundRect(signX - 108, signBaseY - 360, 216, 108, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        // Coastal blue header stripe on station sign
+        ctx.fillStyle = SEA_DEEP;
+        ctx.fillRect(signX - 105, signBaseY - 357, 210, 26);
+        // Bottom directional arrow bar
+        ctx.fillStyle = MAGENTA_GLOW;
+        ctx.fillRect(signX - 92, signBaseY - 278, 184, 12);
+
+        // Minimalist retro bench beneath sign
+        ctx.fillStyle = "#92400E";
+        ctx.fillRect(signX - 125, signBaseY - 68, 250, 18);
+        ctx.strokeRect(signX - 125, signBaseY - 68, 250, 18);
+        ctx.fillStyle = "#B45309";
+        ctx.fillRect(signX - 125, signBaseY - 112, 250, 22);
+        ctx.strokeRect(signX - 125, signBaseY - 112, 250, 22);
+        // Bench legs
+        ctx.fillStyle = INK;
+        ctx.fillRect(signX - 105, signBaseY - 50, 14, 50);
+        ctx.fillRect(signX + 91, signBaseY - 50, 14, 50);
+
+        // 3. Railway Crossing Warning Signal Post with Alternating Blinking Red Lamps (Right Platform)
+        const sigX = 885;
+        const sigBaseY = platTopY + 135;
+
+        // Yellow-and-black striped warning post
+        ctx.fillStyle = "#FACC15";
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 4.5;
+        ctx.fillRect(sigX - 14, sigBaseY - 470, 28, 470);
+        ctx.strokeRect(sigX - 14, sigBaseY - 470, 28, 470);
+        ctx.fillStyle = INK;
+        for (let sy = sigBaseY - 440; sy < sigBaseY - 20; sy += 56) {
+          ctx.beginPath();
+          ctx.moveTo(sigX - 14, sy);
+          ctx.lineTo(sigX + 14, sy + 24);
+          ctx.lineTo(sigX + 14, sy + 44);
+          ctx.lineTo(sigX - 14, sy + 20);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Crossbuck "X" sign at top of post
+        ctx.save();
+        ctx.translate(sigX, sigBaseY - 430);
+        for (const ang of [-0.48, 0.48]) {
+          ctx.save();
+          ctx.rotate(ang);
+          ctx.fillStyle = CEL_WHITE;
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 4;
+          ctx.fillRect(-78, -14, 156, 28);
+          ctx.strokeRect(-78, -14, 156, 28);
+          ctx.restore();
+        }
+        ctx.restore();
+
+        // Twin Signal Lamp Housing
+        ctx.fillStyle = INK;
+        ctx.beginPath();
+        ctx.roundRect(sigX - 76, sigBaseY - 348, 152, 68, 22);
+        ctx.fill();
+
+        // Blinking logic: active alternating crimson flashes from 2.4s to 6.3s (and subtle standby pulse)
+        const signalActive = tau >= 2.35 && tau <= 6.35;
+        const blinkStep = Math.floor(tau * 6) % 2;
+        const leftLampOn = signalActive && blinkStep === 0;
+        const rightLampOn = signalActive && blinkStep === 1;
+
+        const lamps = [
+          { x: sigX - 38, y: sigBaseY - 314, on: leftLampOn },
+          { x: sigX + 38, y: sigBaseY - 314, on: rightLampOn }
+        ];
+        for (let l = 0; l < lamps.length; l++) {
+          const lp = lamps[l];
+          ctx.fillStyle = lp.on ? CRIMSON_SIGNAL : "#451A2B";
+          ctx.beginPath();
+          ctx.arc(lp.x, lp.y, 22, 0, TWO_PI);
+          ctx.fill();
+          ctx.strokeStyle = "#334155";
+          ctx.lineWidth = 3;
+          ctx.stroke();
+
+          if (lp.on) {
+            drawAnamorphicFlare(
+              lp.x,
+              lp.y,
+              115,
+              320,
+              0.95,
+              "#FDA4AF",
+              "rgba(255, 42, 85, 0.8)"
+            );
+          }
+        }
+
+        // 4. STRICTLY FACELESS YOUNG COMMUTER (12fps Anime Cloth & Hair Rhythm)
+        drawFacelessCommuter(565, platTopY + 195, st12, trainPassGlow);
+      }
+
+      function drawFacelessCommuter(x, y, st12, trainPassGlow) {
+        // 12fps stepped anime wind cycle (exact integer cycles over 8 seconds)
+        const windPhase = (st12 / END) * TWO_PI * 6;
+        // Wind gusts stronger during high-speed train pass (3.6s - 6.2s)
+        const gustBoost = 1 + trainPassGlow * 1.35;
+        const headBob = Math.sin(windPhase * 0.5) * 2.5;
+        const scarfWave1 = Math.sin(windPhase) * 26 * gustBoost;
+        const scarfWave2 = Math.cos(windPhase * 1.5 - 0.6) * 34 * gustBoost;
+        const coatFlutter = Math.sin(windPhase + 0.8) * 18 * gustBoost;
+
+        ctx.save();
+        ctx.translate(x, y);
+
+        // Ground contact shadow on platform
+        ctx.fillStyle = "rgba(10, 13, 24, 0.55)";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 78, 18, 0, 0, TWO_PI);
+        ctx.fill();
+
+        // Warm rim highlight color from sunset / passing train windows
+        const rimColor = trainPassGlow > 0.15 ? GOLD_LIGHT : MAGENTA_GLOW;
+
+        // --- LEGS & LOAFERS (Standing looking out toward sea & passing train) ---
+        ctx.fillStyle = NAVY_SHADOW;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 4;
+        // Left leg
+        ctx.beginPath();
+        ctx.moveTo(-26, -155);
+        ctx.lineTo(-4, -155);
+        ctx.lineTo(-10, -14);
+        ctx.lineTo(-32, -14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Right leg
+        ctx.beginPath();
+        ctx.moveTo(4, -155);
+        ctx.lineTo(28, -155);
+        ctx.lineTo(34, -14);
+        ctx.lineTo(10, -14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Shoes
+        ctx.fillStyle = INK;
+        ctx.beginPath();
+        ctx.roundRect(-38, -18, 34, 18, 8);
+        ctx.roundRect(6, -18, 36, 18, 8);
+        ctx.fill();
+
+        // --- FLOWING 12FPS SCARF TAILS (Billowing to the left in ocean wind) ---
+        ctx.save();
+        ctx.translate(-12, -296 + headBob);
+
+        // Back scarf tail
+        ctx.fillStyle = MAGENTA_DEEP;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.bezierCurveTo(
+          -75, -18 + scarfWave1 * 0.7,
+          -155, 22 + scarfWave2 * 0.8,
+          -225 - trainPassGlow * 45, -8 + scarfWave1
+        );
+        ctx.lineTo(-218 - trainPassGlow * 45, 24 + scarfWave1);
+        ctx.bezierCurveTo(
+          -148, 52 + scarfWave2 * 0.8,
+          -68, 12 + scarfWave1 * 0.7,
+          0, 24
+        );
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Front scarf tail with sunlit magenta/gold top rim
+        ctx.fillStyle = MAGENTA_GLOW;
+        ctx.beginPath();
+        ctx.moveTo(6, 4);
+        ctx.bezierCurveTo(
+          -85, -34 + scarfWave1,
+          -175, 14 + scarfWave2,
+          -255 - trainPassGlow * 55, -24 + scarfWave1 * 1.1
+        );
+        ctx.lineTo(-246 - trainPassGlow * 55, 12 + scarfWave1 * 1.1);
+        ctx.bezierCurveTo(
+          -165, 48 + scarfWave2,
+          -78, 4 + scarfWave1,
+          4, 30
+        );
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Crisp 2-tone cel highlight along top edge of scarf
+        ctx.strokeStyle = rimColor;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(2, 6);
+        ctx.bezierCurveTo(
+          -85, -31 + scarfWave1,
+          -175, 17 + scarfWave2,
+          -252 - trainPassGlow * 55, -21 + scarfWave1 * 1.1
+        );
+        ctx.stroke();
+        ctx.restore();
+
+        // --- OPEN SCHOOL/CASUAL JACKET TORSO WITH WIND-FLUTTERING HEM ---
+        ctx.save();
+        ctx.translate(0, headBob);
+
+        // Main dark navy jacket silhouette
+        ctx.fillStyle = NAVY_SHADOW;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.moveTo(-34, -296);
+        ctx.lineTo(34, -296);
+        ctx.lineTo(46 + coatFlutter * 0.35, -148);
+        ctx.quadraticCurveTo(0, -142 + coatFlutter * 0.25, -52 - coatFlutter * 0.85, -144 + coatFlutter * 0.3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Hard-edge cel sunlit highlight along right shoulder & jacket edge facing sunset/train
+        ctx.fillStyle = rimColor;
+        ctx.beginPath();
+        ctx.moveTo(24, -294);
+        ctx.lineTo(34, -294);
+        ctx.lineTo(44 + coatFlutter * 0.35, -150);
+        ctx.lineTo(32 + coatFlutter * 0.3, -150);
+        ctx.closePath();
+        ctx.fill();
+
+        // Shoulder strap of commuter bag across chest
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        ctx.moveTo(-26, -294);
+        ctx.lineTo(32, -172);
+        ctx.stroke();
+        ctx.strokeStyle = "#64748B";
+        ctx.lineWidth = 5;
+        ctx.stroke();
+
+        // Left arm relaxed by side, right hand resting gently on bag strap
+        ctx.fillStyle = NAVY_SHADOW;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(-34, -290);
+        ctx.quadraticCurveTo(-52 - coatFlutter * 0.3, -225, -42 - coatFlutter * 0.4, -168);
+        ctx.lineTo(-26 - coatFlutter * 0.3, -168);
+        ctx.quadraticCurveTo(-32, -225, -24, -284);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Right arm bent holding bag strap
+        ctx.beginPath();
+        ctx.moveTo(32, -290);
+        ctx.quadraticCurveTo(54, -245, 22, -214);
+        ctx.lineTo(14, -228);
+        ctx.quadraticCurveTo(36, -248, 22, -284);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Wrapped scarf collar around neck
+        ctx.fillStyle = MAGENTA_GLOW;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.roundRect(-26, -310, 52, 24, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        // --- STRICTLY FACELESS HEAD & WIND-SWEPT HAIR (ZERO EYES, NOSE, OR MOUTH) ---
+        ctx.save();
+        ctx.translate(2, -342);
+        ctx.rotate(-0.05 + Math.sin(windPhase * 0.5) * 0.025);
+
+        // Smooth completely featureless face contour (warm twilight skin tone with cel shadow)
+        ctx.fillStyle = "#F5D0C5";
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(4, 2, 24, 30, -0.08, 0, TWO_PI);
+        ctx.fill();
+
+        // Hard-edge cel shadow over left half of smooth faceless head (NO eyes/nose/mouth)
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(4, 2, 24, 30, -0.08, 0, TWO_PI);
+        ctx.clip();
+        ctx.fillStyle = "#C08497";
+        ctx.fillRect(-26, -32, 32, 68);
+        ctx.restore();
+
+        // Re-stroke clean head outline
+        ctx.beginPath();
+        ctx.ellipse(4, 2, 24, 30, -0.08, 0, TWO_PI);
+        ctx.stroke();
+
+        // Wind-tousled 1995 anime hair silhouette (dark navy-indigo with magenta-gold rim light)
+        const hairFlutter = Math.sin(windPhase + 0.4) * 7 * gustBoost;
+        ctx.fillStyle = INK;
+        ctx.beginPath();
+        ctx.moveTo(26, -8);
+        ctx.quadraticCurveTo(32, -36, 0, -38);
+        ctx.quadraticCurveTo(-34, -36, -36, -4);
+        ctx.quadraticCurveTo(-44 - hairFlutter, 16, -26 - hairFlutter * 0.6, 26);
+        ctx.quadraticCurveTo(-18, 12, -16, -4);
+        ctx.quadraticCurveTo(-4, -14, 14, -14);
+        ctx.quadraticCurveTo(22, -12, 26, -8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Cel rim highlight strand on crown of hair
+        ctx.strokeStyle = rimColor;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, -4, 32, -Math.PI * 0.72, -Math.PI * 0.12);
+        ctx.stroke();
+
+        ctx.restore(); // end head
+        ctx.restore(); // end torso
+        ctx.restore(); // end commuter
+      }
+
+      // ============================================================
+      // 5. DRIFTING SAKURA & TWILIGHT WIND PETALS (12FPS STEPPED RHYTHM)
+      // ============================================================
+      function drawWindPetals(st12, trainPassGlow) {
+        const uLoop = st12 / END;
+        const gustScale = 1 + trainPassGlow * 1.4;
+
+        ctx.save();
+        for (let i = 0; i < windPetals.length; i++) {
+          const p = windPetals[i];
+          // Seamless periodic wrap across screen over 8 seconds
+          const rawX = p.x0 + p.vx * END * uLoop * gustScale;
+          const x = (((rawX + 120) % (W + 240)) + (W + 240)) % (W + 240) - 120;
+          const rawY = p.y0 + p.vy * END * uLoop + Math.sin(uLoop * TWO_PI * 3 + p.phase) * 28;
+          const y = (((rawY - 340) % 1320) + 1320) % 1320 + 340;
+          const rot = p.rot0 + uLoop * TWO_PI * Math.round(p.rotSpeed);
+
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(rot);
+
+          ctx.fillStyle = p.isGold ? GOLD_LIGHT : "#FBCFE8";
+          ctx.strokeStyle = p.isGold ? GOLD_WARM : MAGENTA_GLOW;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(0, -p.size);
+          ctx.quadraticCurveTo(p.size * 0.85, 0, 0, p.size);
+          ctx.quadraticCurveTo(-p.size * 0.85, 0, 0, -p.size);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      // ============================================================
+      // 6. SHARP CEL ACTION SPEEDLINES & 1995 CELLULOID POST-PROCESS
+      // ============================================================
+      function drawCelSpeedlines(tau) {
+        // Active during 2.5s - 3.6s train approach & 3.6s - 6.0s high-speed pass
+        const appIn = smoothstep(2.45, 2.75, tau);
+        const passOut = 1 - smoothstep(5.85, 6.25, tau);
+        const alpha = clamp(appIn * passOut, 0, 1);
+
+        if (alpha <= 0.01) return;
+
+        const step24 = Math.floor(tau * 24);
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = alpha * 0.65;
+
+        for (let i = 0; i < celSpeedlines.length; i++) {
+          const sl = celSpeedlines[i];
+          const shift = ((step24 * 170 + sl.seed * 83) % (W + 400)) - 200;
+          const sx = sl.x - shift * 0.5;
+          ctx.strokeStyle = sl.isCyan ? SEA_CYAN : MAGENTA_GLOW;
+          ctx.lineWidth = sl.thick;
+          ctx.beginPath();
+          ctx.moveTo(sx, sl.y);
+          ctx.lineTo(sx + sl.len, sl.y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawCelluloidPostProcessing(trainPassGlow) {
+        // 1. Subtle 1995 celluloid grain overlay
+        if (grainPattern) {
+          ctx.save();
+          ctx.fillStyle = grainPattern;
+          ctx.fillRect(0, 0, W, H);
+          ctx.restore();
+        }
+
+        // 2. Warm halation & soft 90s film gate vignette
+        const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, 480, W * 0.5, H * 0.5, 1180);
+        vig.addColorStop(0, "rgba(255, 77, 141, 0)");
+        vig.addColorStop(0.75, `rgba(255, 77, 141, ${(0.05 + trainPassGlow * 0.06).toFixed(3)})`);
+        vig.addColorStop(1, "rgba(10, 13, 24, 0.46)");
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      // ============================================================
+      // MAIN PURE DETERMINISTIC RENDERER: window.drawFrame(t)
+      // ============================================================
+      function drawFrame(t) {
+        const tau = (((Number(t) || 0) % END) + END) % END;
+        // 12fps stepped anime rhythm for cloth, hair, water glints, and wind petals
+        const st12 = Math.floor(tau * 12) / 12;
+
+        // Subtle dynamic camera push-in during 2.5s - 3.6s approach, easing back smoothly by 8.0s
+        const zoomIn = easeInOutCubic(smoothstep(2.45, 3.45, tau));
+        const zoomOut = easeInOutCubic(smoothstep(6.2, 7.85, tau));
+        const camZoom = 1 + zoomIn * (1 - zoomOut) * 0.055;
+        const camPanX = -zoomIn * (1 - zoomOut) * 28;
+        const camPanY = -zoomIn * (1 - zoomOut) * 32;
+
+        ctx.clearRect(0, 0, W, H);
+
+        ctx.save();
+        ctx.translate(W * 0.5 + camPanX, H * 0.5 + camPanY);
+        ctx.scale(camZoom, camZoom);
+        ctx.translate(-W * 0.5, -H * 0.5);
+
+        // 1. Gouache twilight sky, stars & sparkling cyan sea
+        drawSkyAndCoastalSea(tau, st12);
+
+        // 2. Coastal seawall, steel rails & swaying catenary wires
+        const previewPassGlow = smoothstep(3.55, 3.85, tau) * (1 - smoothstep(5.95, 6.25, tau));
+        drawTracksAndCatenary(tau, previewPassGlow);
+
+        // 3. Retro commuter train (approaching headlights, high-speed golden pass, receding tail lights)
+        const trainPassGlow = drawCommuterTrain(tau);
+
+        // 4. Station platform, sign, bench, blinking red crossing lights & faceless commuter
+        drawStationPlatformAndCommuter(tau, st12, trainPassGlow);
+
+        // 5. Drifting wind & sakura petals at 12fps anime rhythm
+        drawWindPetals(st12, trainPassGlow);
+
+        // 6. Sharp cel speedlines framing the approach & high-speed pass
+        drawCelSpeedlines(tau);
+
+        ctx.restore();
+
+        // 7. 1995 celluloid grain, warm halation & film gate vignette
+        drawCelluloidPostProcessing(trainPassGlow);
+      }
+
+      // Mandatory technical contract exports
+      window.drawFrame = drawFrame;
+      window.END = END;
+      window.ready = Promise.resolve();
+
+      // Autoplay seamless loop via requestAnimationFrame
+      let startTime = null;
+      function loop(now) {
+        if (startTime === null) startTime = now;
+        const elapsed = ((now - startTime) / 1000) % END;
+        drawFrame(elapsed);
+        requestAnimationFrame(loop);
+      }
+
+      drawFrame(0);
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
