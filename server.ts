@@ -171,8 +171,6 @@ async function generateTextWithRetry(
         "anthropic/claude-3.5-sonnet",
         "anthropic/claude-3-5-sonnet",
         "deepseek/deepseek-chat",
-        "openai/gpt-4o",
-        "openai/gpt-4o-mini",
       ].filter((m, idx, arr) => Boolean(m) && arr.indexOf(m) === idx);
 
       const extractTextFromDataByteJson = (json: any): string => {
