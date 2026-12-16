@@ -111,7 +111,7 @@ async function generateTextWithRetry(
   
   if (effectiveDatabyteKey) {
     try {
-      const baseUrl = (process.env.DATABYTE_BASE_URL || "https://api.databyte.co.id/v1").replace(/\/+$/, "");
+      const baseUrl = (process.env.DATABYTE_BASE_URL || "https://ai.databyte.co.id/v1").replace(/\/+$/, "");
       const targetModel = process.env.DATABYTE_MODEL || "claude-3-5-sonnet";
       
       const messages: { role: string; content: string }[] = [];
