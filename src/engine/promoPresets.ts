@@ -231,6 +231,56 @@ export const PROMO_TEXT_STYLES: PromoTextStyle[] = [
 
 export const PROMO_SCRIPT_PRESETS: PromoScriptPreset[] = [
   {
+    id: "tutorial_semua_fitur",
+    name: "Tutorial Lengkap Semua Fitur GaloreMotion (30 Detik)",
+    badge: "Official Promo · 30 Detik",
+    description: "Panduan pemakaian lengkap Step 1-4: Racik Topik AI, Karakter Faceless, Suara Indonesia & SFX, 25+ Gaya 2D, dan Export 1080p.",
+    hookTitle: "Bikin video animasi modal 1 kalimat?",
+    hookSubtitle: "Semua fitur GaloreMotion.xyz siap pakai dalam 30 detik!",
+    typedTopic: "Cara bikin konten animasi harian tanpa syuting",
+    ctaBadge: "Coba Gratis di galoremotion.xyz",
+    closingSub: "Langsung di browser HP & Laptop · Tanpa install software berat.",
+    suggestedThemeId: "cyber_cyan",
+    suggestedTextStyleId: "jakarta_bold",
+    beats: [
+      {
+        id: "beat-1",
+        startSec: 0.2,
+        endSec: 4.2,
+        label: "Hook & Masalah (0–4 dtk)",
+        text: "Masih pusing bikin video animasi berjam-jam? Sekarang di GaloreMotion.xyz, modal satu kalimat langsung jadi!",
+      },
+      {
+        id: "beat-2",
+        startSec: 4.5,
+        endSec: 9.8,
+        label: "Step 1 · Ide & Karakter Faceless (4–10 dtk)",
+        text: "Langkah satu: Tulis topik apa saja, pilih karakter faceless, AI langsung racik konsep viral otomatis.",
+      },
+      {
+        id: "beat-3",
+        startSec: 10.1,
+        endSec: 15.2,
+        label: "Step 2 · Naskah Storyboard (10–15 dtk)",
+        text: "Langkah dua: Naskah per scene langsung terpecah rapi lengkap dengan narasi dan arahan visual animasi.",
+      },
+      {
+        id: "beat-4",
+        startSec: 15.5,
+        endSec: 20.8,
+        label: "Step 3 · Suara AI & SFX (15–21 dtk)",
+        text: "Langkah tiga: Sekali klik, suara narator Bahasa Indonesia dan sound effect swoosh klik terpasang otomatis.",
+      },
+      {
+        id: "beat-5",
+        startSec: 21.1,
+        endSec: 29.5,
+        label: "Step 4 · Gaya 2D & Export 1080p (21–30 dtk)",
+        text: "Pilih dari 25 lebih gaya visual estetik, lalu export Full HD 1080p tanpa watermark! Coba gratis di galoremotion.xyz.",
+      },
+    ],
+  },
+  {
     id: "demo_studio",
     name: "Demo Studio 4 Langkah",
     badge: "Default · Paling Jelas",

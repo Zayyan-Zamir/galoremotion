@@ -1,5 +1,5 @@
 import { ChangeEvent, useState } from "react";
-import { Crown, FileUp, Home, Loader2, Plus, Trash2, X } from "lucide-react";
+import { Crown, FileUp, Home, Loader2, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { MotionProject } from "../types/motion";
 import { parseImportedMotionJson } from "../utils/satsetImporter";
 import { MembershipTier } from "./LandingPage";
@@ -11,6 +11,7 @@ interface ProjectsDrawerProps {
   onClose: () => void;
   onSelectProject: (id: string) => void;
   onCreateProject: () => void;
+  onLoadPromoTemplate?: () => void;
   onImportProject?: (proj: MotionProject) => void;
   onDeleteProject: (id: string) => void;
   tier?: MembershipTier;
@@ -26,6 +27,7 @@ export function ProjectsDrawer({
   onClose,
   onSelectProject,
   onCreateProject,
+  onLoadPromoTemplate,
   onImportProject,
   onDeleteProject,
   tier = "member",
@@ -128,6 +130,20 @@ export function ProjectsDrawer({
               </label>
             )}
           </div>
+        )}
+
+        {onLoadPromoTemplate && (
+          <button
+            type="button"
+            onClick={() => {
+              onLoadPromoTemplate();
+              onClose();
+            }}
+            className="galore-btn mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl border-[#22ff88]/40 bg-[#061e14] px-3 py-2.5 text-xs font-extrabold text-[#22ff88] transition hover:border-[#22ff88] hover:bg-[#0b2f21] hover:shadow-[0_0_16px_rgba(34,255,136,0.22)]"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Muat Template: Promo GaloreMotion (30 dtk)
+          </button>
         )}
 
         {importError && (

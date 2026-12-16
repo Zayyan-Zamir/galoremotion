@@ -87,6 +87,13 @@ function isModelNotFoundError(err: unknown): boolean {
   return msg.includes("404") || msg.includes("NOT_FOUND") || msg.includes("not found");
 }
 
+function extractDataByteKey(req: Request): string {
+  const raw = String(req.get("x-databyte-key") || process.env.DATABYTE_API_KEY || "").trim();
+  if (!raw) return "";
+  if (!/^[\x21-\x7e]{12,200}$/.test(raw)) return "";
+  return raw;
+}
+
 function extractUserGeminiKey(req: Request): string {
   const raw = String(req.get("x-user-gemini-key") || "").trim();
   if (!raw) return "";
@@ -97,8 +104,56 @@ function extractUserGeminiKey(req: Request): string {
 
 async function generateTextWithRetry(
   params: Omit<Parameters<typeof ai.models.generateContent>[0], "model">,
-  customApiKey?: string
+  customApiKey?: string,
+  databyteKey?: string
 ) {
+  const effectiveDatabyteKey = databyteKey || (typeof window === "undefined" && process.env.DATABYTE_API_KEY ? process.env.DATABYTE_API_KEY.trim() : "");
+  
+  if (effectiveDatabyteKey) {
+    try {
+      const baseUrl = (process.env.DATABYTE_BASE_URL || "https://api.databyte.co.id/v1").replace(/\/+$/, "");
+      const targetModel = process.env.DATABYTE_MODEL || "claude-3-5-sonnet";
+      
+      const messages: { role: string; content: string }[] = [];
+      if (params.config?.systemInstruction) {
+        const sysText = typeof params.config.systemInstruction === "string" 
+          ? params.config.systemInstruction 
+          : (params.config.systemInstruction as { text?: string })?.text || JSON.stringify(params.config.systemInstruction);
+        messages.push({ role: "system", content: sysText });
+      }
+      messages.push({ role: "user", content: String(params.contents || "") });
+
+      const bodyPayload: Record<string, unknown> = {
+        model: targetModel,
+        messages,
+        temperature: 0.7,
+      };
+      if (params.config?.responseMimeType === "application/json") {
+        bodyPayload.response_format = { type: "json_object" };
+      }
+
+      const resp = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${effectiveDatabyteKey}`,
+        },
+        body: JSON.stringify(bodyPayload),
+        signal: AbortSignal.timeout(50000),
+      });
+
+      if (resp.ok) {
+        const json = (await resp.json()) as { choices?: { message?: { content?: string } }[] };
+        const textContent = json.choices?.[0]?.message?.content || "";
+        if (textContent) {
+          return { text: textContent };
+        }
+      }
+    } catch {
+      // Fallback to standard Google client if DataByte gateway request fails
+    }
+  }
+
   const client = customApiKey
     ? new GoogleGenAI({
         apiKey: customApiKey,

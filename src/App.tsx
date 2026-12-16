@@ -17,7 +17,7 @@ import { StepTopicIdeas } from "./components/StepTopicIdeas";
 import { TrialExpiredView } from "./components/TrialExpiredView";
 import { TrialLoginView } from "./components/TrialLoginView";
 import { UserProfileMenu } from "./components/UserProfileMenu";
-import { BUILTIN_STYLES, createBlankProject, resolveCharacterSpec } from "./data/presets";
+import { BUILTIN_STYLES, createBlankProject, createSampleProjects, resolveCharacterSpec } from "./data/presets";
 import { useAiTokenBalance } from "./utils/tokenStorage";
 import {
   auth,
@@ -107,6 +107,7 @@ const LANDING_LINKS: { href: string; label: string }[] = [
 ];
 
 const SEEDED_SAMPLE_IDS = new Set([
+  "proj-galoremotion-promo",
   "proj-pukis-umkm",
   "proj-fokus-pagi",
   "proj-fokus-5menit",
@@ -754,6 +755,33 @@ export default function App() {
     setStep(imported.scenes.length > 0 ? 4 : 1);
   };
 
+  const handleLoadPromoTemplate = () => {
+    userMutatedProjectsRef.current = true;
+    const promoSample = createSampleProjects().find((p) => p.id === "proj-galoremotion-promo");
+    if (!promoSample) return;
+
+    const canReplaceStarter =
+      projects.length === 1 &&
+      projects[0].scenes.length === 0 &&
+      !projects[0].topic.trim();
+
+    const targetId = canReplaceStarter ? projects[0].id : `proj-promo-${Date.now()}`;
+    const loadedProj: MotionProject = {
+      ...promoSample,
+      id: targetId,
+      updatedAt: Date.now(),
+    };
+
+    setProjects((prev) => {
+      if (canReplaceStarter) return [loadedProj];
+      return [loadedProj, ...prev.filter((p) => p.id !== targetId)];
+    });
+    setActiveProjectId(targetId);
+    setStep(4);
+    openStudioView(4);
+    setDrawerOpen(false);
+  };
+
   const handleDuplicateProject = () => {
     if (!activeProject || trialProjectLimitReached) {
       if (trialProjectLimitReached) setDrawerOpen(true);
@@ -1363,6 +1391,7 @@ export default function App() {
           openStudioView(found && found.scenes.length > 0 ? 4 : 1);
         }}
         onCreateProject={handleCreateProject}
+        onLoadPromoTemplate={handleLoadPromoTemplate}
         onImportProject={handleImportProject}
         onDeleteProject={handleDeleteProject}
         tier={tier}
