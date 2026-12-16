@@ -874,12 +874,58 @@ export function StepPreviewExport({
                     DataByte AI Gateway Aktif
                   </span>
                   <span className="rounded-md bg-[#22ff88]/20 px-1.5 py-0.5 text-[9px] font-extrabold text-[#22ff88]">
-                    Menggunakan .env Server
+                    {userGeminiKey ? "Key Browser Tersimpan" : "Menggunakan .env Server"}
                   </span>
                 </div>
                 <p className="mt-1 text-[10px] leading-relaxed text-[#cbd5e1]">
-                  Generate otomatis menggunakan API key DataByte yang dikonfigurasi di server (.env).
+                  Otomatis memakai API key DataByte dari <code>.env</code> server
+                  {userGeminiKey ? " (di-override oleh key browser tersimpan)" : ""}.
                 </p>
+
+                <div className="mt-2 pt-2 border-t border-[#22ff88]/20">
+                  <button
+                    type="button"
+                    onClick={() => setShowUserGeminiKey((prev) => !prev)}
+                    className="inline-flex items-center gap-1 text-[9px] font-bold text-[#22ff88] hover:underline"
+                  >
+                    <KeyRound className="h-2.5 w-2.5" />
+                    <span>{showUserGeminiKey ? "Sembunyikan input key browser" : "Atur Key DataByte di browser (opsional)"}</span>
+                  </button>
+
+                  {showUserGeminiKey && (
+                    <div className="mt-1.5 space-y-1.5">
+                      <div className="flex gap-1">
+                        <input
+                          type="password"
+                          value={userGeminiKeyDraft}
+                          onChange={(e) => setUserGeminiKeyDraft(e.target.value)}
+                          placeholder="sk-db-..."
+                          className="flex-1 rounded-md border border-white/20 bg-[#070912] px-2 py-1 text-[10px] text-white placeholder-white/30 focus:border-[#22ff88] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSaveUserGeminiKey}
+                          className="rounded-md bg-[#22ff88] px-2 py-1 text-[9px] font-extrabold text-[#060913] hover:brightness-110"
+                        >
+                          Simpan
+                        </button>
+                        {userGeminiKey && (
+                          <button
+                            type="button"
+                            onClick={handleClearUserGeminiKey}
+                            className="rounded-md bg-white/10 px-1.5 py-1 text-[9px] font-bold text-[#f87171] hover:bg-white/20"
+                            title="Hapus key browser"
+                          >
+                            Hapus
+                          </button>
+                        )}
+                      </div>
+                      {userGeminiKeySavedFlash && (
+                        <p className="text-[9px] font-bold text-[#22ff88]">Key berhasil disimpan di browser!</p>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 

@@ -107,43 +107,127 @@ async function generateTextWithRetry(
   customApiKey?: string,
   databyteKey?: string
 ) {
-  const effectiveDatabyteKey = databyteKey || (typeof window === "undefined" && process.env.DATABYTE_API_KEY ? process.env.DATABYTE_API_KEY.trim() : "");
-  
+  const effectiveDatabyteKey =
+    databyteKey ||
+    (typeof window === "undefined" && process.env.DATABYTE_API_KEY
+      ? process.env.DATABYTE_API_KEY.trim()
+      : "");
+
   if (effectiveDatabyteKey) {
     try {
-      let baseUrl = (process.env.DATABYTE_BASE_URL || "https://ai.databyte.co.id/v1").replace(/\/+$/, "");
+      let baseUrl = (process.env.DATABYTE_BASE_URL || "https://ai.databyte.co.id/v1")
+        .trim()
+        .replace(/\/+$/, "");
       if (baseUrl.includes("api.databyte.co.id")) {
         baseUrl = baseUrl.replace("api.databyte.co.id", "ai.databyte.co.id");
       }
-      let targetModel = (process.env.DATABYTE_MODEL || "anthropic/claude-sonnet-5.5").trim();
-      if (targetModel.includes("3.7") || targetModel.includes("3-5") || targetModel.includes("3.5")) {
-        targetModel = "anthropic/claude-sonnet-5.5";
+      if (baseUrl.endsWith("/chat/completions")) {
+        baseUrl = baseUrl.replace(/\/chat\/completions$/, "");
       }
-      
+      if (!baseUrl.endsWith("/v1") && !baseUrl.includes("/v1/")) {
+        baseUrl = `${baseUrl}/v1`;
+      }
+
+      let configuredModel = (process.env.DATABYTE_MODEL || "anthropic/claude-3.7-sonnet").trim();
+      // Perbaiki nama model fiktif jika sebelumnya sempat tersimpan atau salah ketik
+      if (
+        configuredModel.includes("sonnet-5.5") ||
+        configuredModel.includes("haiku-5.5") ||
+        configuredModel.includes("claude-5") ||
+        !configuredModel
+      ) {
+        configuredModel = "anthropic/claude-3.7-sonnet";
+      }
+
       const messages: { role: string; content: string }[] = [];
+      let sysInstructionText = "";
       if (params.config?.systemInstruction) {
-        const sysText = typeof params.config.systemInstruction === "string" 
-          ? params.config.systemInstruction 
-          : (params.config.systemInstruction as { text?: string })?.text || JSON.stringify(params.config.systemInstruction);
-        messages.push({ role: "system", content: sysText });
+        sysInstructionText =
+          typeof params.config.systemInstruction === "string"
+            ? params.config.systemInstruction
+            : (params.config.systemInstruction as { text?: string })?.text ||
+              JSON.stringify(params.config.systemInstruction);
+        messages.push({ role: "system", content: sysInstructionText });
       }
       messages.push({ role: "user", content: String(params.contents || "") });
 
       const bodyPayload: Record<string, unknown> = {
-        model: targetModel,
+        model: configuredModel,
         messages,
         temperature: 0.7,
+        max_tokens: 8192,
       };
+      if (sysInstructionText) {
+        bodyPayload.system = sysInstructionText;
+      }
       if (params.config?.responseMimeType === "application/json") {
         bodyPayload.response_format = { type: "json_object" };
       }
 
       const candidateModels = [
-        targetModel,
-        "anthropic/claude-sonnet-5.5",
-        "anthropic/claude-sonnet-5",
-        "anthropic/claude-haiku-5.5",
-      ].filter((m, idx, arr) => arr.indexOf(m) === idx);
+        configuredModel,
+        "anthropic/claude-3.7-sonnet",
+        "anthropic/claude-3-7-sonnet",
+        "anthropic/claude-3.5-sonnet",
+        "anthropic/claude-3-5-sonnet",
+        "deepseek/deepseek-chat",
+        "openai/gpt-4o",
+        "openai/gpt-4o-mini",
+      ].filter((m, idx, arr) => Boolean(m) && arr.indexOf(m) === idx);
+
+      const extractTextFromDataByteJson = (json: any): string => {
+        if (!json) return "";
+        if (json.error) {
+          const detail =
+            typeof json.error === "string"
+              ? json.error
+              : json.error?.message || JSON.stringify(json.error);
+          throw new Error(`DataByte API Error: ${detail}`);
+        }
+        if (json.code && json.code !== 200 && json.message && !json.choices && !json.content) {
+          throw new Error(`DataByte API Error (${json.code}): ${json.message}`);
+        }
+
+        // 1. OpenAI chat standard: choices[0].message.content
+        const choice = json.choices?.[0];
+        if (choice?.message) {
+          const content = choice.message.content;
+          if (typeof content === "string" && content.trim()) {
+            return content;
+          }
+          if (Array.isArray(content)) {
+            const joined = content
+              .map((c: any) => (typeof c === "string" ? c : c?.text || ""))
+              .filter(Boolean)
+              .join("");
+            if (joined.trim()) return joined;
+          }
+          if (typeof choice.message.text === "string" && choice.message.text.trim()) {
+            return choice.message.text;
+          }
+        }
+
+        // 2. OpenAI completion format: choices[0].text
+        if (typeof choice?.text === "string" && choice.text.trim()) {
+          return choice.text;
+        }
+
+        // 3. Anthropic native format: content array
+        if (Array.isArray(json.content)) {
+          const joined = json.content
+            .map((c: any) => (typeof c === "string" ? c : c?.text || ""))
+            .filter(Boolean)
+            .join("");
+          if (joined.trim()) return joined;
+        }
+
+        // 4. Direct text fields
+        if (typeof json.text === "string" && json.text.trim()) return json.text;
+        if (typeof json.response === "string" && json.response.trim()) return json.response;
+        if (typeof json.output === "string" && json.output.trim()) return json.output;
+
+        return "";
+      };
 
       let lastDataByteErr = "";
       for (const modelToTry of candidateModels) {
@@ -155,19 +239,53 @@ async function generateTextWithRetry(
             Authorization: `Bearer ${effectiveDatabyteKey}`,
           },
           body: JSON.stringify(bodyPayload),
-          signal: AbortSignal.timeout(60000),
+          signal: AbortSignal.timeout(90000),
         });
 
         if (resp.ok) {
-          const json = (await resp.json()) as { choices?: { message?: { content?: string } }[] };
-          const textContent = json.choices?.[0]?.message?.content || "";
-          if (textContent) {
-            return { text: textContent };
+          const rawBody = await resp.text();
+          let json: any = null;
+          try {
+            json = JSON.parse(rawBody);
+          } catch {
+            if (rawBody && rawBody.includes("// ===== SCENE")) {
+              return { text: rawBody };
+            }
+          }
+
+          if (json) {
+            const extracted = extractTextFromDataByteJson(json);
+            if (extracted) {
+              return { text: extracted };
+            }
+            const refusal = json.choices?.[0]?.message?.refusal;
+            if (refusal) {
+              throw new Error(`DataByte menolak respons: ${refusal}`);
+            }
+            const finishReason = json.choices?.[0]?.finish_reason;
+            lastDataByteErr = `DataByte respons kosong (finish_reason: ${finishReason || "unknown"}). JSON: ${rawBody.slice(0, 200)}`;
+          } else {
+            lastDataByteErr = `DataByte respons bukan JSON: ${rawBody.slice(0, 200)}`;
           }
         } else {
           const errBody = await resp.text();
-          lastDataByteErr = `DataByte API Error (${resp.status}): ${errBody.slice(0, 300)}`;
-          if (resp.status === 404 && errBody.includes("model_not_found")) {
+          let detail = errBody;
+          try {
+            const errJson = JSON.parse(errBody);
+            detail = errJson?.error?.message || errJson?.message || errBody;
+          } catch {
+            // raw text
+          }
+          lastDataByteErr = `DataByte API Error (${resp.status}): ${detail.slice(0, 300)}`;
+          const isModelNotFound =
+            resp.status === 404 ||
+            errBody.includes("model_not_found") ||
+            errBody.includes("does not exist") ||
+            errBody.includes("The model") ||
+            errBody.includes("not found");
+
+          if (isModelNotFound) {
+            console.warn(`[DataByte] Model ${modelToTry} tidak ditemukan (404), mencoba alternatif...`);
             continue;
           }
           console.error("DataByte API Error Response:", resp.status, errBody);
@@ -178,8 +296,10 @@ async function generateTextWithRetry(
     } catch (err) {
       console.error("DataByte fetch failed exception:", err);
       const errMsg = err instanceof Error ? err.message : String(err);
-      if (errMsg.includes("fetch failed")) {
-        throw new Error(`DataByte API Error: Gagal koneksi (fetch failed). Pastikan domain DATABYTE_BASE_URL="https://ai.databyte.co.id/v1" (pakai "ai", bukan "api").`);
+      if (errMsg.includes("fetch failed") || errMsg.includes("ENOTFOUND") || errMsg.includes("ECONNREFUSED")) {
+        throw new Error(
+          `DataByte API Error: Gagal koneksi (fetch failed). Pastikan domain DATABYTE_BASE_URL="https://ai.databyte.co.id/v1" (pakai "ai", bukan "api").`
+        );
       }
       if (!errMsg.includes("DataByte")) {
         throw new Error(`DataByte Gateway Error: ${errMsg}`);
@@ -1160,6 +1280,18 @@ function formatGeminiError(err: unknown, usedUserKey = false): { status: number;
       return {
         status: 401,
         message: "DataByte API Key tidak valid atau telah dinonaktifkan. Silakan buat atau salin API Key baru dari dashboard DataByte (ai.databyte.co.id/dashboard/llm?tab=keys) lalu tempel ke DATABYTE_API_KEY di file .env server.",
+      };
+    }
+    if (msg.includes("404") || msg.includes("model_not_found") || msg.includes("does not exist")) {
+      return {
+        status: 404,
+        message: `Model DataByte tidak ditemukan di akunmu (${msg}). Pastikan DATABYTE_MODEL="anthropic/claude-3.7-sonnet" di file .env server.`,
+      };
+    }
+    if (msg.includes("quota") || msg.includes("balance") || msg.includes("insufficient") || msg.includes("402")) {
+      return {
+        status: 402,
+        message: `Saldo atau kuota DataByte API kamu belum mencukupi atau habis (${msg}). Silakan periksa saldo di dashboard DataByte.`,
       };
     }
     return {
