@@ -454,9 +454,9 @@ export function StepPreviewExport({
         // fallback to memberCode
       }
     }
-    const effectiveGeminiKey = (userGeminiKeyDraft.trim() || userGeminiKey).trim();
-    if (motionAiEngine === "gemini" && effectiveGeminiKey) {
-      headers["x-user-gemini-key"] = effectiveGeminiKey;
+    const effectiveDatabyteKey = (userGeminiKeyDraft.trim() || userGeminiKey).trim();
+    if (effectiveDatabyteKey) {
+      headers["x-databyte-key"] = effectiveDatabyteKey;
     }
     return {
       headers,
@@ -469,7 +469,7 @@ export function StepPreviewExport({
             }
           : {
               aiEngine: "gemini" as const,
-              requireUserGeminiKey: true,
+              requireUserGeminiKey: false,
             },
     };
   };
@@ -875,11 +875,11 @@ export function StepPreviewExport({
             </div>
 
             {motionAiEngine === "gemini" && (
-              <div className="mt-2.5 rounded-xl border border-[#00f0ff]/35 bg-[#071120] p-2.5 text-[10px]">
+              <div className="mt-2.5 rounded-xl border border-[#22ff88]/35 bg-[#061e14] p-2.5 text-[10px]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1 font-extrabold text-[#e2e8f0]">
-                    <KeyRound className="h-3 w-3 text-[#00f0ff]" />
-                    API Key Geminimu
+                    <KeyRound className="h-3 w-3 text-[#22ff88]" />
+                    DataByte AI Gateway Key
                   </span>
                   <span
                     className={`rounded-md px-1.5 py-0.5 text-[9px] font-extrabold ${
@@ -888,7 +888,7 @@ export function StepPreviewExport({
                         : "bg-[#facc15]/20 text-[#fde047]"
                     }`}
                   >
-                    {userGeminiKey ? "Tersimpan" : "Belum diisi"}
+                    {userGeminiKey ? "Tersimpan" : "Opsional (Pakai Server)"}
                   </span>
                 </div>
 
@@ -903,10 +903,10 @@ export function StepPreviewExport({
                         handleSaveUserGeminiKey();
                       }
                     }}
-                    placeholder="Tempel API Key Gemini milikmu (AIza...)"
+                    placeholder="Tempel DataByte API Key (sk-db-...)"
                     autoComplete="off"
                     spellCheck={false}
-                    className="min-w-0 flex-1 rounded-lg border border-white/15 bg-[#050811] px-2.5 py-1.5 font-mono text-[10px] text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
+                    className="min-w-0 flex-1 rounded-lg border border-white/15 bg-[#050811] px-2.5 py-1.5 font-mono text-[10px] text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#22ff88] focus:outline-none"
                   />
                   <button
                     type="button"
