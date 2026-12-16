@@ -197,11 +197,31 @@ Kamu art director-nya: pilih pendekatan komposisi, pencahayaan, kedalaman panggu
 - Engine TIDAK membuat transisi dan TIDAK menulis subtitle pada mode \`// @advanced\`: scene langsung bersambung, dan subtitle kamu gambar sendiri dari \`s.caption\`. Gerak kamera (zoom, geser, parallax) juga kamu buat sendiri.
 - Transisi kamu yang buat, sama gayanya di semua scene: ~0,35 detik pertama scene = masuk, ~0,35 detik terakhir = keluar menuju warna/bentuk yang senada, supaya sambungan antar scene mulus seperti satu video.
 
-## Subtitle (kamu yang merancang dan menggambar)
+## Subtitle (WAJIB DIBUNGKUS MAKSIMAL 2 BARIS · DILARANG OUT OF FRAME)
+- KRUSIAL ANTI-OUT OF FRAME: JANGAN PERNAH memanggil \`ctx.fillText(s.caption.text)\` dalam 1 baris panjang karena akan terpotong keluar layar di kiri & kanan!
+- Gunakan \`s.caption.lines\` (sudah dibungkus otomatis jadi maks 2 baris aman) atau panggil \`s.drawSubtitle(1120)\`.
+- Jika menggambar subtitle kustom:
+  \`\`\`js
+  if (s.caption.size > 0 && s.caption.lines && s.caption.lines.length > 0) {
+    ctx.font = "bold " + s.caption.size + "px Arial, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const subY = 1120;
+    const lineH = s.caption.size * 1.3;
+    const boxH = Math.max(68, s.caption.lines.length * lineH + 24);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.72)";
+    ctx.fillRect(0, subY - boxH / 2, 720, boxH);
+    ctx.fillStyle = "#ffffff";
+    s.caption.lines.forEach((line, i) => {
+      const ly = subY - ((s.caption.lines.length - 1) * lineH) / 2 + i * lineH;
+      ctx.fillText(line, 360, ly, 590);
+    });
+  }
+  \`\`\`
 - Desain subtitle-nya sesuai gaya video ini (font sistem, warna, panel/tanpa panel, cara kata muncul, sorotan kata kunci) dan SAMA di semua scene. Font sistem saja: Arial, 'Arial Black', 'Segoe UI', Impact, Georgia, Verdana, 'Trebuchet MS', 'Courier New' (akhiri dengan sans-serif/serif/monospace).
-- Data narasi dari engine: \`s.caption.text\` = kalimat utuh, \`s.caption.words\` = [{ text, at, end, key }]. Munculkan kata sesuai \`s.t >= w.at\` supaya subtitle selalu pas dengan suara.
-- Ukuran & lebar diatur kreator: ukuran huruf = \`s.caption.size\` px (sekitar 29-34px), lebar baris maks = \`s.caption.maxWidth\` px (jika \`s.caption.size <= 0\`, jangan gambar subtitle).
-- Tata letak: ukur lebar kata dengan \`ctx.measureText\`, bungkus jadi MAKSIMAL 2 BARIS selebar paling banyak \`s.caption.maxWidth\`, rata tengah, di area aman (tidak menempel tepi, tidak tertutup tombol di 154px paling bawah dan 102px paling atas). Kalimat panjang tampilkan per potongan (4-7 kata) berganti mengikuti \`at\`.
+- Data narasi dari engine: \`s.caption.text\` = kalimat utuh, \`s.caption.lines\` = array baris aman (maks 2 baris), \`s.caption.words\` = [{ text, at, end, key }]. Munculkan kata sesuai \`s.t >= w.at\` supaya subtitle selalu pas dengan suara.
+- Ukuran & lebar diatur kreator: ukuran huruf = \`s.caption.size\` px (sekitar 27-32px), lebar baris maks = 590px (jika \`s.caption.size <= 0\`, jangan gambar subtitle).
+- Tata letak: MAKSIMAL 2 BARIS selebar paling banyak 590px, rata tengah di x = 360, di area aman (tidak menempel tepi, tidak tertutup tombol di 154px paling bawah dan 102px paling atas).
 - WAJIB terbaca jelas di atas gambar apa pun (kontras kuat lewat panel, bayangan, atau outline). Kecerahan latar mengikuti "Tema latar" tiap scene.
 - Selain subtitle, JANGAN menulis ulang kalimat narasi di gambar. Teks di dalam panggung hanya jika konsepnya butuh (angka besar, 1 kata kunci, label pendek).
 
@@ -386,7 +406,7 @@ Tulis SEMUA scene di dalam SATU blok kode \`\`\`js, dipisah baris penanda persis
 ${markerExample}
 \`\`\`
 
-Sebelum menjawab, cek: tidak ada Math.random, tidak ada state antar frame, latar dilukis penuh, subtitle digambar dari s.caption.words dan terbaca jelas, gaya konsisten di semua scene, WAJIB FACELESS, tidak ada bentuk terpotong aneh. Jangan tambahkan penjelasan di luar blok kode \`\`\`js.
+Sebelum menjawab, cek: tidak ada Math.random, tidak ada state antar frame, latar dilukis penuh, subtitle wajib di-wrap 2 baris (pakai s.caption.lines / s.drawSubtitle atau loop kata, JANGAN 1 baris panjang ctx.fillText) dan terbaca jelas di dalam kanvas w=720, gaya konsisten di semua scene, WAJIB FACELESS, tidak ada bentuk terpotong aneh. Jangan tambahkan penjelasan di luar blok kode \`\`\`js.
 
 === AKHIR PERINTAH ===`;
 

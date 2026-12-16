@@ -1494,8 +1494,30 @@ export function runCustomSceneCode(
     .replace(/\((?:mendesah|tertawa|berbisik|sedih|batuk|marah|ngos-ngosan|jeda)\)/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
+
+  const wrapSentenceLines = (text: string, maxChars = 34): string[] => {
+    const rawWords = text.trim().split(/\s+/).filter(Boolean);
+    if (rawWords.length <= 1) return rawWords;
+    const res: string[] = [];
+    let cur = "";
+    for (const w of rawWords) {
+      const test = cur ? `${cur} ${w}` : w;
+      if (test.length > maxChars && cur) {
+        res.push(cur);
+        cur = w;
+      } else {
+        cur = test;
+      }
+    }
+    if (cur) res.push(cur);
+    return res;
+  };
+
+  const captionLines = cleanCaptionText ? wrapSentenceLines(cleanCaptionText, 34) : [];
+
   const caption = {
     text: subOff ? "" : cleanCaptionText,
+    lines: subOff ? [] : captionLines,
     words,
     size: subOff ? 0 : Math.round(29 * subScale),
     maxWidth: 600,
@@ -1592,6 +1614,45 @@ export function runCustomSceneCode(
       }
       return pairs[pairs.length - 1][1];
     },
+    drawSubtitle: (customY = 1120, customStyle = "boxed") => {
+      if (caption.size <= 0 || !cleanCaptionText) return;
+      ctx.save();
+      const fontSize = Math.max(20, Math.min(28, caption.size));
+      ctx.font = `bold ${fontSize}px "Plus Jakarta Sans", Arial, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      const subLines = captionLines.length > 0 ? captionLines : [cleanCaptionText];
+      const lineH = fontSize * 1.32;
+      const boxH = Math.max(68, subLines.length * lineH + 24);
+
+      if (customStyle === "boxed" || customStyle === "bar") {
+        ctx.fillStyle = "rgba(10, 15, 26, 0.78)";
+        ctx.fillRect(0, customY - boxH / 2, 720, boxH);
+      } else {
+        const widest = Math.max(...subLines.map((l) => ctx.measureText(l).width), 120);
+        const pillW = Math.min(620, widest + 44);
+        ctx.fillStyle = "rgba(10, 15, 26, 0.82)";
+        ctx.beginPath();
+        const px = 360 - pillW / 2;
+        const py = customY - boxH / 2;
+        const pr = Math.min(14, boxH / 2);
+        ctx.moveTo(px + pr, py);
+        ctx.arcTo(px + pillW, py, px + pillW, py + boxH, pr);
+        ctx.arcTo(px + pillW, py + boxH, px, py + boxH, pr);
+        ctx.arcTo(px, py + boxH, px, py, pr);
+        ctx.arcTo(px, py, px + pillW, py, pr);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      ctx.fillStyle = "#ffffff";
+      subLines.forEach((ln, i) => {
+        const ly = customY - ((subLines.length - 1) * lineH) / 2 + i * lineH;
+        ctx.fillText(ln, 360, ly, 590);
+      });
+      ctx.restore();
+    },
   };
 
   const palette = {
@@ -1610,15 +1671,107 @@ export function runCustomSceneCode(
   const offsetX = (w - 720 * scale) / 2;
   const offsetY = (h - 1280 * scale) / 2;
 
+  const origFillText = ctx.fillText;
+  const origStrokeText = ctx.strokeText;
+  const origFillRect = ctx.fillRect;
+  const origMeasureText = ctx.measureText;
+
+  // Intercept fillRect for bottom full-width subtitle bars to give 2-line breathing room
+  ctx.fillRect = function (rx: number, ry: number, rw: number, rh: number) {
+    if (rx <= 40 && rw >= 640 && ry >= 820 && rh >= 20 && rh < 68) {
+      const targetH = 72;
+      const targetY = ry - (targetH - rh) / 2;
+      origFillRect.call(this, rx, targetY, rw, targetH);
+      return;
+    }
+    origFillRect.call(this, rx, ry, rw, rh);
+  };
+
+  const wrapAndDrawText = (
+    context: CanvasRenderingContext2D,
+    drawFn: (text: string, x: number, y: number, maxW?: number) => void,
+    rawText: unknown,
+    x: number,
+    y: number,
+    customMaxW?: number
+  ) => {
+    if (rawText === undefined || rawText === null) return;
+    const str = String(rawText);
+    if (!str) return;
+
+    const maxW = typeof customMaxW === "number" && customMaxW > 0 ? customMaxW : 590;
+    const measuredW = origMeasureText.call(context, str).width;
+
+    if (measuredW <= maxW) {
+      drawFn.call(context, str, x, y, maxW);
+      return;
+    }
+
+    if (str.includes(" ")) {
+      const words = str.split(/\s+/).filter(Boolean);
+      const lines: string[] = [];
+      let cur = "";
+      for (const w of words) {
+        const test = cur ? `${cur} ${w}` : w;
+        if (origMeasureText.call(context, test).width > maxW && cur) {
+          lines.push(cur);
+          cur = w;
+        } else {
+          cur = test;
+        }
+      }
+      if (cur) lines.push(cur);
+
+      if (lines.length > 1) {
+        const fontMatch = context.font.match(/(\d+(?:\.\d+)?)\s*px/);
+        const originalFontSize = fontMatch ? parseFloat(fontMatch[1]) : 28;
+        const adjustedFontSize =
+          lines.length > 2
+            ? Math.min(originalFontSize, 22)
+            : Math.min(originalFontSize, 26);
+        const lineH = adjustedFontSize * 1.3;
+
+        const origFont = context.font;
+        if (adjustedFontSize < originalFontSize) {
+          context.font = origFont.replace(/(\d+(?:\.\d+)?)\s*px/, `${adjustedFontSize}px`);
+        }
+
+        const totalH = (lines.length - 1) * lineH;
+        const startY = y - totalH / 2;
+
+        for (let i = 0; i < lines.length; i++) {
+          const ly = startY + i * lineH;
+          drawFn.call(context, lines[i], x, ly, maxW);
+        }
+
+        context.font = origFont;
+        return;
+      }
+    }
+
+    drawFn.call(context, str, x, y, maxW);
+  };
+
+  ctx.fillText = function (text: string, x: number, y: number, maxWidth?: number) {
+    wrapAndDrawText(this, origFillText, text, x, y, maxWidth);
+  };
+
+  ctx.strokeText = function (text: string, x: number, y: number, maxWidth?: number) {
+    wrapAndDrawText(this, origStrokeText, text, x, y, maxWidth);
+  };
+
   ctx.save();
   try {
     ctx.translate(offsetX, offsetY);
     ctx.scale(scale, scale);
     fn(ctx, sApi, 720, 1280, palette);
-    ctx.restore();
     return true;
   } catch {
-    ctx.restore();
     return false;
+  } finally {
+    ctx.fillText = origFillText;
+    ctx.strokeText = origStrokeText;
+    ctx.fillRect = origFillRect;
+    ctx.restore();
   }
 }
