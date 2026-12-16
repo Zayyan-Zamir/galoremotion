@@ -90,7 +90,7 @@ function isModelNotFoundError(err: unknown): boolean {
 function extractDataByteKey(req: Request): string {
   const raw = String(req.get("x-databyte-key") || process.env.DATABYTE_API_KEY || "").trim();
   if (!raw) return "";
-  if (!/^[\x21-\x7e]{12,200}$/.test(raw)) return "";
+  if (!/^[\x21-\x7e]{8,300}$/.test(raw)) return "";
   return raw;
 }
 
