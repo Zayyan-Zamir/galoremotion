@@ -167,10 +167,6 @@ async function generateTextWithRetry(
       const candidateModels = [
         configuredModel,
         "anthropic/claude-3.7-sonnet",
-        "anthropic/claude-3-7-sonnet",
-        "anthropic/claude-3.5-sonnet",
-        "anthropic/claude-3-5-sonnet",
-        "deepseek/deepseek-chat",
       ].filter((m, idx, arr) => Boolean(m) && arr.indexOf(m) === idx);
 
       const extractTextFromDataByteJson = (json: any): string => {
