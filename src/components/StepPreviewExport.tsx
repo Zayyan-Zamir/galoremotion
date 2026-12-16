@@ -849,12 +849,12 @@ export function StepPreviewExport({
                 }}
                 className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-extrabold transition ${
                   motionAiEngine === "gemini"
-                    ? "bg-[#00f0ff] text-[#060913] shadow-[0_0_10px_rgba(0,240,255,0.3)]"
+                    ? "bg-[#22ff88] text-[#060913] shadow-[0_0_10px_rgba(34,255,136,0.3)]"
                     : "text-[#94a3b8] hover:text-[#f1f5f9]"
                 }`}
               >
-                <KeyRound className="h-3 w-3" />
-                <span>Gemini · Key-mu</span>
+                <Sparkles className="h-3 w-3" />
+                <span>DataByte</span>
               </button>
               <button
                 type="button"
@@ -877,88 +877,16 @@ export function StepPreviewExport({
             {motionAiEngine === "gemini" && (
               <div className="mt-2.5 rounded-xl border border-[#22ff88]/35 bg-[#061e14] p-2.5 text-[10px]">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1 font-extrabold text-[#e2e8f0]">
-                    <KeyRound className="h-3 w-3 text-[#22ff88]" />
-                    DataByte AI Gateway Key
+                  <span className="inline-flex items-center gap-1 font-extrabold text-[#22ff88]">
+                    <Sparkles className="h-3 w-3 text-[#22ff88]" />
+                    DataByte AI Gateway Aktif
                   </span>
-                  <span
-                    className={`rounded-md px-1.5 py-0.5 text-[9px] font-extrabold ${
-                      userGeminiKey
-                        ? "bg-[#22ff88]/20 text-[#22ff88]"
-                        : "bg-[#facc15]/20 text-[#fde047]"
-                    }`}
-                  >
-                    {userGeminiKey ? "Tersimpan" : "Opsional (Pakai Server)"}
+                  <span className="rounded-md bg-[#22ff88]/20 px-1.5 py-0.5 text-[9px] font-extrabold text-[#22ff88]">
+                    Menggunakan .env Server
                   </span>
                 </div>
-
-                <div className="mt-2 flex items-center gap-1">
-                  <input
-                    type={showUserGeminiKey ? "text" : "password"}
-                    value={userGeminiKeyDraft}
-                    onChange={(e) => setUserGeminiKeyDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleSaveUserGeminiKey();
-                      }
-                    }}
-                    placeholder="Tempel DataByte API Key (sk-db-...)"
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="min-w-0 flex-1 rounded-lg border border-white/15 bg-[#050811] px-2.5 py-1.5 font-mono text-[10px] text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#22ff88] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowUserGeminiKey((v) => !v)}
-                    title={showUserGeminiKey ? "Sembunyikan API Key" : "Lihat API Key"}
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-[#0d1527] text-[#94a3b8] hover:text-white"
-                  >
-                    {showUserGeminiKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                  </button>
-                </div>
-
-                <div className="mt-1.5 flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={handleSaveUserGeminiKey}
-                      disabled={!userGeminiKeyDraft.trim()}
-                      className="inline-flex items-center gap-1 rounded-md bg-[#00f0ff] px-2 py-1 text-[10px] font-extrabold text-[#060913] transition hover:brightness-110 disabled:opacity-45"
-                    >
-                      {userGeminiKeySavedFlash ? (
-                        <>
-                          <Check className="h-2.5 w-2.5" />
-                          Tersimpan
-                        </>
-                      ) : (
-                        "Simpan Key"
-                      )}
-                    </button>
-                    {userGeminiKey && (
-                      <button
-                        type="button"
-                        onClick={handleClearUserGeminiKey}
-                        title="Hapus API Key dari browser ini"
-                        className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#131b2e] px-2 py-1 text-[10px] font-bold text-[#cbd5e1] hover:border-[#ff2e93]/50 hover:text-[#ff8ac2]"
-                      >
-                        <Trash2 className="h-2.5 w-2.5" />
-                        Hapus
-                      </button>
-                    )}
-                  </div>
-                  <a
-                    href="https://aistudio.google.com/apikey"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#00f0ff] hover:underline"
-                  >
-                    Ambil Gratis
-                    <ExternalLink className="h-2.5 w-2.5" />
-                  </a>
-                </div>
-                <p className="mt-1.5 text-[9.5px] leading-relaxed text-[#94a3b8]">
-                  Tersimpan aman hanya di browsermu. Generate otomatis memakai kuota API Key Geminimu sendiri.
+                <p className="mt-1 text-[10px] leading-relaxed text-[#cbd5e1]">
+                  Generate otomatis menggunakan API key DataByte yang dikonfigurasi di server (.env).
                 </p>
               </div>
             )}
