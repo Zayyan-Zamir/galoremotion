@@ -150,9 +150,11 @@ async function generateTextWithRetry(
         }
       } else {
         const errBody = await resp.text();
+        console.error("DataByte API Error Response:", resp.status, errBody);
         throw new Error(`DataByte API Error (${resp.status}): ${errBody.slice(0, 300)}`);
       }
     } catch (err) {
+      console.error("DataByte fetch failed exception:", err);
       throw err;
     }
   }
