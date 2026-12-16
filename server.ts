@@ -112,7 +112,7 @@ async function generateTextWithRetry(
   if (effectiveDatabyteKey) {
     try {
       const baseUrl = (process.env.DATABYTE_BASE_URL || "https://ai.databyte.co.id/v1").replace(/\/+$/, "");
-      const targetModel = process.env.DATABYTE_MODEL || "claude-3-5-sonnet";
+      const targetModel = process.env.DATABYTE_MODEL || "anthropic/claude-3.7-sonnet";
       
       const messages: { role: string; content: string }[] = [];
       if (params.config?.systemInstruction) {
