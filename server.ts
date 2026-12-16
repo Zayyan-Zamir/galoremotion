@@ -111,7 +111,10 @@ async function generateTextWithRetry(
   
   if (effectiveDatabyteKey) {
     try {
-      const baseUrl = (process.env.DATABYTE_BASE_URL || "https://ai.databyte.co.id/v1").replace(/\/+$/, "");
+      let baseUrl = (process.env.DATABYTE_BASE_URL || "https://ai.databyte.co.id/v1").replace(/\/+$/, "");
+      if (baseUrl.includes("api.databyte.co.id")) {
+        baseUrl = baseUrl.replace("api.databyte.co.id", "ai.databyte.co.id");
+      }
       const targetModel = process.env.DATABYTE_MODEL || "anthropic/claude-3.7-sonnet";
       
       const messages: { role: string; content: string }[] = [];
@@ -1121,6 +1124,18 @@ async function synthesizeElevenLabsTts(params: {
 
 function formatGeminiError(err: unknown, usedUserKey = false): { status: number; message: string } {
   const msg = err instanceof Error ? err.message : String(err);
+  if (msg.includes("DataByte")) {
+    if (msg.includes("401") || msg.includes("Invalid API key") || msg.includes("invalid_api_key")) {
+      return {
+        status: 401,
+        message: "DataByte API Key tidak valid atau telah dinonaktifkan. Silakan buat atau salin API Key baru dari dashboard DataByte (ai.databyte.co.id/dashboard/llm?tab=keys) lalu tempel ke DATABYTE_API_KEY di file .env server.",
+      };
+    }
+    return {
+      status: msg.includes("404") ? 404 : 500,
+      message: msg,
+    };
+  }
   if (
     msg.includes("401") ||
     msg.includes("403") ||
