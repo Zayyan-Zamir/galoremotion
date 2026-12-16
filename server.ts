@@ -115,7 +115,10 @@ async function generateTextWithRetry(
       if (baseUrl.includes("api.databyte.co.id")) {
         baseUrl = baseUrl.replace("api.databyte.co.id", "ai.databyte.co.id");
       }
-      const targetModel = process.env.DATABYTE_MODEL || "anthropic/claude-3.7-sonnet";
+      let targetModel = (process.env.DATABYTE_MODEL || "anthropic/claude-sonnet-5.5").trim();
+      if (targetModel.includes("3.7") || targetModel.includes("3-5") || targetModel.includes("3.5")) {
+        targetModel = "anthropic/claude-sonnet-5.5";
+      }
       
       const messages: { role: string; content: string }[] = [];
       if (params.config?.systemInstruction) {
@@ -135,31 +138,59 @@ async function generateTextWithRetry(
         bodyPayload.response_format = { type: "json_object" };
       }
 
-      const resp = await fetch(`${baseUrl}/chat/completions`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${effectiveDatabyteKey}`,
-        },
-        body: JSON.stringify(bodyPayload),
-        signal: AbortSignal.timeout(50000),
-      });
+      const candidateModels = [
+        targetModel,
+        "anthropic/claude-sonnet-5.5",
+        "anthropic/claude-sonnet-5",
+        "anthropic/claude-haiku-5.5",
+      ].filter((m, idx, arr) => arr.indexOf(m) === idx);
 
-      if (resp.ok) {
-        const json = (await resp.json()) as { choices?: { message?: { content?: string } }[] };
-        const textContent = json.choices?.[0]?.message?.content || "";
-        if (textContent) {
-          return { text: textContent };
+      let lastDataByteErr = "";
+      for (const modelToTry of candidateModels) {
+        bodyPayload.model = modelToTry;
+        const resp = await fetch(`${baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${effectiveDatabyteKey}`,
+          },
+          body: JSON.stringify(bodyPayload),
+          signal: AbortSignal.timeout(60000),
+        });
+
+        if (resp.ok) {
+          const json = (await resp.json()) as { choices?: { message?: { content?: string } }[] };
+          const textContent = json.choices?.[0]?.message?.content || "";
+          if (textContent) {
+            return { text: textContent };
+          }
+        } else {
+          const errBody = await resp.text();
+          lastDataByteErr = `DataByte API Error (${resp.status}): ${errBody.slice(0, 300)}`;
+          if (resp.status === 404 && errBody.includes("model_not_found")) {
+            continue;
+          }
+          console.error("DataByte API Error Response:", resp.status, errBody);
+          throw new Error(lastDataByteErr);
         }
-      } else {
-        const errBody = await resp.text();
-        console.error("DataByte API Error Response:", resp.status, errBody);
-        throw new Error(`DataByte API Error (${resp.status}): ${errBody.slice(0, 300)}`);
       }
+      throw new Error(lastDataByteErr || "Gagal mendapatkan respons dari DataByte API.");
     } catch (err) {
       console.error("DataByte fetch failed exception:", err);
+      const errMsg = err instanceof Error ? err.message : String(err);
+      if (errMsg.includes("fetch failed")) {
+        throw new Error(`DataByte API Error: Gagal koneksi (fetch failed). Pastikan domain DATABYTE_BASE_URL="https://ai.databyte.co.id/v1" (pakai "ai", bukan "api").`);
+      }
+      if (!errMsg.includes("DataByte")) {
+        throw new Error(`DataByte Gateway Error: ${errMsg}`);
+      }
       throw err;
     }
+  }
+
+  const serverGeminiKey = (process.env.GEMINI_API_KEY || "").trim();
+  if (!customApiKey && !serverGeminiKey) {
+    throw new Error("Kunci API belum disetel. Masukkan DATABYTE_API_KEY atau GEMINI_API_KEY di file .env server.");
   }
 
   const client = customApiKey
@@ -2722,7 +2753,8 @@ async function createServer() {
             contents: fullPromptFallback,
             config: { systemInstruction: systemInst },
           },
-          userGeminiKey || undefined
+          userGeminiKey || undefined,
+          extractDataByteKey(req)
         );
         return response.text || "";
       };
@@ -2769,10 +2801,11 @@ async function createServer() {
         return;
       }
 
+      const usedDatabyte = Boolean(extractDataByteKey(req) || (process.env.DATABYTE_API_KEY && process.env.DATABYTE_API_KEY.trim()));
       res.json({
         results: parsedItems,
-        engine: "gemini",
-        keySource: userGeminiKey ? "user" : "server",
+        engine: usedDatabyte ? "databyte" : "gemini",
+        keySource: usedDatabyte ? "databyte" : (userGeminiKey ? "user" : "server"),
       });
     } catch (err) {
       const formatted =
@@ -2881,7 +2914,8 @@ async function createServer() {
             contents: fullPromptFallback,
             config: { systemInstruction: baseSystemInst },
           },
-          userGeminiKey || undefined
+          userGeminiKey || undefined,
+          extractDataByteKey(req)
         );
         return response.text || "";
       };
@@ -3039,11 +3073,12 @@ async function createServer() {
         return;
       }
 
+      const usedDatabyte = Boolean(extractDataByteKey(req) || (process.env.DATABYTE_API_KEY && process.env.DATABYTE_API_KEY.trim()));
       res.json({
         code: validated,
         sfxCues,
-        engine: "gemini",
-        keySource: userGeminiKey ? "user" : "server",
+        engine: usedDatabyte ? "databyte" : "gemini",
+        keySource: usedDatabyte ? "databyte" : (userGeminiKey ? "user" : "server"),
       });
     } catch (err) {
       const formatted =

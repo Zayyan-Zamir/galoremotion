@@ -507,7 +507,7 @@ export function StepPreviewExport({
       const { headers, authPayload } = await buildMotionRequestContext();
       const data = await postJson<{
         results?: { sceneNumber: number; sceneIndex: number; code: string; sfxCues: SfxCue[] }[];
-        engine?: "gemini" | "claude";
+        engine?: "gemini" | "claude" | "databyte";
         tokensUsed?: number;
         tokenBalance?: number;
         promptCache?: { cacheCreatedTokens?: number; cacheReadTokens?: number };
@@ -536,7 +536,7 @@ export function StepPreviewExport({
       const tokenNote =
         data.engine === "claude" && typeof data.tokensUsed === "number"
           ? ` (Claude Pro${cacheHitLabel} · -${data.tokensUsed.toLocaleString("id-ID")} Token AI)`
-          : " (API Key Geminimu)";
+          : (data.engine === "databyte" ? " (DataByte AI Gateway)" : " (DataByte)");
       setBatchStatusNotice(
         `Batch Scene ${startIdx + 1}–${startIdx + data.results.length} selesai dianimasikan!${tokenNote}`
       );
@@ -579,11 +579,11 @@ export function StepPreviewExport({
         currentCount = b.scenes.length;
         setRunningBatchIdx(b.batchIndex);
         setBatchStatusNotice(
-          `Merender ${motionAiEngine === "claude" ? "Claude Pro" : "Gemini (Key-mu)"} untuk Scene ${b.startIdx + 1}–${b.endIdx + 1}...`
+          `Merender ${motionAiEngine === "claude" ? "Claude Pro" : "DataByte"} untuk Scene ${b.startIdx + 1}–${b.endIdx + 1}...`
         );
         const data = await postJson<{
           results?: { sceneNumber: number; sceneIndex: number; code: string; sfxCues: SfxCue[] }[];
-          engine?: "gemini" | "claude";
+          engine?: "gemini" | "claude" | "databyte";
           tokensUsed?: number;
           tokenBalance?: number;
           promptCache?: { cacheCreatedTokens?: number; cacheReadTokens?: number };
@@ -627,7 +627,7 @@ export function StepPreviewExport({
       const tokenNote =
         totalTokensSpent > 0
           ? ` (Claude Pro${cacheNote} · -${totalTokensSpent.toLocaleString("id-ID")} Token AI)`
-          : " (API Key Geminimu)";
+          : " (DataByte AI Gateway)";
       setBatchStatusNotice(`Semua ${workingScenes.length} scene selesai beranimasi @advanced!${tokenNote}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Proses animasi otomatis terhenti.";
@@ -676,7 +676,7 @@ export function StepPreviewExport({
       const data = await postJson<{
         code?: string;
         sfxCues?: SfxCue[];
-        engine?: "gemini" | "claude";
+        engine?: "gemini" | "claude" | "databyte";
         tokensUsed?: number;
         tokenBalance?: number;
         promptCache?: { cacheCreatedTokens?: number; cacheReadTokens?: number };
@@ -705,7 +705,7 @@ export function StepPreviewExport({
       const tokenNote =
         data.engine === "claude" && typeof data.tokensUsed === "number"
           ? ` (Claude Pro${cacheHitLabel} · -${data.tokensUsed.toLocaleString("id-ID")} Token AI)`
-          : " (API Key Geminimu)";
+          : (data.engine === "databyte" ? " (DataByte AI Gateway)" : " (DataByte)");
       setBatchStatusNotice(`Scene ${safeSceneIdx + 1} berhasil diperbarui!${tokenNote}`);
     } catch (err) {
       setBatchError(err instanceof Error ? err.message : "Gagal merevisi animasi scene.");
