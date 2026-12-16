@@ -475,25 +475,17 @@ export function StepPreviewExport({
   };
 
   const validateMotionPreflight = (sceneCount: number): string | null => {
-    if (motionAiEngine === "gemini") {
-      const effectiveKey = (userGeminiKeyDraft.trim() || userGeminiKey).trim();
-      if (!effectiveKey) {
-        return "Masukkan API Key Geminimu terlebih dahulu di kotak API Key Geminimu (gratis dari Google AI Studio), atau pilih Claude Pro (Token AI).";
+    if (motionAiEngine === "claude") {
+      if (!claudeConfigured) {
+        return "Claude API (ANTHROPIC_API_KEY) belum terpasang di server. Pilih DataByte atau pasang kunci API Claude.";
       }
-      if (effectiveKey !== userGeminiKey) {
-        persistUserGeminiKey(effectiveKey);
+      if (!activeUserEmail && !auth.currentUser) {
+        return "Animasi Claude Pro khusus pengguna yang memiliki Token AI. Silakan masuk akun terlebih dahulu.";
       }
-      return null;
-    }
-    if (!claudeConfigured) {
-      return "Claude API (ANTHROPIC_API_KEY) belum terpasang di server. Pilih Gemini (Key-mu) atau pasang kunci API Claude.";
-    }
-    if (!activeUserEmail && !auth.currentUser) {
-      return "Animasi Claude Pro khusus pengguna yang memiliki Token AI. Silakan masuk akun terlebih dahulu.";
-    }
-    const needed = Math.max(1, sceneCount) * claudeTokenCostPerScene;
-    if (tokenBalance < needed) {
-      return `Animasi ${Math.max(1, sceneCount)} scene pakai Claude Pro butuh ${needed.toLocaleString("id-ID")} Token AI (${claudeTokenCostPerScene} token/scene), saldo kamu ${tokenBalance.toLocaleString("id-ID")} token. Isi Token AI atau pakai API Key Geminimu.`;
+      const needed = Math.max(1, sceneCount) * claudeTokenCostPerScene;
+      if (tokenBalance < needed) {
+        return `Animasi ${Math.max(1, sceneCount)} scene pakai Claude Pro butuh ${needed.toLocaleString("id-ID")} Token AI (${claudeTokenCostPerScene} token/scene), saldo kamu ${tokenBalance.toLocaleString("id-ID")} token. Isi Token AI atau gunakan DataByte.`;
+      }
     }
     return null;
   };
@@ -955,7 +947,7 @@ export function StepPreviewExport({
             <p className="mt-2 text-[10px] leading-relaxed text-[#94a3b8]">
               {motionAiEngine === "claude"
                 ? `Pakai Claude API berbayar di server (${claudeTokenCostPerScene} token/scene · khusus pemilik Token AI).`
-                : "Langsung diproses di dalam studio tanpa salin-tempel manual (memakai API Key Geminimu)."}
+                : "Langsung diproses otomatis di dalam studio menggunakan API Key DataByte (.env server)."}
             </p>
           </div>
 
