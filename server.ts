@@ -148,9 +148,12 @@ async function generateTextWithRetry(
         if (textContent) {
           return { text: textContent };
         }
+      } else {
+        const errBody = await resp.text();
+        throw new Error(`DataByte API Error (${resp.status}): ${errBody.slice(0, 300)}`);
       }
-    } catch {
-      // Fallback to standard Google client if DataByte gateway request fails
+    } catch (err) {
+      throw err;
     }
   }
 
