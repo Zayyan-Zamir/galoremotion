@@ -64,6 +64,7 @@ import {
 import { auth } from "../firebase";
 import { buildScriptPrompt, parseScriptBundleResponse } from "../utils/aiRelay";
 import { getJson, postJson, runAsyncMotionJob } from "../utils/apiClient";
+import { buildPendingSceneRuns, isSceneVisualGenerated } from "../utils/batchScenePrompt";
 import { synthesizeChatterboxViaBrowserGradio } from "../utils/chatterboxClient";
 import {
   buildSceneImagePrompt,
@@ -919,9 +920,18 @@ ${humanized}
       setAudioError("Animasi 2D AI khusus pengguna yang memiliki Token AI. Silakan masuk akun terlebih dahulu.");
       return;
     }
-    const neededTokens = project.scenes.length * 100;
+
+    const chunkSize = Math.max(1, Math.min(6, project.sceneBatchSize || 3));
+    const pendingRuns = buildPendingSceneRuns(project.scenes, chunkSize);
+    const runsToExecute =
+      pendingRuns.length > 0
+        ? pendingRuns
+        : buildPendingSceneRuns(project.scenes, chunkSize, { forceAll: true });
+    const scenesToRunCount = runsToExecute.reduce((sum, r) => sum + r.count, 0);
+    const neededTokens = scenesToRunCount * 100;
+
     if (tokenBalance < neededTokens) {
-      setAudioError(`Animasi ${project.scenes.length} scene membutuhkan ${neededTokens.toLocaleString("id-ID")} Token AI (100 token/scene). Silakan isi Token AI terlebih dahulu.`);
+      setAudioError(`Animasi ${scenesToRunCount} scene membutuhkan ${neededTokens.toLocaleString("id-ID")} Token AI (100 token/scene). Silakan isi Token AI terlebih dahulu.`);
       onOpenTokenModal?.();
       return;
     }
@@ -929,55 +939,53 @@ ${humanized}
     setVoiceNotice(null);
     setIsBatchDrawing2d(true);
 
-    const chunkSize = Math.max(1, Math.min(6, project.sceneBatchSize || 3));
     const updatedScenes = [...project.scenes];
     let doneCount = 0;
+    let currentRunStart = runsToExecute[0]?.startIdx ?? 0;
 
     try {
       const headers = await build2dAuthHeaders();
-      for (let startIdx = 0; startIdx < updatedScenes.length; startIdx += chunkSize) {
-        const count = Math.min(chunkSize, updatedScenes.length - startIdx);
-        setDrawing2dSceneId(updatedScenes[startIdx].id);
+      for (const run of runsToExecute) {
+        currentRunStart = run.startIdx;
+        setDrawing2dSceneId(updatedScenes[run.startIdx].id);
+        const rangeLabel =
+          run.count > 1 ? `Scene ${run.startIdx + 1}–${run.startIdx + run.count}` : `Scene ${run.startIdx + 1}`;
         setVoiceNotice(
-          `Menggambar batch Scene ${startIdx + 1}–${startIdx + count} (${doneCount}/${updatedScenes.length} selesai)...`
+          `Menggambar ${rangeLabel} (${doneCount}/${scenesToRunCount} selesai)...`
         );
-        try {
-          const data = await runAsyncMotionJob<{
-            results?: { sceneIndex: number; code: string; sfxCues: SfxCue[] }[];
-            tokenBalance?: number;
-          }>(
-            "/api/gemini/draw-batch/start",
-            {
-              project: { ...project, scenes: updatedScenes },
-              activeStyle,
-              sceneStartIndex: startIdx,
-              batchSize: count,
-              userEmail: activeUserEmail,
-              memberCode,
-            },
-            headers,
-            (progressText) => setVoiceNotice(`${progressText} (${doneCount}/${updatedScenes.length} selesai)`)
-          );
-          if (typeof data.tokenBalance === "number" && activeUserEmail) {
-            applyServerTokenState(activeUserEmail, data.tokenBalance);
-            void syncAiTokensFromServer(activeUserEmail);
-          }
-          if (data.results && data.results.length > 0) {
-            for (const item of data.results) {
-              if (updatedScenes[item.sceneIndex]) {
-                updatedScenes[item.sceneIndex] = {
-                  ...updatedScenes[item.sceneIndex],
-                  customCode: item.code,
-                  customCodeRatio: "9:16",
-                  sfxCues: item.sfxCues,
-                };
-                doneCount++;
-              }
+        const data = await runAsyncMotionJob<{
+          results?: { sceneIndex: number; code: string; sfxCues: SfxCue[] }[];
+          tokenBalance?: number;
+        }>(
+          "/api/gemini/draw-batch/start",
+          {
+            project: { ...project, scenes: updatedScenes },
+            activeStyle,
+            sceneStartIndex: run.startIdx,
+            batchSize: run.count,
+            userEmail: activeUserEmail,
+            memberCode,
+          },
+          headers,
+          (progressText) => setVoiceNotice(`${progressText} (${doneCount}/${scenesToRunCount} selesai)`)
+        );
+        if (typeof data.tokenBalance === "number" && activeUserEmail) {
+          applyServerTokenState(activeUserEmail, data.tokenBalance);
+          void syncAiTokensFromServer(activeUserEmail);
+        }
+        if (data.results && data.results.length > 0) {
+          for (const item of data.results) {
+            if (updatedScenes[item.sceneIndex]) {
+              updatedScenes[item.sceneIndex] = {
+                ...updatedScenes[item.sceneIndex],
+                customCode: item.code,
+                customCodeRatio: "9:16",
+                sfxCues: item.sfxCues,
+              };
+              doneCount++;
             }
-            onUpdateProject({ scenes: [...updatedScenes] });
           }
-        } catch {
-          // Continue animating next batch even if one fails
+          onUpdateProject({ scenes: [...updatedScenes] });
         }
       }
 
@@ -988,6 +996,14 @@ ${humanized}
       } else {
         setAudioError("Belum ada scene 2D yang berhasil dibuat. Silakan coba lagi.");
       }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Gagal menggambar animasi 2D AI.";
+      const totalReady = updatedScenes.filter((s) => isSceneVisualGenerated(s)).length;
+      const resumeHint =
+        totalReady > 0
+          ? ` Scene sebelumnya sudah tersimpan (${totalReady}/${updatedScenes.length}) — klik lagi untuk melanjutkan dari Scene ${currentRunStart + 1}.`
+          : "";
+      setAudioError(`${msg}${resumeHint}`);
     } finally {
       setDrawing2dSceneId(null);
       setIsBatchDrawing2d(false);
@@ -1733,9 +1749,16 @@ ${humanized}
                     {isBatchDrawing2d ? <Loader2 className="h-4 w-4 animate-spin" /> : <Brush className="h-4 w-4" />}
                     {isBatchDrawing2d
                       ? "Menggambar 2D..."
-                      : project.scenes.some((s) => !s.customCode)
-                        ? "Animasikan Semua Scene 2D (AI)"
-                        : "Gambar Ulang Semua 2D (AI)"}
+                      : (() => {
+                          const readyCount = project.scenes.filter((s) => isSceneVisualGenerated(s)).length;
+                          const nextMissingIdx = project.scenes.findIndex((s) => !isSceneVisualGenerated(s));
+                          if (readyCount > 0 && nextMissingIdx >= 0) {
+                            return `Lanjutkan dari Scene ${nextMissingIdx + 1} (${project.scenes.length - readyCount} sisa)`;
+                          }
+                          return nextMissingIdx >= 0
+                            ? "Animasikan Semua Scene 2D (AI)"
+                            : "Gambar Ulang Semua 2D (AI)";
+                        })()}
                   </button>
                 </>
               )}

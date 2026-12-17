@@ -46,6 +46,8 @@ import { getJson, postJson, runAsyncMotionJob } from "../utils/apiClient";
 import {
   buildBatchSceneFixPrompt,
   buildBatchScenePrompt,
+  buildPendingSceneRuns,
+  isSceneVisualGenerated,
   parseBatchSceneJsResponse,
 } from "../utils/batchScenePrompt";
 import { downloadPromptTxt, splitPromptIntoTwoParts } from "../utils/promptRelayHelper";
@@ -324,15 +326,14 @@ export function StepPreviewExport({
   );
   const hasPresetCharacter = charSpec.mode === "preset" && Boolean(charSpec.preset);
 
-  const isSceneVisualReady = (s: SceneItem) =>
-    Boolean(
-      (s.customVideoDataUrl && s.customVideoDataUrl.trim()) ||
-        (s.customImageDataUrl && s.customImageDataUrl.trim()) ||
-        (s.customCode && s.customCode.trim())
-    );
+  const isSceneVisualReady = (s: SceneItem) => isSceneVisualGenerated(s);
 
   const animatedCount = useMemo(
-    () => project.scenes.filter((s) => isSceneVisualReady(s)).length,
+    () => project.scenes.filter((s) => isSceneVisualGenerated(s)).length,
+    [project.scenes]
+  );
+  const nextPendingSceneIdx = useMemo(
+    () => project.scenes.findIndex((s) => !isSceneVisualGenerated(s)),
     [project.scenes]
   );
   const allBatchesReady = project.scenes.length > 0 && animatedCount === project.scenes.length;
@@ -413,72 +414,115 @@ export function StepPreviewExport({
     return null;
   };
 
-  const handleGenerateBatchAi = async (startIdx: number, count: number, batchIndex: number) => {
+  const handleGenerateBatchAi = async (
+    startIdx: number,
+    count: number,
+    batchIndex: number,
+    forceRegenerateBatch = false
+  ) => {
     setBatchError(null);
     setFailedBatchCtx(null);
     setBatchStatusNotice(null);
 
-    const actualCount = Math.max(1, Math.min(count, project.scenes.length - startIdx));
-    const preflightErr = validateMotionPreflight(actualCount);
+    const endBound = Math.min(project.scenes.length - 1, startIdx + Math.max(1, count) - 1);
+    const runsInBatch = forceRegenerateBatch
+      ? [{ startIdx, count: Math.max(1, endBound - startIdx + 1), batchIndex }]
+      : buildPendingSceneRuns(project.scenes, count, { rangeStart: startIdx, rangeEnd: endBound });
+    const runsToExecute =
+      runsInBatch.length > 0
+        ? runsInBatch
+        : [{ startIdx, count: Math.max(1, endBound - startIdx + 1), batchIndex }];
+    const totalNeededScenes = runsToExecute.reduce((sum, r) => sum + r.count, 0);
+
+    const preflightErr = validateMotionPreflight(totalNeededScenes);
     if (preflightErr) {
       setBatchError(preflightErr);
       return;
     }
 
     setRunningBatchIdx(batchIndex);
-    setBatchStatusNotice(`Mengirim Scene ${startIdx + 1}–${startIdx + actualCount} ke AI...`);
+    let workingScenes = [...project.scenes];
+    let currentStart = runsToExecute[0].startIdx;
+    let currentCount = runsToExecute[0].count;
+    let totalTokensSpent = 0;
+    let generatedScenesCount = 0;
+
     try {
       const { headers, authPayload } = await buildMotionRequestContext();
-      const data = await runAsyncMotionJob<{
-        results?: { sceneNumber: number; sceneIndex: number; code: string; sfxCues: SfxCue[] }[];
-        tokensUsed?: number;
-        tokenBalance?: number;
-      }>(
-        "/api/gemini/draw-batch/start",
-        {
-          project,
-          activeStyle,
-          sceneStartIndex: startIdx,
-          batchSize: count,
-          ...authPayload,
-        },
-        headers,
-        (progressText) => setBatchStatusNotice(progressText)
-      );
-      if (typeof data.tokenBalance === "number" && activeUserEmail) {
-        applyServerTokenState(activeUserEmail, data.tokenBalance);
-        void syncAiTokensFromServer(activeUserEmail);
+      for (const r of runsToExecute) {
+        currentStart = r.startIdx;
+        currentCount = r.count;
+        setBatchStatusNotice(`Mengirim Scene ${r.startIdx + 1}${r.count > 1 ? `–${r.startIdx + r.count}` : ""} ke AI...`);
+        const data = await runAsyncMotionJob<{
+          results?: { sceneNumber: number; sceneIndex: number; code: string; sfxCues: SfxCue[] }[];
+          tokensUsed?: number;
+          tokenBalance?: number;
+        }>(
+          "/api/gemini/draw-batch/start",
+          {
+            project: { ...project, scenes: workingScenes },
+            activeStyle,
+            sceneStartIndex: r.startIdx,
+            batchSize: r.count,
+            ...authPayload,
+          },
+          headers,
+          (progressText) => setBatchStatusNotice(progressText)
+        );
+        if (typeof data.tokensUsed === "number") {
+          totalTokensSpent += data.tokensUsed;
+        }
+        if (typeof data.tokenBalance === "number" && activeUserEmail) {
+          applyServerTokenState(activeUserEmail, data.tokenBalance);
+          void syncAiTokensFromServer(activeUserEmail);
+        }
+        if (!data.results || data.results.length === 0) {
+          throw new Error("Batch AI tidak mengembalikan kode animasi.");
+        }
+        const map = new Map(data.results.map((item) => [item.sceneIndex, item]));
+        workingScenes = workingScenes.map((sc, idx) => {
+          const item = map.get(idx);
+          if (!item) return sc;
+          return {
+            ...sc,
+            customCode: item.code,
+            sfxCues: item.sfxCues,
+            wordTimings: sc.wordTimings && sc.wordTimings.length > 0 ? sc.wordTimings : computeSceneWordTimings(sc),
+          };
+        });
+        onUpdateProject({ scenes: workingScenes });
+        generatedScenesCount += data.results.length;
       }
-      if (!data.results || data.results.length === 0) {
-        throw new Error("Batch AI tidak mengembalikan kode animasi.");
-      }
-      applyBatchResultsToProject(data.results);
-      jumpToScene(startIdx);
+
+      jumpToScene(runsToExecute[0].startIdx);
       const tokenNote =
-        typeof data.tokensUsed === "number"
-          ? ` (-${data.tokensUsed.toLocaleString("id-ID")} Token AI)`
+        totalTokensSpent > 0
+          ? ` (-${totalTokensSpent.toLocaleString("id-ID")} Token AI)`
           : "";
       setBatchStatusNotice(
-        `Batch Scene ${startIdx + 1}–${startIdx + data.results.length} selesai dianimasikan!${tokenNote}`
+        `Selesai menganimasikan ${generatedScenesCount} scene (mulai Scene ${runsToExecute[0].startIdx + 1})!${tokenNote}`
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Gagal membuat animasi batch.";
       setBatchError(msg);
-      setFailedBatchCtx({ startIdx, count, error: msg });
+      setFailedBatchCtx({ startIdx: currentStart, count: currentCount, error: msg });
     } finally {
       setRunningBatchIdx(null);
     }
   };
 
   const handleGenerateAllBatchesAi = async () => {
-    if (batches.length === 0) return;
+    if (project.scenes.length === 0) return;
     setBatchError(null);
     setFailedBatchCtx(null);
     setBatchStatusNotice(null);
 
-    const incompleteBatches = batches.filter((b) => b.readyCount < b.scenes.length);
-    const batchesToRun = incompleteBatches.length > 0 ? incompleteBatches : batches;
-    const totalScenesToRun = batchesToRun.reduce((sum, b) => sum + b.scenes.length, 0);
+    const pendingRuns = buildPendingSceneRuns(project.scenes, batchSize);
+    const runsToExecute =
+      pendingRuns.length > 0
+        ? pendingRuns
+        : buildPendingSceneRuns(project.scenes, batchSize, { forceAll: true });
+    const totalScenesToRun = runsToExecute.reduce((sum, r) => sum + r.count, 0);
 
     const preflightErr = validateMotionPreflight(totalScenesToRun);
     if (preflightErr) {
@@ -489,17 +533,21 @@ export function StepPreviewExport({
     setIsGeneratingAllBatches(true);
 
     let workingScenes = [...project.scenes];
-    let currentStart = batchesToRun[0]?.startIdx ?? 0;
-    let currentCount = batchesToRun[0]?.scenes.length || batchSize;
+    let currentStart = runsToExecute[0]?.startIdx ?? 0;
+    let currentCount = runsToExecute[0]?.count || batchSize;
     let totalTokensSpent = 0;
+    const isResuming = pendingRuns.length > 0 && animatedCount > 0;
     try {
       const { headers, authPayload } = await buildMotionRequestContext();
-      for (const b of batchesToRun) {
-        currentStart = b.startIdx;
-        currentCount = b.scenes.length;
-        setRunningBatchIdx(b.batchIndex);
+      for (const r of runsToExecute) {
+        currentStart = r.startIdx;
+        currentCount = r.count;
+        setRunningBatchIdx(r.batchIndex);
+        const rangeLabel = r.count > 1 ? `Scene ${r.startIdx + 1}–${r.startIdx + r.count}` : `Scene ${r.startIdx + 1}`;
         setBatchStatusNotice(
-          `Menganimasikan Scene ${b.startIdx + 1}–${b.endIdx + 1}...`
+          isResuming && r === runsToExecute[0]
+            ? `Melanjutkan dari ${rangeLabel}...`
+            : `Menganimasikan ${rangeLabel}...`
         );
         const data = await runAsyncMotionJob<{
           results?: { sceneNumber: number; sceneIndex: number; code: string; sfxCues: SfxCue[] }[];
@@ -510,8 +558,8 @@ export function StepPreviewExport({
           {
             project: { ...project, scenes: workingScenes },
             activeStyle,
-            sceneStartIndex: b.startIdx,
-            batchSize: b.scenes.length,
+            sceneStartIndex: r.startIdx,
+            batchSize: r.count,
             ...authPayload,
           },
           headers,
@@ -525,7 +573,7 @@ export function StepPreviewExport({
           void syncAiTokensFromServer(activeUserEmail);
         }
         if (data.results && data.results.length > 0) {
-          const map = new Map(data.results.map((r) => [r.sceneIndex, r]));
+          const map = new Map(data.results.map((item) => [item.sceneIndex, item]));
           workingScenes = workingScenes.map((sc, idx) => {
             const item = map.get(idx);
             if (!item) return sc;
@@ -545,9 +593,15 @@ export function StepPreviewExport({
           : "";
       setBatchStatusNotice(`Semua ${workingScenes.length} scene selesai beranimasi @advanced!${tokenNote}`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Proses animasi otomatis terhenti.";
-      setBatchError(msg);
-      setFailedBatchCtx({ startIdx: currentStart, count: currentCount, error: msg });
+      const rawMsg = err instanceof Error ? err.message : "Proses animasi otomatis terhenti.";
+      const completedSoFar = workingScenes.filter((s) => isSceneVisualGenerated(s)).length;
+      const resumeHint =
+        completedSoFar > 0
+          ? ` (Scene yang sudah selesai tersimpan — klik Lanjutkan untuk meneruskan dari Scene ${currentStart + 1})`
+          : "";
+      const fullErr = `${rawMsg}${resumeHint}`;
+      setBatchError(fullErr);
+      setFailedBatchCtx({ startIdx: currentStart, count: currentCount, error: fullErr });
     } finally {
       setRunningBatchIdx(null);
       setIsGeneratingAllBatches(false);
@@ -789,7 +843,7 @@ export function StepPreviewExport({
               {isGeneratingAllBatches
                 ? "Sedang menganimasikan..."
                 : animatedCount > 0 && !allBatchesReady
-                  ? "Lanjutkan sisa scene otomatis"
+                  ? `Lanjutkan dari Scene ${(nextPendingSceneIdx >= 0 ? nextPendingSceneIdx : animatedCount) + 1} (${project.scenes.length - animatedCount} sisa)`
                   : allBatchesReady
                     ? "Buat ulang semua scene otomatis"
                     : "Buat semua scene otomatis"}
@@ -1024,7 +1078,7 @@ export function StepPreviewExport({
                       <button
                         type="button"
                         disabled={isRunning || isGeneratingAllBatches}
-                        onClick={() => handleGenerateBatchAi(b.startIdx, b.scenes.length, b.batchIndex)}
+                        onClick={() => handleGenerateBatchAi(b.startIdx, b.scenes.length, b.batchIndex, isComplete)}
                         className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[#00f0ff]/45 bg-[#00f0ff]/15 px-2 py-1.5 text-[11px] font-extrabold text-[#00f0ff] transition hover:bg-[#00f0ff] hover:text-[#060913] disabled:opacity-50 whitespace-nowrap"
                       >
                         {isRunning ? (
@@ -1032,7 +1086,7 @@ export function StepPreviewExport({
                         ) : (
                           <Wand2 className="h-3 w-3" />
                         )}
-                        {isComplete ? "Buat Ulang" : "Buat AI"}
+                        {isComplete ? "Buat Ulang" : b.readyCount > 0 ? "Lanjutkan Sisa" : "Buat AI"}
                       </button>
 
                       <button

@@ -692,3 +692,56 @@ Berikut spesifikasi lengkap scene yang harus ditulis ulang sampai tuntas (balas 
 
 ${basePrompt}`;
 }
+
+export function isSceneVisualGenerated(scene?: SceneItem | null): boolean {
+  if (!scene) return false;
+  return Boolean(
+    (scene.customVideoDataUrl && scene.customVideoDataUrl.trim()) ||
+      (scene.customImageDataUrl && scene.customImageDataUrl.trim()) ||
+      (scene.customCode && scene.customCode.trim())
+  );
+}
+
+export interface SceneRunSlice {
+  startIdx: number;
+  count: number;
+  batchIndex: number;
+}
+
+export function buildPendingSceneRuns(
+  scenes: SceneItem[],
+  chunkSize: number,
+  options?: { rangeStart?: number; rangeEnd?: number; forceAll?: boolean }
+): SceneRunSlice[] {
+  const safeChunk = Math.max(1, Math.min(6, Number(chunkSize) || 1));
+  const startBound = Math.max(0, options?.rangeStart ?? 0);
+  const endBound = Math.min(scenes.length - 1, options?.rangeEnd ?? scenes.length - 1);
+  const runs: SceneRunSlice[] = [];
+
+  let i = startBound;
+  while (i <= endBound) {
+    if (!options?.forceAll && isSceneVisualGenerated(scenes[i])) {
+      i++;
+      continue;
+    }
+    const runStart = i;
+    let runCount = 0;
+    while (
+      i <= endBound &&
+      runCount < safeChunk &&
+      (options?.forceAll || !isSceneVisualGenerated(scenes[i]))
+    ) {
+      runCount++;
+      i++;
+    }
+    if (runCount > 0) {
+      runs.push({
+        startIdx: runStart,
+        count: runCount,
+        batchIndex: Math.floor(runStart / safeChunk),
+      });
+    }
+  }
+  return runs;
+}
+
