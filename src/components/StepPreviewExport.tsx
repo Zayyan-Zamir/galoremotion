@@ -186,6 +186,36 @@ export function StepPreviewExport({
   const [batchStatusNotice, setBatchStatusNotice] = useState<string | null>(null);
   const [batchError, setBatchError] = useState<string | null>(null);
   const [failedBatchCtx, setFailedBatchCtx] = useState<{ startIdx: number; count: number; error: string } | null>(null);
+  const [dataByteModels, setDataByteModels] = useState<string[] | null>(null);
+  const [dataByteChecking, setDataByteChecking] = useState(false);
+  const [dataByteCheckError, setDataByteCheckError] = useState<string | null>(null);
+
+  const handleCheckDataByteModels = async () => {
+    setDataByteChecking(true);
+    setDataByteCheckError(null);
+    try {
+      const headers: Record<string, string> = {};
+      const key = (userGeminiKeyDraft.trim() || userGeminiKey).trim();
+      if (key) {
+        headers["x-databyte-key"] = key;
+      }
+      const res = await getJson<{ configured: boolean; models: string[]; error?: string }>(
+        "/api/databyte/models",
+        headers
+      );
+      if (res.error) {
+        setDataByteCheckError(res.error);
+        setDataByteModels(null);
+      } else {
+        setDataByteModels(res.models || []);
+      }
+    } catch (e) {
+      setDataByteCheckError(e instanceof Error ? e.message : "Gagal mengecek model DataByte.");
+      setDataByteModels(null);
+    } finally {
+      setDataByteChecking(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -925,6 +955,46 @@ export function StepPreviewExport({
                       )}
                     </div>
                   )}
+
+                  <div className="mt-2">
+                    <button
+                      type="button"
+                      onClick={handleCheckDataByteModels}
+                      disabled={dataByteChecking}
+                      className="inline-flex items-center gap-1 rounded bg-[#22ff88]/15 px-2 py-1 text-[9px] font-extrabold text-[#22ff88] hover:bg-[#22ff88]/25 transition disabled:opacity-50"
+                    >
+                      {dataByteChecking ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : <Eye className="h-2.5 w-2.5" />}
+                      <span>{dataByteChecking ? "Memeriksa model..." : "Periksa Model Akun DataByte"}</span>
+                    </button>
+
+                    {dataByteCheckError && (
+                      <p className="mt-1 text-[9px] text-[#f87171]">{dataByteCheckError}</p>
+                    )}
+
+                    {dataByteModels !== null && (
+                      <div className="mt-1.5 rounded-lg border border-white/10 bg-[#070912] p-1.5 text-[9px]">
+                        <span className="font-bold text-[#cbd5e1]">
+                          Model aktif di token DataByte ({dataByteModels.length}):
+                        </span>
+                        {dataByteModels.length === 0 ? (
+                          <p className="mt-0.5 text-[#facc15]">
+                            Belum ada model aktif di token ini. Silakan buka dashboard DataByte &gt; Tokens/Kunci dan centang model Claude.
+                          </p>
+                        ) : (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {dataByteModels.map((m) => (
+                              <span
+                                key={m}
+                                className="rounded bg-white/10 px-1.5 py-0.5 text-[8.5px] font-mono text-[#22ff88]"
+                              >
+                                {m}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             )}

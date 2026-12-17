@@ -87,10 +87,59 @@ function isModelNotFoundError(err: unknown): boolean {
   return msg.includes("404") || msg.includes("NOT_FOUND") || msg.includes("not found");
 }
 
+const databyteModelsCache = new Map<string, { models: string[]; timestamp: number }>();
+
+function getNormalizedDataByteBaseUrl(): string {
+  let baseUrl = (process.env.DATABYTE_BASE_URL || "https://ai.databyte.co.id/v1")
+    .trim()
+    .replace(/\/+$/, "");
+  if (baseUrl.includes("api.databyte.co.id")) {
+    baseUrl = baseUrl.replace("api.databyte.co.id", "ai.databyte.co.id");
+  }
+  if (baseUrl.endsWith("/chat/completions")) {
+    baseUrl = baseUrl.replace(/\/chat\/completions$/, "");
+  }
+  if (!baseUrl.endsWith("/v1") && !baseUrl.includes("/v1/")) {
+    baseUrl = `${baseUrl}/v1`;
+  }
+  return baseUrl;
+}
+
+async function fetchAvailableDataByteModels(baseUrl: string, apiKey: string): Promise<string[]> {
+  const cached = databyteModelsCache.get(apiKey);
+  if (cached && Date.now() - cached.timestamp < 60000) {
+    return cached.models;
+  }
+  try {
+    const resp = await fetch(`${baseUrl}/models`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!resp.ok) {
+      return [];
+    }
+    const json = (await resp.json()) as { data?: { id?: string }[] };
+    if (Array.isArray(json.data)) {
+      const models = json.data.map((m) => String(m.id || "").trim()).filter(Boolean);
+      databyteModelsCache.set(apiKey, { models, timestamp: Date.now() });
+      return models;
+    }
+  } catch (err) {
+    console.warn("[DataByte] Gagal fetch /v1/models:", err);
+  }
+  return [];
+}
+
 function extractDataByteKey(req: Request): string {
-  const raw = String(req.get("x-databyte-key") || process.env.DATABYTE_API_KEY || "").trim();
+  let raw = String(req.get("x-databyte-key") || process.env.DATABYTE_API_KEY || "").trim();
+  if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
+    raw = raw.slice(1, -1).trim();
+  }
   if (!raw) return "";
-  if (!/^sk-db-[\x21-\x7e]{8,250}$/.test(raw)) return "";
+  if (!/^[\x21-\x7e]{8,350}$/.test(raw)) return "";
   return raw;
 }
 
@@ -115,29 +164,72 @@ async function generateTextWithRetry(
 
   if (effectiveDatabyteKey) {
     try {
-      let baseUrl = (process.env.DATABYTE_BASE_URL || "https://ai.databyte.co.id/v1")
-        .trim()
-        .replace(/\/+$/, "");
-      if (baseUrl.includes("api.databyte.co.id")) {
-        baseUrl = baseUrl.replace("api.databyte.co.id", "ai.databyte.co.id");
-      }
-      if (baseUrl.endsWith("/chat/completions")) {
-        baseUrl = baseUrl.replace(/\/chat\/completions$/, "");
-      }
-      if (!baseUrl.endsWith("/v1") && !baseUrl.includes("/v1/")) {
-        baseUrl = `${baseUrl}/v1`;
-      }
+      const baseUrl = getNormalizedDataByteBaseUrl();
+      const availableModels = await fetchAvailableDataByteModels(baseUrl, effectiveDatabyteKey);
 
-      let configuredModel = (process.env.DATABYTE_MODEL || "anthropic/claude-3.7-sonnet").trim();
-      // Perbaiki nama model fiktif jika sebelumnya sempat tersimpan atau salah ketik
+      let configuredModel = (process.env.DATABYTE_MODEL || "").trim();
       if (
         configuredModel.includes("sonnet-5.5") ||
         configuredModel.includes("haiku-5.5") ||
-        configuredModel.includes("claude-5") ||
-        !configuredModel
+        configuredModel.includes("claude-5")
       ) {
-        configuredModel = "anthropic/claude-3.7-sonnet";
+        configuredModel = "";
       }
+
+      const candidateModels: string[] = [];
+      if (configuredModel) {
+        candidateModels.push(configuredModel);
+      }
+
+      if (availableModels.length > 0) {
+        // 1. Matches for Claude 3.7
+        for (const m of availableModels) {
+          if ((m.includes("3.7") || m.includes("3-7")) && (m.toLowerCase().includes("claude") || m.toLowerCase().includes("sonnet"))) {
+            candidateModels.push(m);
+          }
+        }
+        // 2. Matches for Claude 3.5
+        for (const m of availableModels) {
+          if ((m.includes("3.5") || m.includes("3-5")) && (m.toLowerCase().includes("claude") || m.toLowerCase().includes("sonnet"))) {
+            candidateModels.push(m);
+          }
+        }
+        // 3. Any Claude / Sonnet
+        for (const m of availableModels) {
+          if (m.toLowerCase().includes("claude") || m.toLowerCase().includes("sonnet")) {
+            candidateModels.push(m);
+          }
+        }
+        // 4. Any DeepSeek / GPT-4
+        for (const m of availableModels) {
+          if (m.toLowerCase().includes("deepseek") || m.toLowerCase().includes("gpt-4")) {
+            candidateModels.push(m);
+          }
+        }
+        // 5. Any other available model
+        for (const m of availableModels) {
+          candidateModels.push(m);
+        }
+      }
+
+      // Standar fallback jika /v1/models kosong
+      const standardFallbacks = [
+        "anthropic/claude-3.7-sonnet",
+        "claude-3-7-sonnet-20250219",
+        "claude-3-7-sonnet",
+        "claude-3.7-sonnet",
+        "anthropic/claude-3-7-sonnet",
+        "claude-3-5-sonnet-20241022",
+        "claude-3-5-sonnet",
+        "anthropic/claude-3.5-sonnet",
+      ];
+      for (const fb of standardFallbacks) {
+        candidateModels.push(fb);
+      }
+
+      const uniqueCandidateModels = candidateModels.filter(
+        (m, idx, arr) => Boolean(m) && arr.indexOf(m) === idx
+      );
 
       const messages: { role: string; content: string }[] = [];
       let sysInstructionText = "";
@@ -152,7 +244,7 @@ async function generateTextWithRetry(
       messages.push({ role: "user", content: String(params.contents || "") });
 
       const bodyPayload: Record<string, unknown> = {
-        model: configuredModel,
+        model: uniqueCandidateModels[0] || "anthropic/claude-3.7-sonnet",
         messages,
         temperature: 0.7,
         max_tokens: 8192,
@@ -163,11 +255,6 @@ async function generateTextWithRetry(
       if (params.config?.responseMimeType === "application/json") {
         bodyPayload.response_format = { type: "json_object" };
       }
-
-      const candidateModels = [
-        configuredModel,
-        "anthropic/claude-3.7-sonnet",
-      ].filter((m, idx, arr) => Boolean(m) && arr.indexOf(m) === idx);
 
       const extractTextFromDataByteJson = (json: any): string => {
         if (!json) return "";
@@ -224,7 +311,7 @@ async function generateTextWithRetry(
       };
 
       let lastDataByteErr = "";
-      for (const modelToTry of candidateModels) {
+      for (const modelToTry of uniqueCandidateModels) {
         bodyPayload.model = modelToTry;
         const resp = await fetch(`${baseUrl}/chat/completions`, {
           method: "POST",
@@ -286,7 +373,13 @@ async function generateTextWithRetry(
           throw new Error(lastDataByteErr);
         }
       }
-      throw new Error(lastDataByteErr || "Gagal mendapatkan respons dari DataByte API.");
+
+      const modelListInfo =
+        availableModels.length > 0
+          ? `Model yang aktif di akun DataByte kamu: ${availableModels.join(", ")}.`
+          : `Tidak ada model aktif yang ditemukan di token DataByte kamu (GET /v1/models kosong). Buka dashboard DataByte (ai.databyte.co.id) > Tokens/Kunci, edit kunci kamu dan centang izin model (Claude 3.7 / 3.5).`;
+
+      throw new Error(`Model DataByte tidak ditemukan (${lastDataByteErr}). ${modelListInfo}`);
     } catch (err) {
       console.error("DataByte fetch failed exception:", err);
       const errMsg = err instanceof Error ? err.message : String(err);
@@ -1276,10 +1369,10 @@ function formatGeminiError(err: unknown, usedUserKey = false): { status: number;
         message: "DataByte API Key tidak valid atau telah dinonaktifkan. Silakan buat atau salin API Key baru dari dashboard DataByte (ai.databyte.co.id/dashboard/llm?tab=keys) lalu tempel ke DATABYTE_API_KEY di file .env server.",
       };
     }
-    if (msg.includes("404") || msg.includes("model_not_found") || msg.includes("does not exist")) {
+    if (msg.includes("404") || msg.includes("model_not_found") || msg.includes("does not exist") || msg.includes("not found")) {
       return {
         status: 404,
-        message: `Model DataByte tidak ditemukan di akunmu (${msg}). Pastikan DATABYTE_MODEL="anthropic/claude-3.7-sonnet" di file .env server.`,
+        message: msg,
       };
     }
     if (msg.includes("quota") || msg.includes("balance") || msg.includes("insufficient") || msg.includes("402")) {
@@ -2761,6 +2854,23 @@ async function createServer() {
       claudePromptCache: true,
       claudeModel: claudeConfigured ? getConfiguredClaudeModel() : "",
       claudeTokenCostPerScene: CLAUDE_ADVANCED_TOKENS_PER_SCENE,
+      databyteConfigured: Boolean(process.env.DATABYTE_API_KEY?.trim()),
+    });
+  });
+
+  // 2a-databyte. List available models from DataByte for the configured or provided key
+  app.get("/api/databyte/models", async (req: Request, res: Response) => {
+    const databyteKey = extractDataByteKey(req);
+    if (!databyteKey) {
+      res.json({ configured: false, models: [], error: "Kunci API DataByte belum dipasang." });
+      return;
+    }
+    const baseUrl = getNormalizedDataByteBaseUrl();
+    const models = await fetchAvailableDataByteModels(baseUrl, databyteKey);
+    res.json({
+      configured: true,
+      models,
+      defaultModel: (process.env.DATABYTE_MODEL || "").trim(),
     });
   });
 
