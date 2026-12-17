@@ -42,7 +42,7 @@ import {
   VisualStyle,
   WatermarkPosition,
 } from "../types/motion";
-import { getJson, postJson } from "../utils/apiClient";
+import { getJson, postJson, runAsyncMotionJob } from "../utils/apiClient";
 import {
   buildBatchSceneFixPrompt,
   buildBatchScenePrompt,
@@ -426,14 +426,15 @@ export function StepPreviewExport({
     }
 
     setRunningBatchIdx(batchIndex);
+    setBatchStatusNotice(`Mengirim Scene ${startIdx + 1}–${startIdx + actualCount} ke AI...`);
     try {
       const { headers, authPayload } = await buildMotionRequestContext();
-      const data = await postJson<{
+      const data = await runAsyncMotionJob<{
         results?: { sceneNumber: number; sceneIndex: number; code: string; sfxCues: SfxCue[] }[];
         tokensUsed?: number;
         tokenBalance?: number;
       }>(
-        "/api/gemini/draw-batch",
+        "/api/gemini/draw-batch/start",
         {
           project,
           activeStyle,
@@ -441,7 +442,8 @@ export function StepPreviewExport({
           batchSize: count,
           ...authPayload,
         },
-        headers
+        headers,
+        (progressText) => setBatchStatusNotice(progressText)
       );
       if (typeof data.tokenBalance === "number" && activeUserEmail) {
         applyServerTokenState(activeUserEmail, data.tokenBalance);
@@ -499,12 +501,12 @@ export function StepPreviewExport({
         setBatchStatusNotice(
           `Menganimasikan Scene ${b.startIdx + 1}–${b.endIdx + 1}...`
         );
-        const data = await postJson<{
+        const data = await runAsyncMotionJob<{
           results?: { sceneNumber: number; sceneIndex: number; code: string; sfxCues: SfxCue[] }[];
           tokensUsed?: number;
           tokenBalance?: number;
         }>(
-          "/api/gemini/draw-batch",
+          "/api/gemini/draw-batch/start",
           {
             project: { ...project, scenes: workingScenes },
             activeStyle,
@@ -512,7 +514,8 @@ export function StepPreviewExport({
             batchSize: b.scenes.length,
             ...authPayload,
           },
-          headers
+          headers,
+          (progressText) => setBatchStatusNotice(progressText)
         );
         if (typeof data.tokensUsed === "number") {
           totalTokensSpent += data.tokensUsed;
@@ -583,15 +586,16 @@ export function StepPreviewExport({
     }
 
     setIsRevisingScene(true);
+    setBatchStatusNotice(`Mengirim revisi Scene ${safeSceneIdx + 1}...`);
     try {
       const { headers, authPayload } = await buildMotionRequestContext();
-      const data = await postJson<{
+      const data = await runAsyncMotionJob<{
         code?: string;
         sfxCues?: SfxCue[];
         tokensUsed?: number;
         tokenBalance?: number;
       }>(
-        "/api/gemini/draw-2d",
+        "/api/gemini/draw-2d/start",
         {
           project,
           activeStyle,
@@ -599,7 +603,8 @@ export function StepPreviewExport({
           revisionInstruction: revisionNote.trim(),
           ...authPayload,
         },
-        headers
+        headers,
+        (progressText) => setBatchStatusNotice(progressText)
       );
       if (typeof data.tokenBalance === "number" && activeUserEmail) {
         applyServerTokenState(activeUserEmail, data.tokenBalance);

@@ -63,7 +63,7 @@ import {
 } from "../types/motion";
 import { auth } from "../firebase";
 import { buildScriptPrompt, parseScriptBundleResponse } from "../utils/aiRelay";
-import { getJson, postJson } from "../utils/apiClient";
+import { getJson, postJson, runAsyncMotionJob } from "../utils/apiClient";
 import { synthesizeChatterboxViaBrowserGradio } from "../utils/chatterboxClient";
 import {
   buildSceneImagePrompt,
@@ -869,13 +869,13 @@ ${humanized}
     const sceneIndex = Math.max(0, project.scenes.findIndex((s) => s.id === scene.id));
     try {
       const headers = await build2dAuthHeaders();
-      const data = await postJson<{
+      const data = await runAsyncMotionJob<{
         code?: string;
         sfxCues?: SfxCue[];
         tokensUsed?: number;
         tokenBalance?: number;
       }>(
-        "/api/gemini/draw-2d",
+        "/api/gemini/draw-2d/start",
         {
           project,
           activeStyle,
@@ -890,7 +890,8 @@ ${humanized}
           userEmail: activeUserEmail,
           memberCode,
         },
-        headers
+        headers,
+        (progressText) => setVoiceNotice(progressText)
       );
       if (typeof data.tokenBalance === "number" && activeUserEmail) {
         applyServerTokenState(activeUserEmail, data.tokenBalance);
@@ -941,11 +942,11 @@ ${humanized}
           `Menggambar batch Scene ${startIdx + 1}–${startIdx + count} (${doneCount}/${updatedScenes.length} selesai)...`
         );
         try {
-          const data = await postJson<{
+          const data = await runAsyncMotionJob<{
             results?: { sceneIndex: number; code: string; sfxCues: SfxCue[] }[];
             tokenBalance?: number;
           }>(
-            "/api/gemini/draw-batch",
+            "/api/gemini/draw-batch/start",
             {
               project: { ...project, scenes: updatedScenes },
               activeStyle,
@@ -954,7 +955,8 @@ ${humanized}
               userEmail: activeUserEmail,
               memberCode,
             },
-            headers
+            headers,
+            (progressText) => setVoiceNotice(`${progressText} (${doneCount}/${updatedScenes.length} selesai)`)
           );
           if (typeof data.tokenBalance === "number" && activeUserEmail) {
             applyServerTokenState(activeUserEmail, data.tokenBalance);

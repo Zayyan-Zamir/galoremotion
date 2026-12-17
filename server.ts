@@ -88,6 +88,7 @@ function isModelNotFoundError(err: unknown): boolean {
 }
 
 const databyteModelsCache = new Map<string, { models: string[]; timestamp: number }>();
+const databyteWorkingModelCache = new Map<string, string>();
 
 function getNormalizedDataByteBaseUrl(): string {
   let baseUrl = (process.env.DATABYTE_BASE_URL || "https://ai.databyte.co.id/gateway/v1")
@@ -176,7 +177,8 @@ async function generateTextWithRetry(
   params: Omit<Parameters<typeof ai.models.generateContent>[0], "model">,
   customApiKey?: string,
   databyteKey?: string,
-  preferredEngine?: "databyte" | "gemini"
+  preferredEngine?: "databyte" | "gemini",
+  onChunk?: (accumulatedLength: number) => void
 ) {
   const effectiveDatabyteKey =
     databyteKey ||
@@ -208,6 +210,10 @@ async function generateTextWithRetry(
       const candidateModels: string[] = [];
       if (configuredModel) {
         candidateModels.push(configuredModel);
+      }
+      const cachedWorkingModel = databyteWorkingModelCache.get(effectiveDatabyteKey);
+      if (cachedWorkingModel) {
+        candidateModels.push(cachedWorkingModel);
       }
 
       if (availableModels.length > 0) {
@@ -337,66 +343,218 @@ async function generateTextWithRetry(
       };
 
       let lastDataByteErr = "";
-      for (const modelToTry of uniqueCandidateModels) {
+      let transientFailures = 0;
+      const modelsToAttempt = uniqueCandidateModels.slice(0, 8);
+      for (const modelToTry of modelsToAttempt) {
         bodyPayload.model = modelToTry;
-        const resp = await fetch(`${baseUrl}/chat/completions`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${effectiveDatabyteKey}`,
-          },
-          body: JSON.stringify(bodyPayload),
-          signal: AbortSignal.timeout(90000),
-        });
+        bodyPayload.stream = true;
 
-        if (resp.ok) {
-          const rawBody = await resp.text();
-          let json: any = null;
-          try {
-            json = JSON.parse(rawBody);
-          } catch {
-            if (rawBody && rawBody.includes("// ===== SCENE")) {
-              return { text: rawBody };
+        const controller = new AbortController();
+        const totalTimer = setTimeout(() => controller.abort(), 180_000);
+        let idleTimer: ReturnType<typeof setTimeout> | null = null;
+        const resetIdleTimer = (ms: number) => {
+          if (idleTimer) clearTimeout(idleTimer);
+          idleTimer = setTimeout(() => controller.abort(), ms);
+        };
+        resetIdleTimer(50_000);
+
+        try {
+          const resp = await fetch(`${baseUrl}/chat/completions`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "text/event-stream, application/json",
+              Authorization: `Bearer ${effectiveDatabyteKey}`,
+            },
+            body: JSON.stringify(bodyPayload),
+            signal: controller.signal,
+          });
+
+          if (!resp.ok) {
+            const errBody = await resp.text().catch(() => "");
+            let detail = errBody;
+            try {
+              const errJson = JSON.parse(errBody);
+              detail = errJson?.error?.message || errJson?.message || errBody;
+            } catch {
+              // raw text
             }
+            lastDataByteErr = `DataByte API Error (${resp.status}): ${detail.slice(0, 300)}`;
+            const isModelNotFound =
+              resp.status === 404 ||
+              errBody.includes("model_not_found") ||
+              errBody.includes("does not exist") ||
+              errBody.includes("The model") ||
+              errBody.includes("not found");
+
+            if (isModelNotFound) {
+              console.warn(`[DataByte] Model ${modelToTry} tidak ditemukan (404), mencoba alternatif...`);
+              continue;
+            }
+            const isUpstreamTimeout =
+              resp.status === 408 ||
+              resp.status === 502 ||
+              resp.status === 503 ||
+              resp.status === 504 ||
+              resp.status === 524;
+            if (isUpstreamTimeout && transientFailures < 2) {
+              transientFailures++;
+              console.warn(`[DataByte] Model ${modelToTry} timeout/error (${resp.status}), mencoba alternatif...`);
+              continue;
+            }
+            console.error("DataByte API Error Response:", resp.status, errBody);
+            throw new Error(lastDataByteErr);
           }
 
-          if (json) {
-            const extracted = extractTextFromDataByteJson(json);
-            if (extracted) {
-              return { text: extracted };
+          const contentType = String(resp.headers.get("content-type") || "").toLowerCase();
+          if (contentType.includes("application/json") || !resp.body) {
+            const rawBody = await resp.text();
+            let json: any = null;
+            try {
+              json = JSON.parse(rawBody);
+            } catch {
+              if (rawBody && rawBody.includes("// ===== SCENE")) {
+                databyteWorkingModelCache.set(effectiveDatabyteKey, modelToTry);
+                return { text: rawBody };
+              }
             }
-            const refusal = json.choices?.[0]?.message?.refusal;
-            if (refusal) {
-              throw new Error(`DataByte menolak respons: ${refusal}`);
+            if (json) {
+              const extracted = extractTextFromDataByteJson(json);
+              if (extracted) {
+                databyteWorkingModelCache.set(effectiveDatabyteKey, modelToTry);
+                return { text: extracted };
+              }
+              const refusal = json.choices?.[0]?.message?.refusal;
+              if (refusal) {
+                throw new Error(`DataByte menolak respons: ${refusal}`);
+              }
+              const finishReason = json.choices?.[0]?.finish_reason;
+              lastDataByteErr = `DataByte respons kosong (finish_reason: ${finishReason || "unknown"}). JSON: ${rawBody.slice(0, 200)}`;
+            } else {
+              lastDataByteErr = `DataByte respons bukan JSON: ${rawBody.slice(0, 200)}`;
             }
-            const finishReason = json.choices?.[0]?.finish_reason;
-            lastDataByteErr = `DataByte respons kosong (finish_reason: ${finishReason || "unknown"}). JSON: ${rawBody.slice(0, 200)}`;
-          } else {
-            lastDataByteErr = `DataByte respons bukan JSON: ${rawBody.slice(0, 200)}`;
-          }
-        } else {
-          const errBody = await resp.text();
-          let detail = errBody;
-          try {
-            const errJson = JSON.parse(errBody);
-            detail = errJson?.error?.message || errJson?.message || errBody;
-          } catch {
-            // raw text
-          }
-          lastDataByteErr = `DataByte API Error (${resp.status}): ${detail.slice(0, 300)}`;
-          const isModelNotFound =
-            resp.status === 404 ||
-            errBody.includes("model_not_found") ||
-            errBody.includes("does not exist") ||
-            errBody.includes("The model") ||
-            errBody.includes("not found");
-
-          if (isModelNotFound) {
-            console.warn(`[DataByte] Model ${modelToTry} tidak ditemukan (404), mencoba alternatif...`);
             continue;
           }
-          console.error("DataByte API Error Response:", resp.status, errBody);
-          throw new Error(lastDataByteErr);
+
+          // Stream SSE chunks incrementally
+          const reader = resp.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          let streamedText = "";
+          let nonSseBuffer = "";
+          let sawSseData = false;
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            resetIdleTimer(35_000);
+            const chunk = decoder.decode(value, { stream: true });
+            nonSseBuffer += chunk;
+            buffer += chunk;
+
+            const lines = buffer.split(/\r?\n/);
+            buffer = lines.pop() ?? "";
+            for (const rawLine of lines) {
+              const line = rawLine.trim();
+              if (!line || line.startsWith(":")) continue;
+              if (!line.startsWith("data:")) continue;
+              sawSseData = true;
+              const payloadStr = line.slice(5).trim();
+              if (!payloadStr || payloadStr === "[DONE]") continue;
+              try {
+                const evt = JSON.parse(payloadStr);
+                if (evt.error) {
+                  const detail =
+                    typeof evt.error === "string"
+                      ? evt.error
+                      : evt.error?.message || JSON.stringify(evt.error);
+                  throw new Error(`DataByte API Error: ${detail}`);
+                }
+                const choice = evt.choices?.[0];
+                const deltaContent =
+                  choice?.delta?.content ??
+                  choice?.delta?.text ??
+                  evt.delta?.text ??
+                  choice?.message?.content ??
+                  "";
+                if (typeof deltaContent === "string" && deltaContent) {
+                  streamedText += deltaContent;
+                  onChunk?.(streamedText.length);
+                } else if (Array.isArray(deltaContent)) {
+                  const joined = deltaContent
+                    .map((c: any) => (typeof c === "string" ? c : c?.text || ""))
+                    .filter(Boolean)
+                    .join("");
+                  if (joined) {
+                    streamedText += joined;
+                    onChunk?.(streamedText.length);
+                  }
+                }
+              } catch (sseErr) {
+                if (sseErr instanceof Error && sseErr.message.startsWith("DataByte API Error:")) {
+                  throw sseErr;
+                }
+              }
+            }
+          }
+
+          // Flush trailing buffer
+          if (buffer.trim().startsWith("data:")) {
+            sawSseData = true;
+            const payloadStr = buffer.trim().slice(5).trim();
+            if (payloadStr && payloadStr !== "[DONE]") {
+              try {
+                const evt = JSON.parse(payloadStr);
+                const deltaContent = evt.choices?.[0]?.delta?.content ?? evt.choices?.[0]?.message?.content ?? "";
+                if (typeof deltaContent === "string" && deltaContent) {
+                  streamedText += deltaContent;
+                }
+              } catch {
+                // ignore
+              }
+            }
+          }
+
+          if (!sawSseData && nonSseBuffer.trim()) {
+            try {
+              const json = JSON.parse(nonSseBuffer);
+              const extracted = extractTextFromDataByteJson(json);
+              if (extracted) {
+                databyteWorkingModelCache.set(effectiveDatabyteKey, modelToTry);
+                return { text: extracted };
+              }
+            } catch {
+              if (nonSseBuffer.includes("// ===== SCENE")) {
+                databyteWorkingModelCache.set(effectiveDatabyteKey, modelToTry);
+                return { text: nonSseBuffer };
+              }
+            }
+          }
+
+          if (streamedText.trim()) {
+            databyteWorkingModelCache.set(effectiveDatabyteKey, modelToTry);
+            return { text: streamedText };
+          }
+          lastDataByteErr = `DataByte stream kosong dari model ${modelToTry}.`;
+        } catch (fetchErr) {
+          const isAbort =
+            fetchErr instanceof Error &&
+            (fetchErr.name === "AbortError" || fetchErr.name === "TimeoutError");
+          if (isAbort) {
+            lastDataByteErr = `DataByte timeout pada model ${modelToTry}.`;
+            if (transientFailures < 2) {
+              transientFailures++;
+              console.warn(`[DataByte] ${lastDataByteErr} Mencoba model alternatif...`);
+              continue;
+            }
+            throw new Error(
+              `Koneksi ke model DataByte (${modelToTry}) terlalu lama atau terputus. Coba ulang atau periksa model di Dashboard DataByte.`
+            );
+          }
+          throw fetchErr;
+        } finally {
+          clearTimeout(totalTimer);
+          if (idleTimer) clearTimeout(idleTimer);
         }
       }
 
@@ -2895,310 +3053,476 @@ async function createServer() {
     });
   });
 
-  // 2b. Batch Generate Full @advanced 2D Canvas Scenes (1-6 scenes per batch) via DataByte + Token AI
-  app.post("/api/gemini/draw-batch", async (req: Request, res: Response) => {
+  type MotionJobStatus = "running" | "done" | "error";
+  interface MotionJobState {
+    id: string;
+    status: MotionJobStatus;
+    progressText: string;
+    receivedChars: number;
+    result?: Record<string, unknown>;
+    error?: string;
+    errorStatus?: number;
+    createdAt: number;
+  }
+  const motionJobs = new Map<string, MotionJobState>();
+
+  function pruneOldMotionJobs() {
+    const cutoff = Date.now() - 30 * 60 * 1000;
+    for (const [id, job] of motionJobs.entries()) {
+      if (job.createdAt < cutoff) {
+        motionJobs.delete(id);
+      }
+    }
+  }
+
+  async function runDrawBatchExecution(
+    body: any,
+    databyteKey: string,
+    verifiedEmail: string,
+    onProgress?: (progressText: string, receivedChars: number) => void
+  ) {
+    const {
+      project,
+      activeStyle,
+      sceneStartIndex = 0,
+      batchSize = 3,
+      revisionInstruction = "",
+    } = body ?? {};
+    const scenes = Array.isArray(project?.scenes) ? project.scenes : [];
+    const startIdx = Math.max(0, Math.min(scenes.length - 1, Number(sceneStartIndex) || 0));
+    const count = Math.max(1, Math.min(6, Number(batchSize) || 3));
+    const actualSceneCount = Math.max(1, Math.min(count, scenes.length - startIdx));
+    const requiredTokens = actualSceneCount * CLAUDE_ADVANCED_TOKENS_PER_SCENE;
+
+    const promptOpts = {
+      project,
+      activeStyle,
+      sceneStartIndex: startIdx,
+      batchSize: count,
+      revisionInstruction: typeof revisionInstruction === "string" ? revisionInstruction : "",
+    };
+
+    const systemInst =
+      "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Jangan pakai API browser atau Math.random().";
+
+    const sceneLabel =
+      actualSceneCount === 1
+        ? `Scene ${startIdx + 1}`
+        : `Scene ${startIdx + 1}–${startIdx + actualSceneCount}`;
+
+    const generateCodeBatch = async (fullPrompt: string, phaseLabel: string) => {
+      const response = await generateTextWithRetry(
+        {
+          contents: fullPrompt,
+          config: { systemInstruction: systemInst },
+        },
+        undefined,
+        databyteKey,
+        "databyte",
+        (chars) => {
+          onProgress?.(`${phaseLabel} ${sceneLabel}... (${(chars / 1024).toFixed(1)} KB)`, chars);
+        }
+      );
+      return response.text || "";
+    };
+
+    onProgress?.(`Mengirim ${sceneLabel} ke AI...`, 0);
+    const initialFullPrompt = buildBatchScenePrompt(promptOpts);
+    const rawText = await generateCodeBatch(initialFullPrompt, "Menganimasikan");
+    let parsedItems;
     try {
-      const {
-        project,
-        activeStyle,
-        sceneStartIndex = 0,
-        batchSize = 3,
-        revisionInstruction = "",
-      } = req.body ?? {};
-
-      const scenes = Array.isArray(project?.scenes) ? project.scenes : [];
-      if (scenes.length === 0) {
-        res.status(400).json({ error: "Daftar scene belum tersedia." });
-        return;
-      }
-
-      const databyteKey = extractDataByteKey(req);
-      if (!databyteKey) {
-        res.status(400).json({
-          error: "Kunci API DataByte (DATABYTE_API_KEY) belum dikonfigurasi di file .env server.",
-        });
-        return;
-      }
-
-      const startIdx = Math.max(0, Math.min(scenes.length - 1, Number(sceneStartIndex) || 0));
-      const count = Math.max(1, Math.min(6, Number(batchSize) || 3));
-      const actualSceneCount = Math.max(1, Math.min(count, scenes.length - startIdx));
-      const requiredTokens = actualSceneCount * CLAUDE_ADVANCED_TOKENS_PER_SCENE;
-
-      const verifiedEmail = await resolveVerifiedUserEmail(req);
-      if (!verifiedEmail) {
-        res.status(401).json({
-          error:
-            "Generate animasi otomatis @advanced khusus pengguna yang memiliki Token AI. Silakan masuk akun terlebih dahulu.",
-          code: "AUTH_REQUIRED",
-        });
-        return;
-      }
-      const wallet = syncTokenOrdersForEmail(verifiedEmail);
-      if (wallet.balance < requiredTokens) {
-        res.status(402).json({
-          error: `Generate ${actualSceneCount} scene membutuhkan ${requiredTokens.toLocaleString("id-ID")} Token AI (${CLAUDE_ADVANCED_TOKENS_PER_SCENE} token/scene), saldo kamu ${wallet.balance.toLocaleString("id-ID")} token. Silakan isi Token AI terlebih dahulu.`,
-          code: "TOKEN_REQUIRED",
-          requiredTokens,
-          balance: wallet.balance,
-        });
-        return;
-      }
-
-      const promptOpts = {
+      parsedItems = parseBatchSceneJsResponse(rawText, scenes, startIdx, count);
+    } catch (parseErr) {
+      const fixOpts = {
+        errorMessage: parseErr instanceof Error ? parseErr.message : "Kode animasi JS belum valid.",
+        pastedText: rawText,
         project,
         activeStyle,
         sceneStartIndex: startIdx,
         batchSize: count,
+      };
+      const fixFullPrompt = buildBatchSceneFixPrompt(fixOpts);
+      const retryText = await generateCodeBatch(fixFullPrompt, "Menyempurnakan");
+      parsedItems = parseBatchSceneJsResponse(retryText, scenes, startIdx, count);
+    }
+
+    const deducted = deductTokensFromWallet(
+      verifiedEmail,
+      requiredTokens,
+      `Animasi otomatis @advanced (${actualSceneCount} scene)`
+    );
+    return {
+      results: parsedItems,
+      engine: "databyte",
+      tokensUsed: requiredTokens,
+      tokenBalance: deducted.balance,
+    };
+  }
+
+  async function runDraw2dExecution(
+    body: any,
+    databyteKey: string,
+    verifiedEmail: string,
+    onProgress?: (progressText: string, receivedChars: number) => void
+  ) {
+    const {
+      project,
+      activeStyle,
+      headline = "",
+      narasi = "",
+      visualAction = "",
+      emphasis = "",
+      camera = "auto",
+      sceneIndex = 0,
+      styleName = "Sobekan Kertas",
+      durationSec = 4,
+      revisionInstruction = "",
+    } = body ?? {};
+
+    const requiredTokens = CLAUDE_ADVANCED_TOKENS_PER_SCENE;
+    const baseSystemInst =
+      "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Jangan pakai API browser atau Math.random().";
+
+    const generateSingleCode = async (fullPrompt: string, label: string) => {
+      const response = await generateTextWithRetry(
+        {
+          contents: fullPrompt,
+          config: { systemInstruction: baseSystemInst },
+        },
+        undefined,
+        databyteKey,
+        "databyte",
+        (chars) => {
+          onProgress?.(`${label}... (${(chars / 1024).toFixed(1)} KB)`, chars);
+        }
+      );
+      return response.text || "";
+    };
+
+    if (project && Array.isArray(project.scenes) && project.scenes.length > 0) {
+      const idx = Math.max(0, Math.min(project.scenes.length - 1, Number(sceneIndex) || 0));
+      const promptOpts = {
+        project,
+        activeStyle,
+        sceneStartIndex: idx,
+        batchSize: 1,
         revisionInstruction: typeof revisionInstruction === "string" ? revisionInstruction : "",
       };
-
-      const systemInst =
-        "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Jangan pakai API browser atau Math.random().";
-
-      const generateCodeBatch = async (fullPrompt: string) => {
-        const response = await generateTextWithRetry(
-          {
-            contents: fullPrompt,
-            config: { systemInstruction: systemInst },
-          },
-          undefined,
-          databyteKey,
-          "databyte"
-        );
-        return response.text || "";
-      };
-
-      const initialFullPrompt = buildBatchScenePrompt(promptOpts);
-      const rawText = await generateCodeBatch(initialFullPrompt);
-      let parsedItems;
+      onProgress?.(`Merevisi Scene ${idx + 1}...`, 0);
+      const initialFull = buildBatchScenePrompt(promptOpts);
+      const rawText = await generateSingleCode(initialFull, `Merevisi Scene ${idx + 1}`);
+      let parsed;
       try {
-        parsedItems = parseBatchSceneJsResponse(rawText, scenes, startIdx, count);
+        parsed = parseBatchSceneJsResponse(rawText, project.scenes, idx, 1);
       } catch (parseErr) {
         const fixOpts = {
           errorMessage: parseErr instanceof Error ? parseErr.message : "Kode animasi JS belum valid.",
           pastedText: rawText,
           project,
           activeStyle,
-          sceneStartIndex: startIdx,
-          batchSize: count,
+          sceneStartIndex: idx,
+          batchSize: 1,
         };
-        const fixFullPrompt = buildBatchSceneFixPrompt(fixOpts);
-        const retryText = await generateCodeBatch(fixFullPrompt);
-        parsedItems = parseBatchSceneJsResponse(retryText, scenes, startIdx, count);
+        const fixFull = buildBatchSceneFixPrompt(fixOpts);
+        const retryText = await generateSingleCode(fixFull, `Menyempurnakan Scene ${idx + 1}`);
+        parsed = parseBatchSceneJsResponse(retryText, project.scenes, idx, 1);
       }
-
+      const item = parsed[0];
       const deducted = deductTokensFromWallet(
         verifiedEmail,
         requiredTokens,
-        `Animasi otomatis @advanced (${actualSceneCount} scene)`
+        `Revisi / Animasi Scene ${idx + 1}`
       );
-      res.json({
-        results: parsedItems,
+      return {
+        code: item.code,
+        sfxCues: item.sfxCues,
         engine: "databyte",
         tokensUsed: requiredTokens,
         tokenBalance: deducted.balance,
+      };
+    }
+
+    const cleanNarasi = String(narasi || "").trim().slice(0, 400);
+    const cleanHeadline = String(headline || "").trim().slice(0, 120);
+    const cleanVisualAction = String(visualAction || "").trim().slice(0, 260);
+    const cleanEmphasis = String(emphasis || "").trim().slice(0, 50);
+    const cleanCamera = String(camera || "auto").trim().slice(0, 30);
+
+    const syntheticProject = {
+      styleId: "sobekan",
+      brandAccentOverride: "",
+      aspectRatio: "9:16" as const,
+      subtitleStyle: "kapsul_melayang" as const,
+      scenes: [
+        {
+          id: `sc-single-${Date.now()}`,
+          headline: cleanHeadline,
+          narasi: cleanNarasi,
+          visualAction: cleanVisualAction || cleanHeadline,
+          emphasis: cleanEmphasis,
+          camera: cleanCamera as "auto",
+          visualCue: "",
+          motionPreset: "kinetic_type" as const,
+          statValue: "",
+          statLabel: "",
+          bullets: [],
+          photoIndex: -1,
+          durationSec: Math.max(2, Math.min(12, Number(durationSec) || 4)),
+        },
+      ],
+    };
+
+    const syntheticStyle = {
+      id: "custom",
+      name: String(styleName || "Galore Studio"),
+      tagline: "Motion graphics modern berlapis",
+      bgColor: "#F3EBD8",
+      surfaceColor: "#FFFFFF",
+      inkColor: "#1E293B",
+      mutedColor: "#64748B",
+      accentColor: "#E07A3F",
+      secondaryColor: "#2D4468",
+      pattern: "paper_grain" as const,
+      strokeStyle: "cutout_shadow" as const,
+      isDark: false,
+    };
+
+    const synthOpts = {
+      project: syntheticProject,
+      activeStyle: syntheticStyle,
+      sceneStartIndex: 0,
+      batchSize: 1,
+      revisionInstruction: typeof revisionInstruction === "string" ? revisionInstruction : "",
+    };
+    onProgress?.("Menggambar Scene 2D...", 0);
+    const synthFull = buildBatchScenePrompt(synthOpts);
+    const rawOut = await generateSingleCode(synthFull, "Menggambar Scene 2D");
+
+    const fenceMatch = rawOut.match(/```(?:javascript|js|ts)?\s*([\s\S]*?)```/i);
+    const rawCode = (fenceMatch ? fenceMatch[1] : rawOut).replace(/^\s*\/\/\s*=+\s*SCENE\s+\d+\s*=*\s*$/gim, "").trim();
+    const validated = validateSceneJsBlock(rawCode);
+    if (!validated) {
+      const err = new Error("Kode animasi 2D belum valid secara sintaks. Silakan klik Gambar 2D AI lagi.") as Error & { statusCode?: number };
+      err.statusCode = 422;
+      throw err;
+    }
+    const sfxCues = extractSfxCuesFromSceneCode(validated, Number(durationSec) || 4);
+
+    const deducted = deductTokensFromWallet(
+      verifiedEmail,
+      requiredTokens,
+      `Animasi Scene (${cleanHeadline || "Scene"})`
+    );
+    return {
+      code: validated,
+      sfxCues,
+      engine: "databyte",
+      tokensUsed: requiredTokens,
+      tokenBalance: deducted.balance,
+    };
+  }
+
+  async function validateBatchMotionRequest(req: Request, res: Response) {
+    const scenes = Array.isArray(req.body?.project?.scenes) ? req.body.project.scenes : [];
+    if (scenes.length === 0) {
+      res.status(400).json({ error: "Daftar scene belum tersedia." });
+      return null;
+    }
+    const databyteKey = extractDataByteKey(req);
+    if (!databyteKey) {
+      res.status(400).json({
+        error: "Kunci API DataByte (DATABYTE_API_KEY) belum dikonfigurasi di file .env server.",
       });
+      return null;
+    }
+    const startIdx = Math.max(0, Math.min(scenes.length - 1, Number(req.body?.sceneStartIndex) || 0));
+    const count = Math.max(1, Math.min(6, Number(req.body?.batchSize) || 3));
+    const actualSceneCount = Math.max(1, Math.min(count, scenes.length - startIdx));
+    const requiredTokens = actualSceneCount * CLAUDE_ADVANCED_TOKENS_PER_SCENE;
+
+    const verifiedEmail = await resolveVerifiedUserEmail(req);
+    if (!verifiedEmail) {
+      res.status(401).json({
+        error:
+          "Generate animasi otomatis @advanced khusus pengguna yang memiliki Token AI. Silakan masuk akun terlebih dahulu.",
+        code: "AUTH_REQUIRED",
+      });
+      return null;
+    }
+    const wallet = syncTokenOrdersForEmail(verifiedEmail);
+    if (wallet.balance < requiredTokens) {
+      res.status(402).json({
+        error: `Generate ${actualSceneCount} scene membutuhkan ${requiredTokens.toLocaleString("id-ID")} Token AI (${CLAUDE_ADVANCED_TOKENS_PER_SCENE} token/scene), saldo kamu ${wallet.balance.toLocaleString("id-ID")} token. Silakan isi Token AI terlebih dahulu.`,
+        code: "TOKEN_REQUIRED",
+        requiredTokens,
+        balance: wallet.balance,
+      });
+      return null;
+    }
+    return { databyteKey, verifiedEmail, startIdx, actualSceneCount };
+  }
+
+  async function validateSingleMotionRequest(req: Request, res: Response) {
+    const project = req.body?.project;
+    if (!project || !Array.isArray(project.scenes) || project.scenes.length === 0) {
+      const cleanNarasi = String(req.body?.narasi || "").trim();
+      const cleanHeadline = String(req.body?.headline || "").trim();
+      if (!cleanNarasi && !cleanHeadline) {
+        res.status(400).json({ error: "Isi judul atau narasi scene terlebih dahulu." });
+        return null;
+      }
+    }
+    const databyteKey = extractDataByteKey(req);
+    if (!databyteKey) {
+      res.status(400).json({
+        error: "Kunci API DataByte (DATABYTE_API_KEY) belum dikonfigurasi di file .env server.",
+      });
+      return null;
+    }
+    const requiredTokens = CLAUDE_ADVANCED_TOKENS_PER_SCENE;
+    const verifiedEmail = await resolveVerifiedUserEmail(req);
+    if (!verifiedEmail) {
+      res.status(401).json({
+        error:
+          "Animasi @advanced khusus pengguna yang memiliki Token AI. Silakan masuk akun terlebih dahulu.",
+        code: "AUTH_REQUIRED",
+      });
+      return null;
+    }
+    const wallet = syncTokenOrdersForEmail(verifiedEmail);
+    if (wallet.balance < requiredTokens) {
+      res.status(402).json({
+        error: `Generate / revisi 1 scene membutuhkan ${requiredTokens.toLocaleString("id-ID")} Token AI, saldo kamu ${wallet.balance.toLocaleString("id-ID")} token. Silakan isi Token AI terlebih dahulu.`,
+        code: "TOKEN_REQUIRED",
+        requiredTokens,
+        balance: wallet.balance,
+      });
+      return null;
+    }
+    return { databyteKey, verifiedEmail };
+  }
+
+  // 2b. Batch Generate Full @advanced 2D Canvas Scenes (sync + async start/poll to avoid 524 gateway timeout)
+  app.post("/api/gemini/draw-batch/start", async (req: Request, res: Response) => {
+    try {
+      const ctx = await validateBatchMotionRequest(req, res);
+      if (!ctx) return;
+
+      pruneOldMotionJobs();
+      const jobId = `job-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
+      const job: MotionJobState = {
+        id: jobId,
+        status: "running",
+        progressText: "Memulai proses animasi...",
+        receivedChars: 0,
+        createdAt: Date.now(),
+      };
+      motionJobs.set(jobId, job);
+
+      const reqBodySnapshot = req.body;
+      void runDrawBatchExecution(reqBodySnapshot, ctx.databyteKey, ctx.verifiedEmail, (progressText, receivedChars) => {
+        job.progressText = progressText;
+        job.receivedChars = receivedChars;
+      })
+        .then((result) => {
+          job.status = "done";
+          job.result = result;
+        })
+        .catch((err) => {
+          const formatted = formatGeminiError(err, false);
+          job.status = "error";
+          job.error = formatted.message;
+          job.errorStatus = formatted.status;
+        });
+
+      res.json({ jobId, status: "running" });
     } catch (err) {
       const formatted = formatGeminiError(err, false);
       res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
-  // 2c. Generate / Revise Single Scene Animated 2D Canvas Code (@advanced) via DataByte + Token AI
-  app.post("/api/gemini/draw-2d", async (req: Request, res: Response) => {
+  app.post("/api/gemini/draw-batch", async (req: Request, res: Response) => {
     try {
-      const {
-        project,
-        activeStyle,
-        headline = "",
-        narasi = "",
-        visualAction = "",
-        emphasis = "",
-        camera = "auto",
-        sceneIndex = 0,
-        styleName = "Sobekan Kertas",
-        durationSec = 4,
-        revisionInstruction = "",
-      } = req.body ?? {};
-
-      const databyteKey = extractDataByteKey(req);
-      if (!databyteKey) {
-        res.status(400).json({
-          error: "Kunci API DataByte (DATABYTE_API_KEY) belum dikonfigurasi di file .env server.",
-        });
-        return;
-      }
-
-      const requiredTokens = CLAUDE_ADVANCED_TOKENS_PER_SCENE;
-      const verifiedEmail = await resolveVerifiedUserEmail(req);
-      if (!verifiedEmail) {
-        res.status(401).json({
-          error:
-            "Animasi @advanced khusus pengguna yang memiliki Token AI. Silakan masuk akun terlebih dahulu.",
-          code: "AUTH_REQUIRED",
-        });
-        return;
-      }
-      const wallet = syncTokenOrdersForEmail(verifiedEmail);
-      if (wallet.balance < requiredTokens) {
-        res.status(402).json({
-          error: `Generate / revisi 1 scene membutuhkan ${requiredTokens.toLocaleString("id-ID")} Token AI, saldo kamu ${wallet.balance.toLocaleString("id-ID")} token. Silakan isi Token AI terlebih dahulu.`,
-          code: "TOKEN_REQUIRED",
-          requiredTokens,
-          balance: wallet.balance,
-        });
-        return;
-      }
-
-      const baseSystemInst =
-        "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Jangan pakai API browser atau Math.random().";
-
-      const generateSingleCode = async (fullPrompt: string) => {
-        const response = await generateTextWithRetry(
-          {
-            contents: fullPrompt,
-            config: { systemInstruction: baseSystemInst },
-          },
-          undefined,
-          databyteKey,
-          "databyte"
-        );
-        return response.text || "";
-      };
-
-      // Preferred @advanced path when project scenes context is provided
-      if (project && Array.isArray(project.scenes) && project.scenes.length > 0) {
-        const idx = Math.max(0, Math.min(project.scenes.length - 1, Number(sceneIndex) || 0));
-        const promptOpts = {
-          project,
-          activeStyle,
-          sceneStartIndex: idx,
-          batchSize: 1,
-          revisionInstruction: typeof revisionInstruction === "string" ? revisionInstruction : "",
-        };
-        const initialFull = buildBatchScenePrompt(promptOpts);
-        const rawText = await generateSingleCode(initialFull);
-        let parsed;
-        try {
-          parsed = parseBatchSceneJsResponse(rawText, project.scenes, idx, 1);
-        } catch (parseErr) {
-          const fixOpts = {
-            errorMessage: parseErr instanceof Error ? parseErr.message : "Kode animasi JS belum valid.",
-            pastedText: rawText,
-            project,
-            activeStyle,
-            sceneStartIndex: idx,
-            batchSize: 1,
-          };
-          const fixFull = buildBatchSceneFixPrompt(fixOpts);
-          const retryText = await generateSingleCode(fixFull);
-          parsed = parseBatchSceneJsResponse(retryText, project.scenes, idx, 1);
-        }
-        const item = parsed[0];
-
-        const deducted = deductTokensFromWallet(
-          verifiedEmail,
-          requiredTokens,
-          `Revisi / Animasi Scene ${idx + 1}`
-        );
-        res.json({
-          code: item.code,
-          sfxCues: item.sfxCues,
-          engine: "databyte",
-          tokensUsed: requiredTokens,
-          tokenBalance: deducted.balance,
-        });
-        return;
-      }
-
-      const cleanNarasi = String(narasi || "").trim().slice(0, 400);
-      const cleanHeadline = String(headline || "").trim().slice(0, 120);
-      const cleanVisualAction = String(visualAction || "").trim().slice(0, 260);
-      const cleanEmphasis = String(emphasis || "").trim().slice(0, 50);
-      const cleanCamera = String(camera || "auto").trim().slice(0, 30);
-
-      if (!cleanNarasi && !cleanHeadline) {
-        res.status(400).json({ error: "Isi judul atau narasi scene terlebih dahulu." });
-        return;
-      }
-
-      const syntheticProject = {
-        styleId: "sobekan",
-        brandAccentOverride: "",
-        aspectRatio: "9:16" as const,
-        subtitleStyle: "kapsul_melayang" as const,
-        scenes: [
-          {
-            id: `sc-single-${Date.now()}`,
-            headline: cleanHeadline,
-            narasi: cleanNarasi,
-            visualAction: cleanVisualAction || cleanHeadline,
-            emphasis: cleanEmphasis,
-            camera: cleanCamera as "auto",
-            visualCue: "",
-            motionPreset: "kinetic_type" as const,
-            statValue: "",
-            statLabel: "",
-            bullets: [],
-            photoIndex: -1,
-            durationSec: Math.max(2, Math.min(12, Number(durationSec) || 4)),
-          },
-        ],
-      };
-
-      const syntheticStyle = {
-        id: "custom",
-        name: String(styleName || "Galore Studio"),
-        tagline: "Motion graphics modern berlapis",
-        bgColor: "#F3EBD8",
-        surfaceColor: "#FFFFFF",
-        inkColor: "#1E293B",
-        mutedColor: "#64748B",
-        accentColor: "#E07A3F",
-        secondaryColor: "#2D4468",
-        pattern: "paper_grain" as const,
-        strokeStyle: "cutout_shadow" as const,
-        isDark: false,
-      };
-
-      const synthOpts = {
-        project: syntheticProject,
-        activeStyle: syntheticStyle,
-        sceneStartIndex: 0,
-        batchSize: 1,
-        revisionInstruction: typeof revisionInstruction === "string" ? revisionInstruction : "",
-      };
-      const synthFull = buildBatchScenePrompt(synthOpts);
-      const rawOut = await generateSingleCode(synthFull);
-
-      const fenceMatch = rawOut.match(/```(?:javascript|js|ts)?\s*([\s\S]*?)```/i);
-      const rawCode = (fenceMatch ? fenceMatch[1] : rawOut).replace(/^\s*\/\/\s*=+\s*SCENE\s+\d+\s*=*\s*$/gim, "").trim();
-      const validated = validateSceneJsBlock(rawCode);
-      if (!validated) {
-        res.status(422).json({
-          error: "Kode animasi 2D belum valid secara sintaks. Silakan klik Gambar 2D AI lagi.",
-        });
-        return;
-      }
-      const sfxCues = extractSfxCuesFromSceneCode(validated, Number(durationSec) || 4);
-
-      const deducted = deductTokensFromWallet(
-        verifiedEmail,
-        requiredTokens,
-        `Animasi Scene (${cleanHeadline || "Scene"})`
-      );
-      res.json({
-        code: validated,
-        sfxCues,
-        engine: "databyte",
-        tokensUsed: requiredTokens,
-        tokenBalance: deducted.balance,
-      });
+      const ctx = await validateBatchMotionRequest(req, res);
+      if (!ctx) return;
+      const result = await runDrawBatchExecution(req.body, ctx.databyteKey, ctx.verifiedEmail);
+      res.json(result);
     } catch (err) {
       const formatted = formatGeminiError(err, false);
       res.status(formatted.status).json({ error: formatted.message });
     }
+  });
+
+  // 2c. Generate / Revise Single Scene Animated 2D Canvas Code (@advanced)
+  app.post("/api/gemini/draw-2d/start", async (req: Request, res: Response) => {
+    try {
+      const ctx = await validateSingleMotionRequest(req, res);
+      if (!ctx) return;
+
+      pruneOldMotionJobs();
+      const jobId = `job-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
+      const job: MotionJobState = {
+        id: jobId,
+        status: "running",
+        progressText: "Memulai revisi scene...",
+        receivedChars: 0,
+        createdAt: Date.now(),
+      };
+      motionJobs.set(jobId, job);
+
+      const reqBodySnapshot = req.body;
+      void runDraw2dExecution(reqBodySnapshot, ctx.databyteKey, ctx.verifiedEmail, (progressText, receivedChars) => {
+        job.progressText = progressText;
+        job.receivedChars = receivedChars;
+      })
+        .then((result) => {
+          job.status = "done";
+          job.result = result;
+        })
+        .catch((err) => {
+          const customStatus = (err as Error & { statusCode?: number })?.statusCode;
+          const formatted = formatGeminiError(err, false);
+          job.status = "error";
+          job.error = formatted.message;
+          job.errorStatus = customStatus || formatted.status;
+        });
+
+      res.json({ jobId, status: "running" });
+    } catch (err) {
+      const formatted = formatGeminiError(err, false);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post("/api/gemini/draw-2d", async (req: Request, res: Response) => {
+    try {
+      const ctx = await validateSingleMotionRequest(req, res);
+      if (!ctx) return;
+      const result = await runDraw2dExecution(req.body, ctx.databyteKey, ctx.verifiedEmail);
+      res.json(result);
+    } catch (err) {
+      const customStatus = (err as Error & { statusCode?: number })?.statusCode;
+      const formatted = formatGeminiError(err, false);
+      res.status(customStatus || formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.get("/api/gemini/draw-job/:jobId", (req: Request, res: Response) => {
+    const jobId = String(req.params.jobId || "").trim();
+    const job = motionJobs.get(jobId);
+    if (!job) {
+      res.status(404).json({ error: "Pekerjaan animasi tidak ditemukan atau sudah kedaluwarsa. Silakan coba lagi." });
+      return;
+    }
+    res.json({
+      id: job.id,
+      status: job.status,
+      progressText: job.progressText,
+      receivedChars: job.receivedChars,
+      ...(job.status === "done" && job.result ? { result: job.result } : {}),
+      ...(job.status === "error" ? { error: job.error || "Gagal membuat animasi.", errorStatus: job.errorStatus } : {}),
+    });
   });
 
   // 2c. List available ElevenLabs voices from server ELEVENLABS_API_KEY
