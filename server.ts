@@ -195,71 +195,83 @@ async function generateTextWithRetry(
   if (effectiveDatabyteKey && preferredEngine !== "gemini") {
     try {
       const baseUrl = getNormalizedDataByteBaseUrl();
-      const modelsRes = await fetchAvailableDataByteModels(baseUrl, effectiveDatabyteKey);
-      const availableModels = modelsRes.models;
+      const configuredModel = (process.env.DATABYTE_MODEL || "").trim();
+      const isModelLocked = Boolean(configuredModel);
 
-      let configuredModel = (process.env.DATABYTE_MODEL || "").trim();
-      if (
-        configuredModel.includes("sonnet-5.5") ||
-        configuredModel.includes("haiku-5.5") ||
-        configuredModel.includes("claude-5")
-      ) {
-        configuredModel = "";
-      }
-
+      let availableModels: string[] = [];
       const candidateModels: string[] = [];
-      if (configuredModel) {
+
+      if (isModelLocked) {
+        // Kunci penuh ke model pilihan user di .env (DATABYTE_MODEL) tanpa fallback diam-diam ke model mahal lain
         candidateModels.push(configuredModel);
-      }
-      const cachedWorkingModel = databyteWorkingModelCache.get(effectiveDatabyteKey);
-      if (cachedWorkingModel) {
-        candidateModels.push(cachedWorkingModel);
-      }
+        databyteWorkingModelCache.set(effectiveDatabyteKey, configuredModel);
+      } else {
+        const modelsRes = await fetchAvailableDataByteModels(baseUrl, effectiveDatabyteKey);
+        availableModels = modelsRes.models;
 
-      if (availableModels.length > 0) {
-        // 1. Matches for Claude 3.7
-        for (const m of availableModels) {
-          if ((m.includes("3.7") || m.includes("3-7")) && (m.toLowerCase().includes("claude") || m.toLowerCase().includes("sonnet"))) {
-            candidateModels.push(m);
-          }
-        }
-        // 2. Matches for Claude 3.5
-        for (const m of availableModels) {
-          if ((m.includes("3.5") || m.includes("3-5")) && (m.toLowerCase().includes("claude") || m.toLowerCase().includes("sonnet"))) {
-            candidateModels.push(m);
-          }
-        }
-        // 3. Any Claude / Sonnet
-        for (const m of availableModels) {
-          if (m.toLowerCase().includes("claude") || m.toLowerCase().includes("sonnet")) {
-            candidateModels.push(m);
-          }
-        }
-        // 4. Any DeepSeek / GPT-4
-        for (const m of availableModels) {
-          if (m.toLowerCase().includes("deepseek") || m.toLowerCase().includes("gpt-4")) {
-            candidateModels.push(m);
-          }
-        }
-        // 5. Any other available model
-        for (const m of availableModels) {
-          candidateModels.push(m);
-        }
-      }
+        const isExpensiveOrSlowAutoModel = (id: string) => {
+          const lower = id.toLowerCase();
+          return (
+            lower.includes("fable") ||
+            lower.includes("opus") ||
+            lower.includes("o1-") ||
+            lower.includes("o3-") ||
+            lower.endsWith("/o1") ||
+            lower.endsWith("/o3")
+          );
+        };
 
-      // Standar fallback jika /v1/models kosong
-      const standardFallbacks = [
-        "anthropic/claude-3.7-sonnet",
-        "claude-3-7-sonnet-20250219",
-        "claude-3-7-sonnet",
-        "claude-3.7-sonnet",
-        "anthropic/claude-3-7-sonnet",
-        "claude-3-5-sonnet-20241022",
-        "claude-3-5-sonnet",
-        "anthropic/claude-3.5-sonnet",
-      ];
-      for (const fb of standardFallbacks) {
-        candidateModels.push(fb);
+        const cachedWorkingModel = databyteWorkingModelCache.get(effectiveDatabyteKey);
+        if (cachedWorkingModel && !isExpensiveOrSlowAutoModel(cachedWorkingModel)) {
+          candidateModels.push(cachedWorkingModel);
+        }
+
+        const safeAvailable = availableModels.filter((m) => !isExpensiveOrSlowAutoModel(m));
+        if (safeAvailable.length > 0) {
+          // 1. Prioritaskan model cepat & hemat biaya (Gemini 4 Hydrogen non-flex)
+          for (const m of safeAvailable) {
+            const lower = m.toLowerCase();
+            if (lower.includes("gemini-4-hydrogen") && !lower.includes(":flex")) {
+              candidateModels.push(m);
+            }
+          }
+          // 2. Claude 3.7 / 3.5 Sonnet
+          for (const m of safeAvailable) {
+            const lower = m.toLowerCase();
+            if ((lower.includes("3.7") || lower.includes("3-7")) && (lower.includes("claude") || lower.includes("sonnet"))) {
+              candidateModels.push(m);
+            }
+          }
+          for (const m of safeAvailable) {
+            const lower = m.toLowerCase();
+            if ((lower.includes("3.5") || lower.includes("3-5")) && (lower.includes("claude") || lower.includes("sonnet"))) {
+              candidateModels.push(m);
+            }
+          }
+          // 3. Gemini non-flex / DeepSeek / GPT-4
+          for (const m of safeAvailable) {
+            const lower = m.toLowerCase();
+            if ((lower.includes("gemini") && !lower.includes(":flex")) || lower.includes("deepseek") || lower.includes("gpt-4")) {
+              candidateModels.push(m);
+            }
+          }
+          // 4. Sisa model aman lain
+          for (const m of safeAvailable) {
+            candidateModels.push(m);
+          }
+        }
+
+        const standardFallbacks = [
+          "google/gemini-4-hydrogen",
+          "anthropic/claude-3.7-sonnet",
+          "claude-3-7-sonnet-20250219",
+          "claude-3.7-sonnet",
+          "anthropic/claude-3.5-sonnet",
+          "claude-3-5-sonnet-20241022",
+        ];
+        for (const fb of standardFallbacks) {
+          candidateModels.push(fb);
+        }
       }
 
       const uniqueCandidateModels = candidateModels.filter(
@@ -279,10 +291,10 @@ async function generateTextWithRetry(
       messages.push({ role: "user", content: String(params.contents || "") });
 
       const bodyPayload: Record<string, unknown> = {
-        model: uniqueCandidateModels[0] || "anthropic/claude-3.7-sonnet",
+        model: uniqueCandidateModels[0] || "google/gemini-4-hydrogen",
         messages,
         temperature: 0.7,
-        max_tokens: 8192,
+        max_tokens: 16384,
       };
       if (params.config?.responseMimeType === "application/json") {
         bodyPayload.response_format = { type: "json_object" };
@@ -344,19 +356,20 @@ async function generateTextWithRetry(
 
       let lastDataByteErr = "";
       let transientFailures = 0;
-      const modelsToAttempt = uniqueCandidateModels.slice(0, 8);
+      const modelsToAttempt = isModelLocked ? uniqueCandidateModels : uniqueCandidateModels.slice(0, 5);
       for (const modelToTry of modelsToAttempt) {
         bodyPayload.model = modelToTry;
         bodyPayload.stream = true;
 
         const controller = new AbortController();
-        const totalTimer = setTimeout(() => controller.abort(), 180_000);
+        const totalTimer = setTimeout(() => controller.abort(), 300_000);
         let idleTimer: ReturnType<typeof setTimeout> | null = null;
         const resetIdleTimer = (ms: number) => {
           if (idleTimer) clearTimeout(idleTimer);
           idleTimer = setTimeout(() => controller.abort(), ms);
         };
-        resetIdleTimer(50_000);
+        // Beri waktu tunggu TTFT hingga 150 detik (model :flex / reasoning butuh ~60-90 detik sebelum token pertama)
+        resetIdleTimer(150_000);
 
         try {
           const resp = await fetch(`${baseUrl}/chat/completions`, {
@@ -379,7 +392,7 @@ async function generateTextWithRetry(
             } catch {
               // raw text
             }
-            lastDataByteErr = `DataByte API Error (${resp.status}): ${detail.slice(0, 300)}`;
+            lastDataByteErr = `DataByte API Error (${resp.status}) [${modelToTry}]: ${detail.slice(0, 300)}`;
             const isModelNotFound =
               resp.status === 404 ||
               errBody.includes("model_not_found") ||
@@ -387,7 +400,7 @@ async function generateTextWithRetry(
               errBody.includes("The model") ||
               errBody.includes("not found");
 
-            if (isModelNotFound) {
+            if (isModelNotFound && !isModelLocked) {
               console.warn(`[DataByte] Model ${modelToTry} tidak ditemukan (404), mencoba alternatif...`);
               continue;
             }
@@ -397,7 +410,7 @@ async function generateTextWithRetry(
               resp.status === 503 ||
               resp.status === 504 ||
               resp.status === 524;
-            if (isUpstreamTimeout && transientFailures < 2) {
+            if (isUpstreamTimeout && !isModelLocked && transientFailures < 1) {
               transientFailures++;
               console.warn(`[DataByte] Model ${modelToTry} timeout/error (${resp.status}), mencoba alternatif...`);
               continue;
@@ -433,6 +446,9 @@ async function generateTextWithRetry(
             } else {
               lastDataByteErr = `DataByte respons bukan JSON: ${rawBody.slice(0, 200)}`;
             }
+            if (isModelLocked) {
+              throw new Error(lastDataByteErr);
+            }
             continue;
           }
 
@@ -447,7 +463,7 @@ async function generateTextWithRetry(
           while (true) {
             const { done, value } = await reader.read();
             if (done) break;
-            resetIdleTimer(35_000);
+            resetIdleTimer(streamedText.length > 0 ? 60_000 : 150_000);
             const chunk = decoder.decode(value, { stream: true });
             nonSseBuffer += chunk;
             buffer += chunk;
@@ -542,13 +558,16 @@ async function generateTextWithRetry(
             (fetchErr.name === "AbortError" || fetchErr.name === "TimeoutError");
           if (isAbort) {
             lastDataByteErr = `DataByte timeout pada model ${modelToTry}.`;
-            if (transientFailures < 2) {
+            if (!isModelLocked && transientFailures < 1) {
               transientFailures++;
               console.warn(`[DataByte] ${lastDataByteErr} Mencoba model alternatif...`);
               continue;
             }
+            const flexHint = modelToTry.includes(":flex")
+              ? " Model :flex memiliki jeda antrean/thinking sangat panjang; untuk jauh lebih cepat disarankan ubah DATABYTE_MODEL ke google/gemini-4-hydrogen atau google/gemini-4-neon (tanpa :flex)."
+              : "";
             throw new Error(
-              `Koneksi ke model DataByte (${modelToTry}) terlalu lama atau terputus. Coba ulang atau periksa model di Dashboard DataByte.`
+              `Koneksi ke model DataByte (${modelToTry}) terlalu lama atau terputus.${flexHint} Silakan coba lagi.`
             );
           }
           throw fetchErr;
@@ -558,6 +577,10 @@ async function generateTextWithRetry(
         }
       }
 
+        if (availableModels.length === 0) {
+          const modelsRes = await fetchAvailableDataByteModels(baseUrl, effectiveDatabyteKey);
+          availableModels = modelsRes.models;
+        }
         const modelListInfo =
           availableModels.length > 0
             ? `Model yang aktif di akun DataByte kamu: ${availableModels.join(", ")}.`
@@ -3103,7 +3126,7 @@ async function createServer() {
     };
 
     const systemInst =
-      "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Jangan pakai API browser atau Math.random().";
+      "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Tulis kode yang ringkas, rapi, efisien, tanpa komentar panjang agar cepat selesai dan tidak terpotong. Jangan pakai API browser atau Math.random().";
 
     const sceneLabel =
       actualSceneCount === 1
@@ -3181,7 +3204,7 @@ async function createServer() {
 
     const requiredTokens = CLAUDE_ADVANCED_TOKENS_PER_SCENE;
     const baseSystemInst =
-      "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Jangan pakai API browser atau Math.random().";
+      "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Tulis kode yang ringkas, rapi, efisien, tanpa komentar panjang agar cepat selesai dan tidak terpotong. Jangan pakai API browser atau Math.random().";
 
     const generateSingleCode = async (fullPrompt: string, label: string) => {
       const response = await generateTextWithRetry(

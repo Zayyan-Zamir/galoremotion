@@ -78,7 +78,7 @@ export async function runAsyncMotionJob<T>(
     throw new Error("Gagal memulai proses animasi di server.");
   }
 
-  const maxWaitMs = 240_000;
+  const maxWaitMs = 360_000;
   const startedAt = Date.now();
   let transientPollErrors = 0;
 
