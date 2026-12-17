@@ -840,20 +840,41 @@ ${humanized}
     };
   };
 
+  const build2dAuthHeaders = async (): Promise<Record<string, string>> => {
+    const headers: Record<string, string> = {};
+    if (auth.currentUser) {
+      try {
+        const idToken = await auth.currentUser.getIdToken();
+        if (idToken) headers.Authorization = `Bearer ${idToken}`;
+      } catch {
+        // fallback to memberCode
+      }
+    }
+    return headers;
+  };
+
   const handleGenerate2dForScene = async (scene: SceneItem) => {
+    if (!activeUserEmail && !auth.currentUser) {
+      setAudioError("Animasi 2D AI khusus pengguna yang memiliki Token AI. Silakan masuk akun terlebih dahulu.");
+      return;
+    }
+    if (tokenBalance < 100) {
+      setAudioError("Animasi 2D AI membutuhkan minimal 100 Token AI per scene. Silakan isi Token AI terlebih dahulu.");
+      onOpenTokenModal?.();
+      return;
+    }
     setAudioError(null);
     setVoiceNotice(null);
     setDrawing2dSceneId(scene.id);
     const sceneIndex = Math.max(0, project.scenes.findIndex((s) => s.id === scene.id));
     try {
-      const savedUserGeminiKey = (() => {
-        try {
-          return (localStorage.getItem("galore_user_gemini_api_key") || "").trim();
-        } catch {
-          return "";
-        }
-      })();
-      const data = await postJson<{ code?: string; sfxCues?: SfxCue[] }>(
+      const headers = await build2dAuthHeaders();
+      const data = await postJson<{
+        code?: string;
+        sfxCues?: SfxCue[];
+        tokensUsed?: number;
+        tokenBalance?: number;
+      }>(
         "/api/gemini/draw-2d",
         {
           project,
@@ -866,9 +887,15 @@ ${humanized}
           sceneIndex,
           styleName: activeStyleName,
           durationSec: scene.durationSec,
+          userEmail: activeUserEmail,
+          memberCode,
         },
-        savedUserGeminiKey ? { "x-user-gemini-key": savedUserGeminiKey } : undefined
+        headers
       );
+      if (typeof data.tokenBalance === "number" && activeUserEmail) {
+        applyServerTokenState(activeUserEmail, data.tokenBalance);
+        void syncAiTokensFromServer(activeUserEmail);
+      }
       if (!data.code) {
         throw new Error("AI belum mengembalikan gambar 2D.");
       }
@@ -887,6 +914,16 @@ ${humanized}
 
   const handleGenerateAll2d = async () => {
     if (project.scenes.length === 0 || isBatchDrawing2d) return;
+    if (!activeUserEmail && !auth.currentUser) {
+      setAudioError("Animasi 2D AI khusus pengguna yang memiliki Token AI. Silakan masuk akun terlebih dahulu.");
+      return;
+    }
+    const neededTokens = project.scenes.length * 100;
+    if (tokenBalance < neededTokens) {
+      setAudioError(`Animasi ${project.scenes.length} scene membutuhkan ${neededTokens.toLocaleString("id-ID")} Token AI (100 token/scene). Silakan isi Token AI terlebih dahulu.`);
+      onOpenTokenModal?.();
+      return;
+    }
     setAudioError(null);
     setVoiceNotice(null);
     setIsBatchDrawing2d(true);
@@ -896,13 +933,7 @@ ${humanized}
     let doneCount = 0;
 
     try {
-      const savedUserGeminiKey = (() => {
-        try {
-          return (localStorage.getItem("galore_user_gemini_api_key") || "").trim();
-        } catch {
-          return "";
-        }
-      })();
+      const headers = await build2dAuthHeaders();
       for (let startIdx = 0; startIdx < updatedScenes.length; startIdx += chunkSize) {
         const count = Math.min(chunkSize, updatedScenes.length - startIdx);
         setDrawing2dSceneId(updatedScenes[startIdx].id);
@@ -912,6 +943,7 @@ ${humanized}
         try {
           const data = await postJson<{
             results?: { sceneIndex: number; code: string; sfxCues: SfxCue[] }[];
+            tokenBalance?: number;
           }>(
             "/api/gemini/draw-batch",
             {
@@ -919,9 +951,15 @@ ${humanized}
               activeStyle,
               sceneStartIndex: startIdx,
               batchSize: count,
+              userEmail: activeUserEmail,
+              memberCode,
             },
-            savedUserGeminiKey ? { "x-user-gemini-key": savedUserGeminiKey } : undefined
+            headers
           );
+          if (typeof data.tokenBalance === "number" && activeUserEmail) {
+            applyServerTokenState(activeUserEmail, data.tokenBalance);
+            void syncAiTokensFromServer(activeUserEmail);
+          }
           if (data.results && data.results.length > 0) {
             for (const item of data.results) {
               if (updatedScenes[item.sceneIndex]) {

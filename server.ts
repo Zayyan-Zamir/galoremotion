@@ -90,7 +90,7 @@ function isModelNotFoundError(err: unknown): boolean {
 const databyteModelsCache = new Map<string, { models: string[]; timestamp: number }>();
 
 function getNormalizedDataByteBaseUrl(): string {
-  let baseUrl = (process.env.DATABYTE_BASE_URL || "https://ai.databyte.co.id/v1")
+  let baseUrl = (process.env.DATABYTE_BASE_URL || "https://ai.databyte.co.id/gateway/v1")
     .trim()
     .replace(/\/+$/, "");
   if (baseUrl.includes("api.databyte.co.id")) {
@@ -99,16 +99,27 @@ function getNormalizedDataByteBaseUrl(): string {
   if (baseUrl.endsWith("/chat/completions")) {
     baseUrl = baseUrl.replace(/\/chat\/completions$/, "");
   }
-  if (!baseUrl.endsWith("/v1") && !baseUrl.includes("/v1/")) {
-    baseUrl = `${baseUrl}/v1`;
+  if (baseUrl.endsWith("/v1") && !baseUrl.includes("/gateway/v1")) {
+    baseUrl = baseUrl.replace(/\/v1$/, "/gateway/v1");
+  }
+  if (!baseUrl.includes("/gateway/v1")) {
+    if (baseUrl.endsWith("/gateway")) {
+      baseUrl = `${baseUrl}/v1`;
+    } else {
+      baseUrl = `${baseUrl}/gateway/v1`;
+    }
   }
   return baseUrl;
 }
 
-async function fetchAvailableDataByteModels(baseUrl: string, apiKey: string): Promise<string[]> {
+async function fetchAvailableDataByteModels(
+  baseUrl: string,
+  apiKey: string,
+  forceRefresh = false
+): Promise<{ models: string[]; error?: string }> {
   const cached = databyteModelsCache.get(apiKey);
-  if (cached && Date.now() - cached.timestamp < 60000) {
-    return cached.models;
+  if (!forceRefresh && cached && Date.now() - cached.timestamp < 60000) {
+    return { models: cached.models };
   }
   try {
     const resp = await fetch(`${baseUrl}/models`, {
@@ -119,18 +130,28 @@ async function fetchAvailableDataByteModels(baseUrl: string, apiKey: string): Pr
       signal: AbortSignal.timeout(10000),
     });
     if (!resp.ok) {
-      return [];
+      const errText = await resp.text().catch(() => "");
+      let detail = errText;
+      try {
+        const parsed = JSON.parse(errText);
+        detail = parsed?.error?.message || parsed?.message || errText;
+      } catch {
+        // raw
+      }
+      return { models: [], error: `DataByte /models error (${resp.status}): ${detail.slice(0, 220)}` };
     }
     const json = (await resp.json()) as { data?: { id?: string }[] };
     if (Array.isArray(json.data)) {
       const models = json.data.map((m) => String(m.id || "").trim()).filter(Boolean);
       databyteModelsCache.set(apiKey, { models, timestamp: Date.now() });
-      return models;
+      return { models };
     }
+    return { models: [] };
   } catch (err) {
-    console.warn("[DataByte] Gagal fetch /v1/models:", err);
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn("[DataByte] Gagal fetch /gateway/v1/models:", err);
+    return { models: [], error: `Gagal koneksi ke DataByte: ${msg}` };
   }
-  return [];
 }
 
 function extractDataByteKey(req: Request): string {
@@ -154,18 +175,26 @@ function extractUserGeminiKey(req: Request): string {
 async function generateTextWithRetry(
   params: Omit<Parameters<typeof ai.models.generateContent>[0], "model">,
   customApiKey?: string,
-  databyteKey?: string
+  databyteKey?: string,
+  preferredEngine?: "databyte" | "gemini"
 ) {
   const effectiveDatabyteKey =
     databyteKey ||
-    (typeof window === "undefined" && process.env.DATABYTE_API_KEY
+    (preferredEngine === "databyte" && process.env.DATABYTE_API_KEY
       ? process.env.DATABYTE_API_KEY.trim()
       : "");
 
-  if (effectiveDatabyteKey) {
+  if (preferredEngine === "databyte" && !effectiveDatabyteKey) {
+    throw new Error(
+      "Kunci API DataByte belum dipasang. Masukkan API Key DataByte (sk-db-...) di kolom DataByte atau di .env server."
+    );
+  }
+
+  if (effectiveDatabyteKey && preferredEngine !== "gemini") {
     try {
       const baseUrl = getNormalizedDataByteBaseUrl();
-      const availableModels = await fetchAvailableDataByteModels(baseUrl, effectiveDatabyteKey);
+      const modelsRes = await fetchAvailableDataByteModels(baseUrl, effectiveDatabyteKey);
+      const availableModels = modelsRes.models;
 
       let configuredModel = (process.env.DATABYTE_MODEL || "").trim();
       if (
@@ -249,9 +278,6 @@ async function generateTextWithRetry(
         temperature: 0.7,
         max_tokens: 8192,
       };
-      if (sysInstructionText) {
-        bodyPayload.system = sysInstructionText;
-      }
       if (params.config?.responseMimeType === "application/json") {
         bodyPayload.response_format = { type: "json_object" };
       }
@@ -374,30 +400,27 @@ async function generateTextWithRetry(
         }
       }
 
-      const modelListInfo =
-        availableModels.length > 0
-          ? `Model yang aktif di akun DataByte kamu: ${availableModels.join(", ")}.`
-          : `Tidak ada model aktif yang ditemukan di token DataByte kamu (GET /v1/models kosong). Buka dashboard DataByte (ai.databyte.co.id) > Tokens/Kunci, edit kunci kamu dan centang izin model (Claude 3.7 / 3.5).`;
+        const modelListInfo =
+          availableModels.length > 0
+            ? `Model yang aktif di akun DataByte kamu: ${availableModels.join(", ")}.`
+            : `Tidak ada model aktif yang ditemukan di token DataByte kamu (GET /gateway/v1/models kosong). Buka dashboard DataByte (ai.databyte.co.id) > Tokens/Kunci, edit kunci kamu dan centang izin model.`;
 
-      throw new Error(`Model DataByte tidak ditemukan (${lastDataByteErr}). ${modelListInfo}`);
-    } catch (err) {
-      console.error("DataByte fetch failed exception:", err);
-      const errMsg = err instanceof Error ? err.message : String(err);
-      if (errMsg.includes("fetch failed") || errMsg.includes("ENOTFOUND") || errMsg.includes("ECONNREFUSED")) {
-        throw new Error(
-          `DataByte API Error: Gagal koneksi (fetch failed). Pastikan domain DATABYTE_BASE_URL="https://ai.databyte.co.id/v1" (pakai "ai", bukan "api").`
-        );
+        throw new Error(`Model DataByte tidak ditemukan (${lastDataByteErr || "Semua model gagal"}). ${modelListInfo}`);
+      } catch (err) {
+        console.warn("DataByte exception:", err);
+        if (preferredEngine === "databyte") {
+          throw err;
+        }
+        const serverGemini = (process.env.GEMINI_API_KEY || "").trim();
+        if (!customApiKey && !serverGemini) {
+          throw err;
+        }
       }
-      if (!errMsg.includes("DataByte")) {
-        throw new Error(`DataByte Gateway Error: ${errMsg}`);
-      }
-      throw err;
     }
-  }
 
   const serverGeminiKey = (process.env.GEMINI_API_KEY || "").trim();
   if (!customApiKey && !serverGeminiKey) {
-    throw new Error("Kunci API belum disetel. Masukkan DATABYTE_API_KEY atau GEMINI_API_KEY di file .env server.");
+    throw new Error("Kunci API Gemini belum disetel. Masukkan GEMINI_API_KEY di file .env server atau masukkan API Key Geminimu di studio.");
   }
 
   const client = customApiKey
@@ -2843,18 +2866,13 @@ async function createServer() {
     }
   });
 
-  // 2a-info. Query available motion @advanced AI engines
+  // 2a-info. Query motion @advanced AI status (DataByte + Token AI)
   app.get("/api/ai/motion-engines", (_req: Request, res: Response) => {
-    const claudeConfigured = Boolean(getAnthropicApiKey());
-    const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
+    const databyteConfigured = Boolean(process.env.DATABYTE_API_KEY?.trim());
     res.json({
-      geminiConfigured,
-      userGeminiKeySupported: true,
-      claudeConfigured,
-      claudePromptCache: true,
-      claudeModel: claudeConfigured ? getConfiguredClaudeModel() : "",
+      databyteConfigured,
+      tokenCostPerScene: CLAUDE_ADVANCED_TOKENS_PER_SCENE,
       claudeTokenCostPerScene: CLAUDE_ADVANCED_TOKENS_PER_SCENE,
-      databyteConfigured: Boolean(process.env.DATABYTE_API_KEY?.trim()),
     });
   });
 
@@ -2866,19 +2884,19 @@ async function createServer() {
       return;
     }
     const baseUrl = getNormalizedDataByteBaseUrl();
-    const models = await fetchAvailableDataByteModels(baseUrl, databyteKey);
+    const forceRefresh = req.query.refresh === "1";
+    const result = await fetchAvailableDataByteModels(baseUrl, databyteKey, forceRefresh);
     res.json({
       configured: true,
-      models,
+      baseUrl,
+      models: result.models,
       defaultModel: (process.env.DATABYTE_MODEL || "").trim(),
+      ...(result.error ? { error: result.error } : {}),
     });
   });
 
-  // 2b. Batch Generate Full @advanced 2D Canvas Scenes (1-6 scenes per batch)
+  // 2b. Batch Generate Full @advanced 2D Canvas Scenes (1-6 scenes per batch) via DataByte + Token AI
   app.post("/api/gemini/draw-batch", async (req: Request, res: Response) => {
-    const requestedEngine = String(req.body?.aiEngine || "gemini").toLowerCase() === "claude" ? "claude" : "gemini";
-    const userGeminiKey = extractUserGeminiKey(req);
-    const requireUserGeminiKey = Boolean(req.body?.requireUserGeminiKey);
     try {
       const {
         project,
@@ -2894,11 +2912,10 @@ async function createServer() {
         return;
       }
 
-      if (requestedEngine === "gemini" && requireUserGeminiKey && !userGeminiKey) {
+      const databyteKey = extractDataByteKey(req);
+      if (!databyteKey) {
         res.status(400).json({
-          error:
-            "Masukkan API Key Geminimu terlebih dahulu di kolom Gemini · Key-mu (gratis dari Google AI Studio), atau pilih Claude Pro (Token AI).",
-          code: "USER_GEMINI_KEY_REQUIRED",
+          error: "Kunci API DataByte (DATABYTE_API_KEY) belum dikonfigurasi di file .env server.",
         });
         return;
       }
@@ -2906,36 +2923,26 @@ async function createServer() {
       const startIdx = Math.max(0, Math.min(scenes.length - 1, Number(sceneStartIndex) || 0));
       const count = Math.max(1, Math.min(6, Number(batchSize) || 3));
       const actualSceneCount = Math.max(1, Math.min(count, scenes.length - startIdx));
-
-      let verifiedEmail: string | null = null;
       const requiredTokens = actualSceneCount * CLAUDE_ADVANCED_TOKENS_PER_SCENE;
 
-      if (requestedEngine === "claude") {
-        if (!getAnthropicApiKey()) {
-          res.status(400).json({
-            error: "Claude API (ANTHROPIC_API_KEY) belum dikonfigurasi di server.",
-          });
-          return;
-        }
-        verifiedEmail = await resolveVerifiedUserEmail(req);
-        if (!verifiedEmail) {
-          res.status(401).json({
-            error:
-              "Generate animasi @advanced dengan Claude Pro khusus pengguna yang memiliki Token AI. Silakan masuk akun terlebih dahulu.",
-            code: "AUTH_REQUIRED",
-          });
-          return;
-        }
-        const wallet = syncTokenOrdersForEmail(verifiedEmail);
-        if (wallet.balance < requiredTokens) {
-          res.status(402).json({
-            error: `Generate ${actualSceneCount} scene via Claude Pro membutuhkan ${requiredTokens.toLocaleString("id-ID")} Token AI (${CLAUDE_ADVANCED_TOKENS_PER_SCENE} token/scene), saldo kamu ${wallet.balance.toLocaleString("id-ID")} token. Silakan isi Token AI atau pilih Gemini.`,
-            code: "TOKEN_REQUIRED",
-            requiredTokens,
-            balance: wallet.balance,
-          });
-          return;
-        }
+      const verifiedEmail = await resolveVerifiedUserEmail(req);
+      if (!verifiedEmail) {
+        res.status(401).json({
+          error:
+            "Generate animasi otomatis @advanced khusus pengguna yang memiliki Token AI. Silakan masuk akun terlebih dahulu.",
+          code: "AUTH_REQUIRED",
+        });
+        return;
+      }
+      const wallet = syncTokenOrdersForEmail(verifiedEmail);
+      if (wallet.balance < requiredTokens) {
+        res.status(402).json({
+          error: `Generate ${actualSceneCount} scene membutuhkan ${requiredTokens.toLocaleString("id-ID")} Token AI (${CLAUDE_ADVANCED_TOKENS_PER_SCENE} token/scene), saldo kamu ${wallet.balance.toLocaleString("id-ID")} token. Silakan isi Token AI terlebih dahulu.`,
+          code: "TOKEN_REQUIRED",
+          requiredTokens,
+          balance: wallet.balance,
+        });
+        return;
       }
 
       const promptOpts = {
@@ -2949,61 +2956,25 @@ async function createServer() {
       const systemInst =
         "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Jangan pakai API browser atau Math.random().";
 
-      let cacheCreatedTokens = 0;
-      let cacheReadTokens = 0;
-
-      const buildClaudeBlocks = (parts: { staticContractBlock: string; projectSpecBlock: string }): ClaudeSystemBlock[] => {
-        const blocks: ClaudeSystemBlock[] = [
-          {
-            type: "text",
-            text: `${systemInst}\n\n${parts.staticContractBlock}`,
-            cache_control: { type: "ephemeral" },
-          },
-        ];
-        if (parts.projectSpecBlock.trim()) {
-          blocks.push({
-            type: "text",
-            text: parts.projectSpecBlock,
-            cache_control: { type: "ephemeral" },
-          });
-        }
-        return blocks;
-      };
-
-      const generateCodeBatch = async (
-        parts: ReturnType<typeof buildBatchScenePromptParts>,
-        fullPromptFallback: string
-      ) => {
-        if (requestedEngine === "claude") {
-          const claudeRes = await generateClaudeWithRetry({
-            systemBlocks: buildClaudeBlocks(parts),
-            prompt: parts.dynamicUserPrompt,
-            maxTokens: Math.min(16384, Math.max(4096, actualSceneCount * 2800)),
-          });
-          cacheCreatedTokens += claudeRes.usage.cacheCreatedTokens;
-          cacheReadTokens += claudeRes.usage.cacheReadTokens;
-          return claudeRes.text;
-        }
+      const generateCodeBatch = async (fullPrompt: string) => {
         const response = await generateTextWithRetry(
           {
-            contents: fullPromptFallback,
+            contents: fullPrompt,
             config: { systemInstruction: systemInst },
           },
-          userGeminiKey || undefined,
-          extractDataByteKey(req)
+          undefined,
+          databyteKey,
+          "databyte"
         );
         return response.text || "";
       };
 
-      const initialParts = buildBatchScenePromptParts(promptOpts);
-      const initialFullPrompt = requestedEngine === "claude" ? "" : buildBatchScenePrompt(promptOpts);
-
-      const rawText = await generateCodeBatch(initialParts, initialFullPrompt);
+      const initialFullPrompt = buildBatchScenePrompt(promptOpts);
+      const rawText = await generateCodeBatch(initialFullPrompt);
       let parsedItems;
       try {
         parsedItems = parseBatchSceneJsResponse(rawText, scenes, startIdx, count);
       } catch (parseErr) {
-        // Automatic 1-pass self-repair directly on the server before surfacing error
         const fixOpts = {
           errorMessage: parseErr instanceof Error ? parseErr.message : "Kode animasi JS belum valid.",
           pastedText: rawText,
@@ -3012,51 +2983,30 @@ async function createServer() {
           sceneStartIndex: startIdx,
           batchSize: count,
         };
-        const fixParts = buildBatchSceneFixPromptParts(fixOpts);
-        const fixFullPrompt = requestedEngine === "claude" ? "" : buildBatchSceneFixPrompt(fixOpts);
-        const retryText = await generateCodeBatch(fixParts, fixFullPrompt);
+        const fixFullPrompt = buildBatchSceneFixPrompt(fixOpts);
+        const retryText = await generateCodeBatch(fixFullPrompt);
         parsedItems = parseBatchSceneJsResponse(retryText, scenes, startIdx, count);
       }
 
-      if (requestedEngine === "claude" && verifiedEmail) {
-        const deducted = deductTokensFromWallet(
-          verifiedEmail,
-          requiredTokens,
-          `Animasi @advanced Claude Pro (${actualSceneCount} scene)`
-        );
-        res.json({
-          results: parsedItems,
-          engine: "claude",
-          tokensUsed: requiredTokens,
-          tokenBalance: deducted.balance,
-          promptCache: {
-            cacheCreatedTokens,
-            cacheReadTokens,
-          },
-        });
-        return;
-      }
-
-      const usedDatabyte = Boolean(extractDataByteKey(req) || (process.env.DATABYTE_API_KEY && process.env.DATABYTE_API_KEY.trim()));
+      const deducted = deductTokensFromWallet(
+        verifiedEmail,
+        requiredTokens,
+        `Animasi otomatis @advanced (${actualSceneCount} scene)`
+      );
       res.json({
         results: parsedItems,
-        engine: usedDatabyte ? "databyte" : "gemini",
-        keySource: usedDatabyte ? "databyte" : (userGeminiKey ? "user" : "server"),
+        engine: "databyte",
+        tokensUsed: requiredTokens,
+        tokenBalance: deducted.balance,
       });
     } catch (err) {
-      const formatted =
-        requestedEngine === "claude"
-          ? formatClaudeError(err)
-          : formatGeminiError(err, Boolean(userGeminiKey));
+      const formatted = formatGeminiError(err, false);
       res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
-  // 2c. Generate / Revise Single Scene Animated 2D Canvas Code (@advanced + Legacy compatible)
+  // 2c. Generate / Revise Single Scene Animated 2D Canvas Code (@advanced) via DataByte + Token AI
   app.post("/api/gemini/draw-2d", async (req: Request, res: Response) => {
-    const requestedEngine = String(req.body?.aiEngine || "gemini").toLowerCase() === "claude" ? "claude" : "gemini";
-    const userGeminiKey = extractUserGeminiKey(req);
-    const requireUserGeminiKey = Boolean(req.body?.requireUserGeminiKey);
     try {
       const {
         project,
@@ -3072,86 +3022,47 @@ async function createServer() {
         revisionInstruction = "",
       } = req.body ?? {};
 
-      if (requestedEngine === "gemini" && requireUserGeminiKey && !userGeminiKey) {
+      const databyteKey = extractDataByteKey(req);
+      if (!databyteKey) {
         res.status(400).json({
-          error:
-            "Masukkan API Key Geminimu terlebih dahulu di kolom Gemini · Key-mu (gratis dari Google AI Studio), atau pilih Claude Pro (Token AI).",
-          code: "USER_GEMINI_KEY_REQUIRED",
+          error: "Kunci API DataByte (DATABYTE_API_KEY) belum dikonfigurasi di file .env server.",
         });
         return;
       }
 
-      let verifiedEmail: string | null = null;
       const requiredTokens = CLAUDE_ADVANCED_TOKENS_PER_SCENE;
-
-      if (requestedEngine === "claude") {
-        if (!getAnthropicApiKey()) {
-          res.status(400).json({
-            error: "Claude API (ANTHROPIC_API_KEY) belum dikonfigurasi di server.",
-          });
-          return;
-        }
-        verifiedEmail = await resolveVerifiedUserEmail(req);
-        if (!verifiedEmail) {
-          res.status(401).json({
-            error:
-              "Animasi @advanced dengan Claude Pro khusus pengguna yang memiliki Token AI. Silakan masuk akun terlebih dahulu.",
-            code: "AUTH_REQUIRED",
-          });
-          return;
-        }
-        const wallet = syncTokenOrdersForEmail(verifiedEmail);
-        if (wallet.balance < requiredTokens) {
-          res.status(402).json({
-            error: `Generate / revisi 1 scene via Claude Pro membutuhkan ${requiredTokens.toLocaleString("id-ID")} Token AI, saldo kamu ${wallet.balance.toLocaleString("id-ID")} token. Silakan isi Token AI atau pilih Gemini.`,
-            code: "TOKEN_REQUIRED",
-            requiredTokens,
-            balance: wallet.balance,
-          });
-          return;
-        }
+      const verifiedEmail = await resolveVerifiedUserEmail(req);
+      if (!verifiedEmail) {
+        res.status(401).json({
+          error:
+            "Animasi @advanced khusus pengguna yang memiliki Token AI. Silakan masuk akun terlebih dahulu.",
+          code: "AUTH_REQUIRED",
+        });
+        return;
+      }
+      const wallet = syncTokenOrdersForEmail(verifiedEmail);
+      if (wallet.balance < requiredTokens) {
+        res.status(402).json({
+          error: `Generate / revisi 1 scene membutuhkan ${requiredTokens.toLocaleString("id-ID")} Token AI, saldo kamu ${wallet.balance.toLocaleString("id-ID")} token. Silakan isi Token AI terlebih dahulu.`,
+          code: "TOKEN_REQUIRED",
+          requiredTokens,
+          balance: wallet.balance,
+        });
+        return;
       }
 
-      let cacheCreatedTokens = 0;
-      let cacheReadTokens = 0;
       const baseSystemInst =
         "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Jangan pakai API browser atau Math.random().";
 
-      const generateSingleCode = async (
-        parts: ReturnType<typeof buildBatchScenePromptParts>,
-        fullPromptFallback: string
-      ) => {
-        if (requestedEngine === "claude") {
-          const blocks: ClaudeSystemBlock[] = [
-            {
-              type: "text",
-              text: `${baseSystemInst}\n\n${parts.staticContractBlock}`,
-              cache_control: { type: "ephemeral" },
-            },
-          ];
-          if (parts.projectSpecBlock.trim()) {
-            blocks.push({
-              type: "text",
-              text: parts.projectSpecBlock,
-              cache_control: { type: "ephemeral" },
-            });
-          }
-          const claudeRes = await generateClaudeWithRetry({
-            systemBlocks: blocks,
-            prompt: parts.dynamicUserPrompt,
-            maxTokens: 6144,
-          });
-          cacheCreatedTokens += claudeRes.usage.cacheCreatedTokens;
-          cacheReadTokens += claudeRes.usage.cacheReadTokens;
-          return claudeRes.text;
-        }
+      const generateSingleCode = async (fullPrompt: string) => {
         const response = await generateTextWithRetry(
           {
-            contents: fullPromptFallback,
+            contents: fullPrompt,
             config: { systemInstruction: baseSystemInst },
           },
-          userGeminiKey || undefined,
-          extractDataByteKey(req)
+          undefined,
+          databyteKey,
+          "databyte"
         );
         return response.text || "";
       };
@@ -3166,9 +3077,8 @@ async function createServer() {
           batchSize: 1,
           revisionInstruction: typeof revisionInstruction === "string" ? revisionInstruction : "",
         };
-        const initialParts = buildBatchScenePromptParts(promptOpts);
-        const initialFull = requestedEngine === "claude" ? "" : buildBatchScenePrompt(promptOpts);
-        const rawText = await generateSingleCode(initialParts, initialFull);
+        const initialFull = buildBatchScenePrompt(promptOpts);
+        const rawText = await generateSingleCode(initialFull);
         let parsed;
         try {
           parsed = parseBatchSceneJsResponse(rawText, project.scenes, idx, 1);
@@ -3181,38 +3091,23 @@ async function createServer() {
             sceneStartIndex: idx,
             batchSize: 1,
           };
-          const fixParts = buildBatchSceneFixPromptParts(fixOpts);
-          const fixFull = requestedEngine === "claude" ? "" : buildBatchSceneFixPrompt(fixOpts);
-          const retryText = await generateSingleCode(fixParts, fixFull);
+          const fixFull = buildBatchSceneFixPrompt(fixOpts);
+          const retryText = await generateSingleCode(fixFull);
           parsed = parseBatchSceneJsResponse(retryText, project.scenes, idx, 1);
         }
         const item = parsed[0];
 
-        if (requestedEngine === "claude" && verifiedEmail) {
-          const deducted = deductTokensFromWallet(
-            verifiedEmail,
-            requiredTokens,
-            `Revisi / Animasi Scene ${idx + 1} Claude Pro`
-          );
-          res.json({
-            code: item.code,
-            sfxCues: item.sfxCues,
-            engine: "claude",
-            tokensUsed: requiredTokens,
-            tokenBalance: deducted.balance,
-            promptCache: {
-              cacheCreatedTokens,
-              cacheReadTokens,
-            },
-          });
-          return;
-        }
-
+        const deducted = deductTokensFromWallet(
+          verifiedEmail,
+          requiredTokens,
+          `Revisi / Animasi Scene ${idx + 1}`
+        );
         res.json({
           code: item.code,
           sfxCues: item.sfxCues,
-          engine: "gemini",
-          keySource: userGeminiKey ? "user" : "server",
+          engine: "databyte",
+          tokensUsed: requiredTokens,
+          tokenBalance: deducted.balance,
         });
         return;
       }
@@ -3274,9 +3169,8 @@ async function createServer() {
         batchSize: 1,
         revisionInstruction: typeof revisionInstruction === "string" ? revisionInstruction : "",
       };
-      const synthParts = buildBatchScenePromptParts(synthOpts);
-      const synthFull = requestedEngine === "claude" ? "" : buildBatchScenePrompt(synthOpts);
-      const rawOut = await generateSingleCode(synthParts, synthFull);
+      const synthFull = buildBatchScenePrompt(synthOpts);
+      const rawOut = await generateSingleCode(synthFull);
 
       const fenceMatch = rawOut.match(/```(?:javascript|js|ts)?\s*([\s\S]*?)```/i);
       const rawCode = (fenceMatch ? fenceMatch[1] : rawOut).replace(/^\s*\/\/\s*=+\s*SCENE\s+\d+\s*=*\s*$/gim, "").trim();
@@ -3289,38 +3183,20 @@ async function createServer() {
       }
       const sfxCues = extractSfxCuesFromSceneCode(validated, Number(durationSec) || 4);
 
-      if (requestedEngine === "claude" && verifiedEmail) {
-        const deducted = deductTokensFromWallet(
-          verifiedEmail,
-          requiredTokens,
-          `Animasi Scene Claude Pro (${cleanHeadline || "Scene"})`
-        );
-        res.json({
-          code: validated,
-          sfxCues,
-          engine: "claude",
-          tokensUsed: requiredTokens,
-          tokenBalance: deducted.balance,
-          promptCache: {
-            cacheCreatedTokens,
-            cacheReadTokens,
-          },
-        });
-        return;
-      }
-
-      const usedDatabyte = Boolean(extractDataByteKey(req) || (process.env.DATABYTE_API_KEY && process.env.DATABYTE_API_KEY.trim()));
+      const deducted = deductTokensFromWallet(
+        verifiedEmail,
+        requiredTokens,
+        `Animasi Scene (${cleanHeadline || "Scene"})`
+      );
       res.json({
         code: validated,
         sfxCues,
-        engine: usedDatabyte ? "databyte" : "gemini",
-        keySource: usedDatabyte ? "databyte" : (userGeminiKey ? "user" : "server"),
+        engine: "databyte",
+        tokensUsed: requiredTokens,
+        tokenBalance: deducted.balance,
       });
     } catch (err) {
-      const formatted =
-        requestedEngine === "claude"
-          ? formatClaudeError(err)
-          : formatGeminiError(err, Boolean(userGeminiKey));
+      const formatted = formatGeminiError(err, false);
       res.status(formatted.status).json({ error: formatted.message });
     }
   });
