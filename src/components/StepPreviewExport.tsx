@@ -84,6 +84,7 @@ const SUBTITLE_OPTIONS: { id: SubtitleStyle; label: string }[] = [
   { id: "glass_blur", label: "Kaca Transparan — Frosted Modern" },
   { id: "typewriter", label: "Mesin Ketik Mono — Efek Ketik Bertahap" },
   { id: "minimal", label: "Minimalis — Teks Bersih" },
+  { id: "ai_default", label: "Bawaan AI — Subtitle Bawaan Kode Scene" },
   { id: "off", label: "Tanpa Subtitle — Sembunyikan" },
 ];
 
@@ -1257,6 +1258,37 @@ export function StepPreviewExport({
               Layar preview masih kosong sampai semua batch scene terisi animasi atau gambar ({animatedCount}/{project.scenes.length} scene siap).
             </p>
           )}
+
+          {/* Inline Quick Subtitle Selector — langsung tampil di preview */}
+          <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-[#00f0ff]/30 bg-[#070912] px-3.5 py-2.5">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <TypeIcon className="h-4 w-4 text-[#00f0ff]" />
+              <span className="text-[11px] font-extrabold text-[#f1f5f9]">Gaya Subtitle</span>
+            </div>
+            <select
+              aria-label="Pilih Gaya Subtitle Preview"
+              value={project.subtitleStyle}
+              onChange={(e) => onUpdateProject({ subtitleStyle: e.target.value as SubtitleStyle })}
+              className="min-w-0 flex-1 rounded-xl border border-white/15 bg-[#0a0f1e] px-3 py-1.5 text-xs font-bold text-[#00f0ff] focus:border-[#00f0ff] focus:outline-none"
+            >
+              {SUBTITLE_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setActiveQuickPanel((prev) => (prev === "subtitle" ? null : "subtitle"))}
+              className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+                activeQuickPanel === "subtitle"
+                  ? "border-[#00f0ff] bg-[#00f0ff] text-[#060913]"
+                  : "border-white/15 bg-[#141c31] text-[#cbd5e1] hover:border-[#00f0ff] hover:text-[#00f0ff]"
+              }`}
+            >
+              {activeQuickPanel === "subtitle" ? "Tutup Posisi" : "Ukuran & Posisi"}
+            </button>
+          </div>
 
           {/* Quick Studio Controls Bar (Subtitle · Latar · Logo · Judul) */}
           <div className="mt-5 grid grid-cols-4 gap-2 rounded-2xl border border-white/12 bg-[#070912] p-2 text-center">

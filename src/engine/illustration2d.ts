@@ -1437,6 +1437,7 @@ export interface RunCustomSceneOptions {
   scene?: SceneItem;
   subtitleStyle?: SubtitleStyle;
   subtitleScale?: number;
+  hideCaption?: boolean;
   character?: CharacterPreset;
   sceneIndex?: number;
 }
@@ -1487,13 +1488,15 @@ export function runCustomSceneCode(
   };
 
   const sceneForCaption = options?.scene;
-  const subOff = options?.subtitleStyle === "off";
+  const subOff = options?.hideCaption || options?.subtitleStyle === "off";
   const words = sceneForCaption && !subOff ? computeSceneWordTimings(sceneForCaption) : [];
   const subScale = Math.max(0.7, Math.min(1.4, options?.subtitleScale ?? 1));
-  const cleanCaptionText = (sceneForCaption?.narasi || sceneForCaption?.headline || "")
-    .replace(/\((?:mendesah|tertawa|berbisik|sedih|batuk|marah|ngos-ngosan|jeda)\)/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  const cleanCaptionText = subOff
+    ? ""
+    : (sceneForCaption?.narasi || sceneForCaption?.headline || "")
+        .replace(/\((?:mendesah|tertawa|berbisik|sedih|batuk|marah|ngos-ngosan|jeda)\)/gi, " ")
+        .replace(/\s+/g, " ")
+        .trim();
 
   const wrapSentenceLines = (text: string, maxChars = 34): string[] => {
     const rawWords = text.trim().split(/\s+/).filter(Boolean);

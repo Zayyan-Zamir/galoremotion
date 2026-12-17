@@ -257,6 +257,7 @@ export interface ProjectPhoto {
 }
 
 export type SubtitleStyle =
+  | "ai_default"
   | "handwritten"
   | "stiker_kertas"
   | "boxed"

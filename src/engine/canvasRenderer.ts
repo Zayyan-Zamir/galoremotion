@@ -1335,15 +1335,18 @@ function drawSubtitles(
   const isRight = pos.endsWith("_right");
 
   ctx.save();
+  const subScale = Math.max(0.7, Math.min(1.4, data.subtitleScale ?? 1));
+  const effectiveSubStyle: SubtitleStyle =
+    data.subtitleStyle === "ai_default" ? "kapsul_melayang" : data.subtitleStyle;
 
   if (
-    data.subtitleStyle === "karaoke_pop" ||
-    data.subtitleStyle === "stiker_kertas" ||
-    data.subtitleStyle === "kapsul_melayang"
+    effectiveSubStyle === "karaoke_pop" ||
+    effectiveSubStyle === "stiker_kertas" ||
+    effectiveSubStyle === "kapsul_melayang"
   ) {
-    const isSticker = data.subtitleStyle === "stiker_kertas";
-    const isFloatingCapsule = data.subtitleStyle === "kapsul_melayang";
-    const fontSize = Math.max(18, Math.round(minDim * (isFloatingCapsule ? 0.048 : isSticker ? 0.042 : 0.044)));
+    const isSticker = effectiveSubStyle === "stiker_kertas";
+    const isFloatingCapsule = effectiveSubStyle === "kapsul_melayang";
+    const fontSize = Math.max(15, Math.round(minDim * (isFloatingCapsule ? 0.048 : isSticker ? 0.042 : 0.044) * subScale));
     ctx.font = isSticker
       ? `700 ${fontSize}px "Space Mono", "Plus Jakarta Sans", monospace`
       : `800 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
@@ -1515,17 +1518,18 @@ function drawSubtitles(
     return;
   }
 
-  const fontSize =
-    data.subtitleStyle === "handwritten"
-      ? Math.max(20, Math.round(minDim * 0.048))
-      : data.subtitleStyle === "outline_bold" || data.subtitleStyle === "yellow_cinema"
-        ? Math.max(19, Math.round(minDim * 0.044))
-        : data.subtitleStyle === "typewriter"
-          ? Math.max(15, Math.round(minDim * 0.034))
-          : Math.max(17, Math.round(minDim * 0.038));
+  const baseFontSize =
+    effectiveSubStyle === "handwritten"
+      ? minDim * 0.048
+      : effectiveSubStyle === "outline_bold" || effectiveSubStyle === "yellow_cinema"
+        ? minDim * 0.044
+        : effectiveSubStyle === "typewriter"
+          ? minDim * 0.034
+          : minDim * 0.038;
+  const fontSize = Math.max(14, Math.round(baseFontSize * subScale));
 
   let renderText = activeText;
-  if (data.subtitleStyle === "typewriter") {
+  if (effectiveSubStyle === "typewriter") {
     const visibleChars = Math.max(
       Math.min(activeText.length, 6),
       Math.round(activeText.length * Math.min(1, 0.25 + chunkProgress / 0.72))
@@ -1535,11 +1539,11 @@ function drawSubtitles(
   }
 
   ctx.font =
-    data.subtitleStyle === "handwritten"
+    effectiveSubStyle === "handwritten"
       ? `400 ${fontSize}px "Patrick Hand", cursive`
-      : data.subtitleStyle === "typewriter"
+      : effectiveSubStyle === "typewriter"
         ? `600 ${fontSize}px "JetBrains Mono", monospace`
-        : data.subtitleStyle === "outline_bold"
+        : effectiveSubStyle === "outline_bold"
           ? `800 ${fontSize}px "Baloo 2", "Plus Jakarta Sans", sans-serif`
           : `700 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
   ctx.textAlign = "center";
@@ -1557,13 +1561,13 @@ function drawSubtitles(
     centerX = Math.min(w - (widest / 2 + 28), w * 0.72);
   }
 
-  if (data.subtitleStyle === "boxed") {
+  if (effectiveSubStyle === "boxed") {
     const boxW = Math.min(maxW, widest + 42);
     ctx.fillStyle = data.style.isDark ? "rgba(255,255,255,0.95)" : "rgba(24,20,18,0.9)";
     drawRoundedRect(ctx, centerX - boxW / 2, centerY - boxH / 2, boxW, boxH, 14);
     ctx.fill();
     ctx.fillStyle = data.style.isDark ? "#111827" : "#FFFFFF";
-  } else if (data.subtitleStyle === "handwritten") {
+  } else if (effectiveSubStyle === "handwritten") {
     const boxW = Math.min(maxW, widest + 40);
     ctx.fillStyle = data.style.isDark ? "rgba(15,23,42,0.84)" : "rgba(255,255,255,0.92)";
     drawRoundedRect(ctx, centerX - boxW / 2, centerY - boxH / 2, boxW, boxH, 16);
@@ -1572,7 +1576,7 @@ function drawSubtitles(
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.fillStyle = data.style.inkColor;
-  } else if (data.subtitleStyle === "neon_pill") {
+  } else if (effectiveSubStyle === "neon_pill") {
     const boxW = Math.min(maxW, widest + 46);
     ctx.shadowColor = `${data.accentColor}88`;
     ctx.shadowBlur = 18;
@@ -1584,7 +1588,7 @@ function drawSubtitles(
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.fillStyle = "#F8FAFC";
-  } else if (data.subtitleStyle === "glass_blur") {
+  } else if (effectiveSubStyle === "glass_blur") {
     const boxW = Math.min(maxW, widest + 44);
     ctx.fillStyle = data.style.isDark ? "rgba(255, 255, 255, 0.14)" : "rgba(255, 255, 255, 0.78)";
     drawRoundedRect(ctx, centerX - boxW / 2, centerY - boxH / 2, boxW, boxH, 16);
@@ -1593,7 +1597,7 @@ function drawSubtitles(
     ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.fillStyle = data.style.inkColor;
-  } else if (data.subtitleStyle === "typewriter") {
+  } else if (effectiveSubStyle === "typewriter") {
     const boxW = Math.min(maxW, widest + 44);
     const bx = centerX - boxW / 2;
     const by = centerY - boxH / 2;
@@ -1603,7 +1607,7 @@ function drawSubtitles(
     ctx.fillStyle = data.accentColor;
     ctx.fillRect(bx, by + 6, 4, boxH - 12);
     ctx.fillStyle = "#E2E8F0";
-  } else if (data.subtitleStyle === "yellow_cinema" || data.subtitleStyle === "outline_bold") {
+  } else if (effectiveSubStyle === "yellow_cinema" || effectiveSubStyle === "outline_bold") {
     lines.forEach((line, idx) => {
       const ly = centerY - ((lines.length - 1) * lineH) / 2 + idx * lineH;
       ctx.lineJoin = "round";
@@ -1611,11 +1615,11 @@ function drawSubtitles(
       ctx.strokeStyle = "#09090B";
       ctx.lineWidth = Math.max(4.5, fontSize * 0.22);
       ctx.strokeText(line, centerX, ly);
-      if (data.subtitleStyle === "outline_bold") {
+      if (effectiveSubStyle === "outline_bold") {
         ctx.fillStyle = data.accentColor;
         ctx.fillText(line, centerX + 2, ly + 2);
       }
-      ctx.fillStyle = data.subtitleStyle === "yellow_cinema" ? "#FACC15" : "#FFFFFF";
+      ctx.fillStyle = effectiveSubStyle === "yellow_cinema" ? "#FACC15" : "#FFFFFF";
       ctx.fillText(line, centerX, ly);
     });
     ctx.restore();
@@ -1908,8 +1912,9 @@ export function renderMotionFrame(
     return;
   }
 
-  // @advanced scenes draw their own full background, camera motion, transitions, and s.caption subtitles
+  // @advanced scenes draw their own full background & motion; studio subtitle style renders live on top unless set to "ai_default"
   if (scene.customCode && scene.customCode.trim() && isAdvancedSceneCode(scene.customCode)) {
+    const useEngineSubtitle = safeData.subtitleStyle !== "ai_default";
     ctx.fillStyle = effectiveStyle.bgColor;
     ctx.fillRect(0, 0, w, h);
     const didRenderAdv = runCustomSceneCode(
@@ -1925,11 +1930,15 @@ export function renderMotionFrame(
         scene,
         subtitleStyle: safeData.subtitleStyle,
         subtitleScale: safeData.subtitleScale,
+        hideCaption: useEngineSubtitle,
         character: data.character,
         sceneIndex: data.sceneIndex,
       }
     );
     if (didRenderAdv) {
+      if (useEngineSubtitle) {
+        drawSubtitles(ctx, w, h, safeData);
+      }
       return;
     }
   }
