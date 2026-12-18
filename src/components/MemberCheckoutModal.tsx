@@ -108,8 +108,10 @@ export function MemberCheckoutModal({
         const channels = res.gateway?.channels || [];
         if (res.gateway?.configured && channels.length > 0) {
           const preferred =
-            channels.find((c) => c.group.toUpperCase().includes("QRIS") || c.code.includes("QRIS")) ||
-            channels[0];
+            res.gateway.provider === "fintar"
+              ? channels.find((c) => c.code === "ALL") || channels[0]
+              : channels.find((c) => c.group.toUpperCase().includes("QRIS") || c.code.includes("QRIS")) ||
+                channels[0];
           setSelectedChannel(preferred.code);
         }
       })
@@ -293,8 +295,9 @@ export function MemberCheckoutModal({
     }
   };
 
-  const isGatewayInvoice =
-    createdOrder?.gatewayProvider === "tripay" || createdOrder?.gatewayProvider === "duitku";
+  const isGatewayInvoice = Boolean(
+    createdOrder?.gatewayProvider && createdOrder.gatewayProvider !== "manual"
+  );
   const safePaymentUrl = isSafeHttpsUrl(createdOrder?.paymentUrl) ? createdOrder?.paymentUrl : undefined;
   const safeQrUrl = isSafeHttpsUrl(createdOrder?.qrUrl) ? createdOrder?.qrUrl : undefined;
 

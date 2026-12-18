@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clock,
   Crown,
+  ExternalLink,
   KeyRound,
   Loader2,
   MessageCircle,
@@ -270,6 +271,24 @@ export function ConfirmationPage({
           akan memverifikasi dan mengirimkan <strong className="text-[#f1f5f9]">Kode Akses Member</strong> ke
           WhatsApp atau email Anda.
         </p>
+        {config?.gateway?.configured && config.gateway.provider !== "manual" && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#22ff88]/40 bg-[#081d18] px-4 py-3 text-xs text-[#d1fae5]">
+            <span>
+              <strong className="text-[#22ff88]">
+                Pembayaran Otomatis ({config.gateway.provider.toUpperCase()}
+                {config.gateway.sandbox ? " Sandbox" : ""}) Aktif!
+              </strong>{" "}
+              Order baru via modal Paket Member atau Isi Token AI langsung teraktivasi otomatis tanpa konfirmasi manual di sini.
+            </span>
+            <button
+              type="button"
+              onClick={onOpenRegisterModal}
+              className="shrink-0 rounded-xl border border-[#22ff88]/60 bg-[#22ff88] px-3 py-1.5 text-[11px] font-extrabold text-[#060913] transition hover:brightness-110"
+            >
+              Bayar Otomatis Sekarang
+            </button>
+          </div>
+        )}
       </section>
 
       <div className="grid items-start gap-6 lg:grid-cols-[1.2fr_0.8fr]">
@@ -597,6 +616,19 @@ export function ConfirmationPage({
                   </p>
                 ) : null}
                 <p className="mt-1 opacity-90">{STATUS_META[checkedOrder.status].desc}</p>
+                {checkedOrder.status === "awaiting_payment" &&
+                  checkedOrder.paymentUrl &&
+                  checkedOrder.paymentUrl.startsWith("https://") && (
+                    <a
+                      href={checkedOrder.paymentUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-[#00f0ff]/60 bg-[#00f0ff] px-3 py-1.5 text-[11px] font-extrabold text-[#060913]"
+                    >
+                      Bayar Otomatis via {checkedOrder.gatewayProvider?.toUpperCase() || "Gateway"}
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
                 {checkedOrder.rejectionReason && (
                   <p className="mt-1 font-bold">Catatan: {checkedOrder.rejectionReason}</p>
                 )}

@@ -4200,10 +4200,12 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
       writeAffiliates(affiliates);
     }
 
-    const isTokenPackage = String(selectedPlan.id).startsWith("token_");
-    const wantsGateway = Boolean(paymentChannel && paymentChannel !== "MANUAL");
+    const wantsGateway = Boolean(
+      gatewayCfg.configured && paymentChannel !== "MANUAL" && (paymentChannel || gatewayCfg.provider === "fintar")
+    );
+    const effectiveChannel = paymentChannel || (gatewayCfg.provider === "fintar" ? "ALL" : "");
 
-    if (gatewayCfg.configured && wantsGateway && !isTokenPackage) {
+    if (gatewayCfg.configured && wantsGateway && effectiveChannel) {
       try {
         const invoice = await createGatewayInvoice({
           orderCode,
@@ -4213,7 +4215,7 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
           planId: selectedPlan.id,
           planName: selectedPlan.name,
           amount: selectedPlan.price,
-          channelCode: paymentChannel,
+          channelCode: effectiveChannel,
           appBaseUrl: resolvePublicAppBaseUrl(req),
         });
 

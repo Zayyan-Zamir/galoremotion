@@ -1,24 +1,27 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowRight,
-  Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
+  Copy,
+  CreditCard,
+  ExternalLink,
   Eye,
   History,
-  Info,
   Loader2,
+  RefreshCw,
   Sparkles,
   Wallet,
   X,
 } from "lucide-react";
 import { ConfirmationPrefill } from "./ConfirmationPage";
 import { AI_TOKEN_PACKAGES, AiTokenPackage } from "../types/tokens";
-import { useAiTokenBalance } from "../utils/tokenStorage";
-import { postJson } from "../utils/apiClient";
-import { MembershipOrderSummary } from "../types/membership";
+import { syncAiTokensFromServer, useAiTokenBalance } from "../utils/tokenStorage";
+import { getJson, postJson } from "../utils/apiClient";
+import { MembershipOrderSummary, PaymentConfig } from "../types/membership";
 
 interface AiTokenModalProps {
   open: boolean;
@@ -58,31 +61,145 @@ export function AiTokenModal({
   const [loadingPackageId, setLoadingPackageId] = useState<string | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
 
+  const [config, setConfig] = useState<PaymentConfig | null>(null);
+  const [selectedChannel, setSelectedChannel] = useState<string>("");
+  const [gatewayOrder, setGatewayOrder] = useState<MembershipOrderSummary | null>(null);
+  const [gatewayPaid, setGatewayPaid] = useState(false);
+  const [isCheckingStatus, setIsCheckingStatus] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+
   // Email prompt state for guests without email yet
   const [customEmail, setCustomEmail] = useState(email);
   const [customName, setCustomName] = useState(fullName);
   const [customWa, setCustomWa] = useState(whatsapp);
 
+  useEffect(() => {
+    if (!open) return;
+    setCustomEmail(email);
+    setCustomName(fullName);
+    setCustomWa(whatsapp);
+    setGatewayOrder(null);
+    setGatewayPaid(false);
+    setOrderError(null);
+    setStatusNotice(null);
+    getJson<PaymentConfig>("/api/membership/config")
+      .then((res) => {
+        setConfig(res);
+        const channels = res.gateway?.channels || [];
+        if (res.gateway?.configured && channels.length > 0) {
+          const preferred =
+            res.gateway.provider === "fintar"
+              ? channels.find((c) => c.code === "ALL") || channels[0]
+              : channels.find((c) => c.group.toUpperCase().includes("QRIS") || c.code.includes("QRIS")) ||
+                channels[0];
+          setSelectedChannel(preferred.code);
+        }
+      })
+      .catch(() => {
+        // ignore config load error
+      });
+  }, [open, email, fullName, whatsapp]);
+
+  const checkGatewayOrderStatus = useCallback(
+    async (orderToCheck: MembershipOrderSummary, manualClick = false) => {
+      if (manualClick) {
+        setIsCheckingStatus(true);
+        setStatusNotice(null);
+      }
+      try {
+        const pollRes = await getJson<{
+          orderCode: string;
+          status: string;
+          active: boolean;
+        }>(`/api/membership/poll/${encodeURIComponent(orderToCheck.orderCode)}`);
+
+        if (pollRes.active) {
+          await syncAiTokensFromServer(orderToCheck.email);
+          setGatewayPaid(true);
+          setStatusNotice(null);
+          return;
+        }
+        if (manualClick) {
+          setStatusNotice("Pembayaran belum tercatat lunas. Jika baru saja bayar, tunggu 3–5 detik lalu cek lagi.");
+        }
+      } catch {
+        if (manualClick) {
+          setStatusNotice("Gagal memeriksa status sementara. Coba lagi sebentar.");
+        }
+      } finally {
+        if (manualClick) {
+          setIsCheckingStatus(false);
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (
+      !open ||
+      !gatewayOrder ||
+      gatewayPaid ||
+      !gatewayOrder.gatewayProvider ||
+      gatewayOrder.gatewayProvider === "manual"
+    ) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      void checkGatewayOrderStatus(gatewayOrder, false);
+    }, 4000);
+
+    return () => window.clearInterval(timer);
+  }, [open, gatewayOrder, gatewayPaid, checkGatewayOrderStatus]);
+
   if (!open) return null;
+
+  const isGatewayActive = Boolean(config?.gateway?.configured && config.gateway.provider !== "manual");
+  const gatewayChannels = config?.gateway?.channels || [];
 
   const effectiveEmail = (email || customEmail).trim();
   const effectiveName = (fullName || customName).trim() || "Kreator Galore";
   const effectiveWa = (whatsapp || customWa).trim() || "081234567890";
 
+  const handleCopy = async (label: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedField(label);
+      setTimeout(() => setCopiedField(null), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
   const handleSelectPackage = async (pkg: AiTokenPackage) => {
     setOrderError(null);
+    setStatusNotice(null);
+
+    if (isGatewayActive && (!effectiveEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(effectiveEmail))) {
+      setOrderError("Masukkan email akunmu terlebih dahulu di atas sebelum bayar otomatis.");
+      return;
+    }
+
     setLoadingPackageId(pkg.id);
 
     try {
-      // Register token order to get unique transfer code
       const data = await postJson<{ order: MembershipOrderSummary }>("/api/membership/register", {
         fullName: effectiveName,
         email: effectiveEmail || "kreator@galoremotion.xyz",
         whatsapp: effectiveWa,
         planId: pkg.id,
+        ...(isGatewayActive && selectedChannel ? { paymentChannel: selectedChannel } : {}),
       });
 
       const order = data.order;
+      if (order.gatewayProvider && order.gatewayProvider !== "manual") {
+        setGatewayOrder(order);
+        setGatewayPaid(order.status === "active");
+        return;
+      }
+
       onClose();
       onGoConfirmation({
         orderCode: order.orderCode,
@@ -92,7 +209,11 @@ export function AiTokenModal({
         amountPaid: order.exactAmount,
         planLabel: order.planLabel || pkg.name,
       });
-    } catch {
+    } catch (err) {
+      if (isGatewayActive) {
+        setOrderError(err instanceof Error ? err.message : "Gagal membuat tagihan pembayaran otomatis.");
+        return;
+      }
       // Fallback: direct manual prefill with generated code if offline or error
       const randomCode = Math.floor(100 + Math.random() * 899);
       const exactAmount = pkg.price + randomCode;
@@ -110,6 +231,15 @@ export function AiTokenModal({
       setLoadingPackageId(null);
     }
   };
+
+  const safeGatewayPaymentUrl =
+    gatewayOrder?.paymentUrl && gatewayOrder.paymentUrl.startsWith("https://")
+      ? gatewayOrder.paymentUrl
+      : undefined;
+  const safeGatewayQrUrl =
+    gatewayOrder?.qrUrl && gatewayOrder.qrUrl.startsWith("https://")
+      ? gatewayOrder.qrUrl
+      : undefined;
 
   return createPortal(
     <div
@@ -178,7 +308,145 @@ export function AiTokenModal({
             </button>
           </div>
 
-          {activeTab === "isi" && (
+          {activeTab === "isi" && gatewayOrder && (
+            <div className="mt-4 space-y-4">
+              {gatewayPaid ? (
+                <div className="space-y-4 rounded-2xl border border-[#22ff88]/50 bg-[#081f17] p-4 text-xs">
+                  <div className="flex items-start gap-2.5">
+                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#22ff88]" />
+                    <div>
+                      <p className="font-[var(--font-display)] text-base font-extrabold text-[#22ff88]">
+                        Pembayaran Token AI Berhasil!
+                      </p>
+                      <p className="mt-1 text-[#d1fae5]">
+                        Saldo Token AI untuk <strong className="text-white">{gatewayOrder.email}</strong> sudah langsung bertambah otomatis.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGatewayOrder(null);
+                      setGatewayPaid(false);
+                      onClose();
+                    }}
+                    className="galore-btn flex w-full items-center justify-center gap-2 rounded-xl border-[#22ff88]/75 bg-[#22ff88] px-4 py-2.5 text-sm font-extrabold text-[#060913]"
+                  >
+                    Mulai Generate Scene Sekarang
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="rounded-2xl border border-[#00f0ff]/45 bg-[#071824] p-4 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-extrabold text-[#00f0ff]">
+                        Tagihan Otomatis Siap · Menunggu Pembayaran
+                      </span>
+                      <span className="font-mono font-bold text-[#f1f5f9] tabular-nums">
+                        {gatewayOrder.orderCode}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[#cbd5e1]">
+                      Begitu pembayaran selesai, saldo Token AI langsung masuk otomatis tanpa konfirmasi manual.
+                    </p>
+                  </div>
+
+                  <div className="space-y-3 rounded-2xl border border-white/15 bg-[#080c17] p-4 text-xs">
+                    <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
+                      <div>
+                        <span className="text-[#94a3b8]">{gatewayOrder.planLabel}</span>
+                        <p className="mt-0.5 font-[var(--font-display)] text-xl font-extrabold text-[#facc15] tabular-nums">
+                          {formatRupiah(gatewayOrder.exactAmount)}
+                        </p>
+                      </div>
+                      <span className="rounded-lg border border-white/15 bg-[#141c31] px-2.5 py-1 font-mono font-bold text-[#00f0ff]">
+                        {gatewayOrder.gatewayMethod}
+                      </span>
+                    </div>
+
+                    {safeGatewayQrUrl && (
+                      <div className="flex flex-col items-center rounded-xl bg-white p-3">
+                        <img
+                          src={safeGatewayQrUrl}
+                          alt="QRIS Top Up Token AI"
+                          className="h-44 w-44 object-contain"
+                        />
+                        <span className="mt-1.5 text-[11px] font-bold text-[#0f172a]">
+                          Scan QRIS via GoPay, OVO, DANA, ShopeePay, atau M-Banking
+                        </span>
+                      </div>
+                    )}
+
+                    {gatewayOrder.payCode && (
+                      <div className="flex items-center justify-between gap-2 rounded-xl border border-white/15 bg-[#0d1426] p-3">
+                        <div>
+                          <span className="text-[#94a3b8]">Nomor VA / Kode Bayar</span>
+                          <p className="mt-0.5 font-mono text-base font-extrabold text-[#00f0ff] tabular-nums">
+                            {gatewayOrder.payCode}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy("payCode", gatewayOrder.payCode || "")}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-[#141c31] px-3 py-1.5 font-extrabold text-[#f1f5f9] hover:border-[#00f0ff]"
+                        >
+                          <Copy className="h-3.5 w-3.5 text-[#00f0ff]" />
+                          {copiedField === "payCode" ? "Tersalin" : "Salin Kode"}
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#94a3b8]">Email Penerima Token</span>
+                      <span className="font-semibold text-[#cbd5e1]">{gatewayOrder.email}</span>
+                    </div>
+                  </div>
+
+                  {statusNotice && (
+                    <div className="rounded-xl border border-[#facc15]/40 bg-[#261f08] px-3.5 py-2.5 text-xs font-semibold text-[#fde047]">
+                      {statusNotice}
+                    </div>
+                  )}
+
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    {safeGatewayPaymentUrl && (
+                      <a
+                        href={safeGatewayPaymentUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="galore-btn flex flex-1 items-center justify-center gap-2 rounded-xl border-[#00f0ff]/75 bg-[#00f0ff] px-4 py-3 text-sm font-extrabold text-[#060913] shadow-[0_0_20px_rgba(0,240,255,0.35)]"
+                      >
+                        Buka Halaman Pembayaran
+                        <ExternalLink className="h-4 w-4" />
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isCheckingStatus}
+                      onClick={() => void checkGatewayOrderStatus(gatewayOrder, true)}
+                      className="galore-btn flex items-center justify-center gap-2 rounded-xl border-[#22ff88]/70 bg-[#22ff88] px-4 py-3 text-xs font-extrabold text-[#060913] disabled:opacity-60"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${isCheckingStatus ? "animate-spin" : ""}`} />
+                      Cek Status
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGatewayOrder(null);
+                        setGatewayPaid(false);
+                        setStatusNotice(null);
+                      }}
+                      className="galore-btn rounded-xl border-white/20 bg-[#141c31] px-4 py-3 text-xs font-extrabold text-[#cbd5e1]"
+                    >
+                      Pilih Paket Lain
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {activeTab === "isi" && !gatewayOrder && (
             <div className="mt-4 space-y-4">
               {/* Informative Blue Callout Box */}
               <div className="rounded-2xl border border-[#00f0ff]/30 bg-[#08182b] p-3.5 text-xs leading-relaxed text-[#bae6fd]">
@@ -236,6 +504,32 @@ export function AiTokenModal({
                     placeholder="nama@email.com"
                     className="w-full rounded-xl border border-white/15 bg-[#0a0f1e] px-3 py-1.5 text-xs font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
                   />
+                </div>
+              )}
+
+              {isGatewayActive && gatewayChannels.length > 0 && (
+                <div className="rounded-2xl border border-white/15 bg-[#070912] p-3">
+                  <label className="mb-1.5 flex items-center justify-between gap-2 text-[11px] font-bold text-[#cbd5e1]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <CreditCard className="h-3.5 w-3.5 text-[#00f0ff]" />
+                      Metode Pembayaran Otomatis
+                    </span>
+                    <span className="text-[10px] font-extrabold text-[#22ff88]">
+                      Instan{config?.gateway?.sandbox ? " (Sandbox)" : ""}
+                    </span>
+                  </label>
+                  <select
+                    value={selectedChannel}
+                    onChange={(e) => setSelectedChannel(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-[#0a0f1e] px-3 py-2 text-xs font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                  >
+                    {gatewayChannels.map((ch) => (
+                      <option key={ch.code} value={ch.code}>
+                        {ch.name}
+                        {ch.feeText ? ` (${ch.feeText})` : ""}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               )}
 
@@ -316,9 +610,20 @@ export function AiTokenModal({
 
               {/* Bottom Notice about Payment Confirmation */}
               <div className="pt-2 text-[11px] leading-relaxed text-[#94a3b8]">
-                Bayar via <strong className="text-[#f1f5f9]">Konfirmasi Bayar</strong> pakai email akunmu{" "}
-                <strong className="text-[#00f0ff]">{effectiveEmail || "email akun"}</strong> supaya Token AI langsung
-                diverifikasi dan masuk ke saldo studio.
+                {isGatewayActive ? (
+                  <>
+                    Pembayaran otomatis aktif via{" "}
+                    <strong className="text-[#22ff88]">{config?.gateway?.provider?.toUpperCase()}</strong>. Token AI
+                    langsung masuk ke akun <strong className="text-[#00f0ff]">{effectiveEmail || "email akun"}</strong>{" "}
+                    setelah pembayaran lunas.
+                  </>
+                ) : (
+                  <>
+                    Bayar via <strong className="text-[#f1f5f9]">Konfirmasi Bayar</strong> pakai email akunmu{" "}
+                    <strong className="text-[#00f0ff]">{effectiveEmail || "email akun"}</strong> supaya Token AI langsung
+                    diverifikasi dan masuk ke saldo studio.
+                  </>
+                )}
               </div>
             </div>
           )}
