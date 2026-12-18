@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, User } from "firebase/auth";
-import { ArrowLeft, Crown, Film, FolderOpen, Handshake, Loader2, LogOut, Play, Sparkles, X } from "lucide-react";
+import { ArrowLeft, Crown, FolderOpen, Handshake, Loader2, LogOut, Play, Sparkles, X } from "lucide-react";
 import { AdminOrdersPage } from "./components/AdminOrdersPage";
 import { AffiliateModal } from "./components/AffiliateModal";
 import { AiTokenModal } from "./components/AiTokenModal";
 import { ConfirmationPage, ConfirmationPrefill } from "./components/ConfirmationPage";
-import { FintarDemoModal } from "./components/FintarDemoModal";
 import { LandingPage, MembershipTier } from "./components/LandingPage";
 import { MemberCheckoutModal, PENDING_GATEWAY_ORDER_KEY } from "./components/MemberCheckoutModal";
 import { OfflineIndicator } from "./components/OfflineIndicator";
@@ -229,7 +228,6 @@ export default function App() {
   const [confirmationPrefill, setConfirmationPrefill] = useState<ConfirmationPrefill | null>(null);
   const [tokenModalOpen, setTokenModalOpen] = useState(false);
   const [affiliateModalOpen, setAffiliateModalOpen] = useState(false);
-  const [fintarModalOpen, setFintarModalOpen] = useState(false);
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
   const [scriptError, setScriptError] = useState<string | null>(null);
 
@@ -987,20 +985,6 @@ export default function App() {
               </span>
             </button>
 
-            {/* Fintar Sandbox Demo Button */}
-            <button
-              type="button"
-              onClick={() => setFintarModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#ff6a13]/50 bg-gradient-to-r from-[#2c1307] to-[#1a0b04] px-2.5 py-1 text-xs font-black text-[#ff9853] transition hover:border-[#ff6a13] hover:shadow-[0_0_16px_rgba(255,106,19,0.4)] shrink-0"
-              title="Simulasi Demo Checkout Fintar (Sandbox)"
-            >
-              <Film className="h-3.5 w-3.5 text-[#ff6a13]" />
-              <span className="hidden md:inline text-[11px] font-bold">Demo Fintar</span>
-              <span className="rounded-full bg-[#ff6a13]/25 px-1.5 py-0.2 text-[9px] font-extrabold text-[#ffb074]">
-                Sandbox
-              </span>
-            </button>
-
             {/* Token AI Pill Button (next to Profile) */}
             <button
               type="button"
@@ -1442,14 +1426,6 @@ export default function App() {
         onClose={() => setAffiliateModalOpen(false)}
         userEmail={activeUserEmail}
         userName={memberSession?.fullName || firebaseUser?.displayName || ""}
-      />
-
-      <FintarDemoModal
-        open={fintarModalOpen}
-        onClose={() => setFintarModalOpen(false)}
-        onSuccessActivated={(plan) => {
-          window.alert(`Simulasi Fintar Sandbox Sukses! ${plan} aktif.`);
-        }}
       />
 
       <OfflineIndicator />
