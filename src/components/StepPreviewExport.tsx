@@ -33,6 +33,7 @@ import { TOKEN_COSTS } from "../types/tokens";
 import {
   ExportResolution,
   MotionProject,
+  MotionQualityTier,
   MusicMood,
   SceneItem,
   SceneMood,
@@ -158,9 +159,12 @@ export function StepPreviewExport({
 
   // Batch & single-scene @advanced animation states
   const batchSize = Math.max(1, Math.min(6, project.sceneBatchSize || 3));
-  const [tokenCostPerScene, setTokenCostPerScene] = useState<number>(
-    TOKEN_COSTS.claudeAdvancedPerScene
-  );
+  const motionQuality: MotionQualityTier = project.motionQuality === "high" ? "high" : "standard";
+  const [tierTokenCosts, setTierTokenCosts] = useState<{ standard: number; high: number }>({
+    standard: TOKEN_COSTS.standardPerScene,
+    high: TOKEN_COSTS.highPerScene,
+  });
+  const tokenCostPerScene = motionQuality === "high" ? tierTokenCosts.high : tierTokenCosts.standard;
   const [runningBatchIdx, setRunningBatchIdx] = useState<number | null>(null);
   const [isGeneratingAllBatches, setIsGeneratingAllBatches] = useState(false);
   const [batchStatusNotice, setBatchStatusNotice] = useState<string | null>(null);
@@ -172,13 +176,19 @@ export function StepPreviewExport({
     getJson<{
       tokenCostPerScene?: number;
       claudeTokenCostPerScene?: number;
+      tiers?: {
+        standard?: { tokenCostPerScene?: number };
+        high?: { tokenCostPerScene?: number };
+      };
     }>("/api/ai/motion-engines")
       .then((res) => {
         if (!active) return;
-        const cost = res.tokenCostPerScene ?? res.claudeTokenCostPerScene;
-        if (typeof cost === "number" && cost > 0) {
-          setTokenCostPerScene(cost);
-        }
+        const stdCost = res.tiers?.standard?.tokenCostPerScene ?? res.tokenCostPerScene ?? res.claudeTokenCostPerScene;
+        const highCost = res.tiers?.high?.tokenCostPerScene;
+        setTierTokenCosts((prev) => ({
+          standard: typeof stdCost === "number" && stdCost > 0 ? stdCost : prev.standard,
+          high: typeof highCost === "number" && highCost > 0 ? highCost : prev.high,
+        }));
       })
       .catch(() => {});
     return () => {
@@ -465,6 +475,7 @@ export function StepPreviewExport({
             activeStyle,
             sceneStartIndex: r.startIdx,
             batchSize: r.count,
+            qualityTier: motionQuality,
             ...authPayload,
           },
           headers,
@@ -561,6 +572,7 @@ export function StepPreviewExport({
             activeStyle,
             sceneStartIndex: r.startIdx,
             batchSize: r.count,
+            qualityTier: motionQuality,
             ...authPayload,
           },
           headers,
@@ -656,6 +668,7 @@ export function StepPreviewExport({
           activeStyle,
           sceneIndex: safeSceneIdx,
           revisionInstruction: revisionNote.trim(),
+          qualityTier: motionQuality,
           ...authPayload,
         },
         headers,
@@ -830,6 +843,55 @@ export function StepPreviewExport({
               )}
             </div>
 
+            {/* 2 Opsi Mode Kualitas Generate Otomatis */}
+            <div className="mt-2.5 grid grid-cols-2 gap-1.5 rounded-xl border border-white/12 bg-[#070912] p-1">
+              <button
+                type="button"
+                disabled={isGeneratingAllBatches || runningBatchIdx !== null}
+                onClick={() => onUpdateProject({ motionQuality: "standard" })}
+                className={`rounded-lg px-2.5 py-2 text-left transition disabled:opacity-60 ${
+                  motionQuality === "standard"
+                    ? "border border-[#00f0ff]/65 bg-[#0c2138] text-[#f1f5f9] shadow-[0_0_12px_rgba(0,240,255,0.2)]"
+                    : "border border-transparent text-[#94a3b8] hover:text-[#f1f5f9]"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-extrabold">Standar</span>
+                  <span
+                    className={`font-mono text-[10px] font-black tabular-nums ${
+                      motionQuality === "standard" ? "text-[#00f0ff]" : "text-[#94a3b8]"
+                    }`}
+                  >
+                    {tierTokenCosts.standard}/sc
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[9px] text-[#94a3b8]">Cepat &amp; hemat token</p>
+              </button>
+
+              <button
+                type="button"
+                disabled={isGeneratingAllBatches || runningBatchIdx !== null}
+                onClick={() => onUpdateProject({ motionQuality: "high" })}
+                className={`rounded-lg px-2.5 py-2 text-left transition disabled:opacity-60 ${
+                  motionQuality === "high"
+                    ? "border border-[#ff6a13]/70 bg-[#2b1408] text-[#f1f5f9] shadow-[0_0_12px_rgba(255,106,19,0.24)]"
+                    : "border border-transparent text-[#94a3b8] hover:text-[#f1f5f9]"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-extrabold">High</span>
+                  <span
+                    className={`font-mono text-[10px] font-black tabular-nums ${
+                      motionQuality === "high" ? "text-[#ff9853]" : "text-[#94a3b8]"
+                    }`}
+                  >
+                    {tierTokenCosts.high}/sc
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[9px] text-[#94a3b8]">Detail visual maksimal</p>
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={handleGenerateAllBatchesAi}
@@ -844,13 +906,15 @@ export function StepPreviewExport({
               {isGeneratingAllBatches
                 ? "Sedang menganimasikan..."
                 : animatedCount > 0 && !allBatchesReady
-                  ? `Lanjutkan dari Scene ${(nextPendingSceneIdx >= 0 ? nextPendingSceneIdx : animatedCount) + 1} (${project.scenes.length - animatedCount} sisa)`
+                  ? `Lanjutkan (${motionQuality === "high" ? "High" : "Standar"}) dari Scene ${(nextPendingSceneIdx >= 0 ? nextPendingSceneIdx : animatedCount) + 1}`
                   : allBatchesReady
-                    ? "Buat ulang semua scene otomatis"
-                    : "Buat semua scene otomatis"}
+                    ? `Buat ulang semua (${motionQuality === "high" ? "High" : "Standar"})`
+                    : `Generate ${motionQuality === "high" ? "High" : "Standar"} otomatis`}
             </button>
             <p className="mt-2 text-[10px] leading-relaxed text-[#94a3b8]">
-              Langsung diproses otomatis di dalam studio memakai Token AI ({tokenCostPerScene} token/scene).
+              Mode <strong className="text-[#cbd5e1]">{motionQuality === "high" ? "High" : "Standar"}</strong> ·{" "}
+              <strong className="text-[#00f0ff]">{tokenCostPerScene} token/scene</strong> (
+              {Math.max(1, project.scenes.length - animatedCount || project.scenes.length) * tokenCostPerScene} token).
             </p>
           </div>
 

@@ -299,6 +299,7 @@ export type TtsEngineMode = "auto" | "chatterbox" | "edge" | "elevenlabs";
 export type ChatterboxPresetId = "default" | "ekspresif" | "santai" | "tegas";
 export type ExportResolution = "720p" | "1080p";
 export type ProjectContentType = "motion" | "short_movie";
+export type MotionQualityTier = "standard" | "high";
 
 export type CharacterArchetype =
   | "cowok_biasa"
@@ -365,6 +366,7 @@ export interface MotionProject {
   sfxVolume?: number;
   illustration2dEnabled?: boolean;
   sceneBatchSize?: number;
+  motionQuality?: MotionQualityTier;
   photos: ProjectPhoto[];
   seo?: VideoSeoMetadata;
   elevenLabsApiKey?: string;

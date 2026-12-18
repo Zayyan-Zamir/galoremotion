@@ -178,7 +178,8 @@ async function generateTextWithRetry(
   customApiKey?: string,
   databyteKey?: string,
   preferredEngine?: "databyte" | "gemini",
-  onChunk?: (accumulatedLength: number) => void
+  onChunk?: (accumulatedLength: number) => void,
+  modelOverride?: string
 ) {
   const effectiveDatabyteKey =
     databyteKey ||
@@ -195,14 +196,14 @@ async function generateTextWithRetry(
   if (effectiveDatabyteKey && preferredEngine !== "gemini") {
     try {
       const baseUrl = getNormalizedDataByteBaseUrl();
-      const configuredModel = (process.env.DATABYTE_MODEL || "").trim();
+      const configuredModel = (modelOverride || process.env.DATABYTE_MODEL || "").trim();
       const isModelLocked = Boolean(configuredModel);
 
       let availableModels: string[] = [];
       const candidateModels: string[] = [];
 
       if (isModelLocked) {
-        // Kunci penuh ke model pilihan user di .env (DATABYTE_MODEL) tanpa fallback diam-diam ke model mahal lain
+        // Kunci penuh ke model pilihan tier (DATABYTE_MODEL_STANDARD / HIGH / DATABYTE_MODEL) tanpa fallback diam-diam ke model mahal lain
         candidateModels.push(configuredModel);
         databyteWorkingModelCache.set(effectiveDatabyteKey, configuredModel);
       } else {
@@ -661,7 +662,43 @@ async function generateTextWithRetry(
   throw lastErr;
 }
 
-const CLAUDE_ADVANCED_TOKENS_PER_SCENE = 100;
+const STANDARD_MOTION_TOKENS_PER_SCENE = Math.max(
+  10,
+  Number(process.env.TOKENS_PER_SCENE_STANDARD) || 100
+);
+const HIGH_MOTION_TOKENS_PER_SCENE = Math.max(
+  10,
+  Number(process.env.TOKENS_PER_SCENE_HIGH) || 150
+);
+const CLAUDE_ADVANCED_TOKENS_PER_SCENE = STANDARD_MOTION_TOKENS_PER_SCENE;
+
+type MotionQualityTier = "standard" | "high";
+
+function resolveMotionTierConfig(rawTier: unknown): {
+  tier: MotionQualityTier;
+  label: string;
+  tokenCostPerScene: number;
+  model: string;
+} {
+  const tier: MotionQualityTier =
+    String(rawTier || "").trim().toLowerCase() === "high" ? "high" : "standard";
+  const fallbackModel = (process.env.DATABYTE_MODEL || "").trim();
+  if (tier === "high") {
+    return {
+      tier: "high",
+      label: "High",
+      tokenCostPerScene: HIGH_MOTION_TOKENS_PER_SCENE,
+      model: (process.env.DATABYTE_MODEL_HIGH || fallbackModel).trim(),
+    };
+  }
+  return {
+    tier: "standard",
+    label: "Standar",
+    tokenCostPerScene: STANDARD_MOTION_TOKENS_PER_SCENE,
+    model: (process.env.DATABYTE_MODEL_STANDARD || fallbackModel).trim(),
+  };
+}
+
 const DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5";
 const CLAUDE_FALLBACK_MODELS = [
   "claude-sonnet-5-5",
@@ -3205,13 +3242,27 @@ async function createServer() {
     }
   });
 
-  // 2a-info. Query motion @advanced AI status (DataByte + Token AI)
+  // 2a-info. Query motion @advanced AI status (DataByte + Token AI tiers)
   app.get("/api/ai/motion-engines", (_req: Request, res: Response) => {
     const databyteConfigured = Boolean(process.env.DATABYTE_API_KEY?.trim());
+    const stdCfg = resolveMotionTierConfig("standard");
+    const highCfg = resolveMotionTierConfig("high");
     res.json({
       databyteConfigured,
-      tokenCostPerScene: CLAUDE_ADVANCED_TOKENS_PER_SCENE,
-      claudeTokenCostPerScene: CLAUDE_ADVANCED_TOKENS_PER_SCENE,
+      tokenCostPerScene: stdCfg.tokenCostPerScene,
+      claudeTokenCostPerScene: stdCfg.tokenCostPerScene,
+      tiers: {
+        standard: {
+          label: stdCfg.label,
+          tokenCostPerScene: stdCfg.tokenCostPerScene,
+          modelConfigured: Boolean(stdCfg.model),
+        },
+        high: {
+          label: highCfg.label,
+          tokenCostPerScene: highCfg.tokenCostPerScene,
+          modelConfigured: Boolean(highCfg.model),
+        },
+      },
     });
   });
 
@@ -3268,12 +3319,14 @@ async function createServer() {
       sceneStartIndex = 0,
       batchSize = 3,
       revisionInstruction = "",
+      qualityTier = "standard",
     } = body ?? {};
+    const tierCfg = resolveMotionTierConfig(qualityTier);
     const scenes = Array.isArray(project?.scenes) ? project.scenes : [];
     const startIdx = Math.max(0, Math.min(scenes.length - 1, Number(sceneStartIndex) || 0));
     const count = Math.max(1, Math.min(6, Number(batchSize) || 3));
     const actualSceneCount = Math.max(1, Math.min(count, scenes.length - startIdx));
-    const requiredTokens = actualSceneCount * CLAUDE_ADVANCED_TOKENS_PER_SCENE;
+    const requiredTokens = actualSceneCount * tierCfg.tokenCostPerScene;
 
     const promptOpts = {
       project,
@@ -3284,7 +3337,9 @@ async function createServer() {
     };
 
     const systemInst =
-      "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Tulis kode yang ringkas, rapi, efisien, tanpa komentar panjang agar cepat selesai dan tidak terpotong. Jangan pakai API browser atau Math.random().";
+      tierCfg.tier === "high"
+        ? "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Buat komposisi berlapis, gerak halus, dan detail visual kaya namun tetap rapi tanpa komentar panjang. Jangan pakai API browser atau Math.random()."
+        : "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Tulis kode yang ringkas, rapi, efisien, tanpa komentar panjang agar cepat selesai dan tidak terpotong. Jangan pakai API browser atau Math.random().";
 
     const sceneLabel =
       actualSceneCount === 1
@@ -3301,13 +3356,14 @@ async function createServer() {
         databyteKey,
         "databyte",
         (chars) => {
-          onProgress?.(`${phaseLabel} ${sceneLabel}... (${(chars / 1024).toFixed(1)} KB)`, chars);
-        }
+          onProgress?.(`${phaseLabel} ${sceneLabel} (${tierCfg.label})... (${(chars / 1024).toFixed(1)} KB)`, chars);
+        },
+        tierCfg.model
       );
       return response.text || "";
     };
 
-    onProgress?.(`Mengirim ${sceneLabel} ke AI...`, 0);
+    onProgress?.(`Mengirim ${sceneLabel} (${tierCfg.label}) ke AI...`, 0);
     const initialFullPrompt = buildBatchScenePrompt(promptOpts);
     const rawText = await generateCodeBatch(initialFullPrompt, "Menganimasikan");
     let parsedItems;
@@ -3330,11 +3386,12 @@ async function createServer() {
     const deducted = deductTokensFromWallet(
       verifiedEmail,
       requiredTokens,
-      `Animasi otomatis @advanced (${actualSceneCount} scene)`
+      `Animasi otomatis ${tierCfg.label} (${actualSceneCount} scene)`
     );
     return {
       results: parsedItems,
       engine: "databyte",
+      qualityTier: tierCfg.tier,
       tokensUsed: requiredTokens,
       tokenBalance: deducted.balance,
     };
@@ -3358,11 +3415,15 @@ async function createServer() {
       styleName = "Sobekan Kertas",
       durationSec = 4,
       revisionInstruction = "",
+      qualityTier = "standard",
     } = body ?? {};
 
-    const requiredTokens = CLAUDE_ADVANCED_TOKENS_PER_SCENE;
+    const tierCfg = resolveMotionTierConfig(qualityTier);
+    const requiredTokens = tierCfg.tokenCostPerScene;
     const baseSystemInst =
-      "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Tulis kode yang ringkas, rapi, efisien, tanpa komentar panjang agar cepat selesai dan tidak terpotong. Jangan pakai API browser atau Math.random().";
+      tierCfg.tier === "high"
+        ? "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Buat komposisi berlapis, gerak halus, dan detail visual kaya namun tetap rapi tanpa komentar panjang. Jangan pakai API browser atau Math.random()."
+        : "Kamu adalah motion designer senior & creative coder HTML5 Canvas 2D. Tulis kode JavaScript murni berkualitas studio di dalam satu blok ```js sesuai format // ===== SCENE N ===== dan // @advanced. Tulis kode yang ringkas, rapi, efisien, tanpa komentar panjang agar cepat selesai dan tidak terpotong. Jangan pakai API browser atau Math.random().";
 
     const generateSingleCode = async (fullPrompt: string, label: string) => {
       const response = await generateTextWithRetry(
@@ -3374,8 +3435,9 @@ async function createServer() {
         databyteKey,
         "databyte",
         (chars) => {
-          onProgress?.(`${label}... (${(chars / 1024).toFixed(1)} KB)`, chars);
-        }
+          onProgress?.(`${label} (${tierCfg.label})... (${(chars / 1024).toFixed(1)} KB)`, chars);
+        },
+        tierCfg.model
       );
       return response.text || "";
     };
@@ -3389,7 +3451,7 @@ async function createServer() {
         batchSize: 1,
         revisionInstruction: typeof revisionInstruction === "string" ? revisionInstruction : "",
       };
-      onProgress?.(`Merevisi Scene ${idx + 1}...`, 0);
+      onProgress?.(`Merevisi Scene ${idx + 1} (${tierCfg.label})...`, 0);
       const initialFull = buildBatchScenePrompt(promptOpts);
       const rawText = await generateSingleCode(initialFull, `Merevisi Scene ${idx + 1}`);
       let parsed;
@@ -3412,12 +3474,13 @@ async function createServer() {
       const deducted = deductTokensFromWallet(
         verifiedEmail,
         requiredTokens,
-        `Revisi / Animasi Scene ${idx + 1}`
+        `Revisi / Animasi ${tierCfg.label} Scene ${idx + 1}`
       );
       return {
         code: item.code,
         sfxCues: item.sfxCues,
         engine: "databyte",
+        qualityTier: tierCfg.tier,
         tokensUsed: requiredTokens,
         tokenBalance: deducted.balance,
       };
@@ -3492,12 +3555,13 @@ async function createServer() {
     const deducted = deductTokensFromWallet(
       verifiedEmail,
       requiredTokens,
-      `Animasi Scene (${cleanHeadline || "Scene"})`
+      `Animasi ${tierCfg.label} (${cleanHeadline || "Scene"})`
     );
     return {
       code: validated,
       sfxCues,
       engine: "databyte",
+      qualityTier: tierCfg.tier,
       tokensUsed: requiredTokens,
       tokenBalance: deducted.balance,
     };
@@ -3516,10 +3580,11 @@ async function createServer() {
       });
       return null;
     }
+    const tierCfg = resolveMotionTierConfig(req.body?.qualityTier);
     const startIdx = Math.max(0, Math.min(scenes.length - 1, Number(req.body?.sceneStartIndex) || 0));
     const count = Math.max(1, Math.min(6, Number(req.body?.batchSize) || 3));
     const actualSceneCount = Math.max(1, Math.min(count, scenes.length - startIdx));
-    const requiredTokens = actualSceneCount * CLAUDE_ADVANCED_TOKENS_PER_SCENE;
+    const requiredTokens = actualSceneCount * tierCfg.tokenCostPerScene;
 
     const verifiedEmail = await resolveVerifiedUserEmail(req);
     if (!verifiedEmail) {
@@ -3533,14 +3598,14 @@ async function createServer() {
     const wallet = syncTokenOrdersForEmail(verifiedEmail);
     if (wallet.balance < requiredTokens) {
       res.status(402).json({
-        error: `Generate ${actualSceneCount} scene membutuhkan ${requiredTokens.toLocaleString("id-ID")} Token AI (${CLAUDE_ADVANCED_TOKENS_PER_SCENE} token/scene), saldo kamu ${wallet.balance.toLocaleString("id-ID")} token. Silakan isi Token AI terlebih dahulu.`,
+        error: `Generate ${actualSceneCount} scene (${tierCfg.label}) membutuhkan ${requiredTokens.toLocaleString("id-ID")} Token AI (${tierCfg.tokenCostPerScene} token/scene), saldo kamu ${wallet.balance.toLocaleString("id-ID")} token. Silakan isi Token AI terlebih dahulu.`,
         code: "TOKEN_REQUIRED",
         requiredTokens,
         balance: wallet.balance,
       });
       return null;
     }
-    return { databyteKey, verifiedEmail, startIdx, actualSceneCount };
+    return { databyteKey, verifiedEmail, startIdx, actualSceneCount, tierCfg };
   }
 
   async function validateSingleMotionRequest(req: Request, res: Response) {
@@ -3560,7 +3625,8 @@ async function createServer() {
       });
       return null;
     }
-    const requiredTokens = CLAUDE_ADVANCED_TOKENS_PER_SCENE;
+    const tierCfg = resolveMotionTierConfig(req.body?.qualityTier);
+    const requiredTokens = tierCfg.tokenCostPerScene;
     const verifiedEmail = await resolveVerifiedUserEmail(req);
     if (!verifiedEmail) {
       res.status(401).json({
@@ -3573,14 +3639,14 @@ async function createServer() {
     const wallet = syncTokenOrdersForEmail(verifiedEmail);
     if (wallet.balance < requiredTokens) {
       res.status(402).json({
-        error: `Generate / revisi 1 scene membutuhkan ${requiredTokens.toLocaleString("id-ID")} Token AI, saldo kamu ${wallet.balance.toLocaleString("id-ID")} token. Silakan isi Token AI terlebih dahulu.`,
+        error: `Generate / revisi 1 scene (${tierCfg.label}) membutuhkan ${requiredTokens.toLocaleString("id-ID")} Token AI, saldo kamu ${wallet.balance.toLocaleString("id-ID")} token. Silakan isi Token AI terlebih dahulu.`,
         code: "TOKEN_REQUIRED",
         requiredTokens,
         balance: wallet.balance,
       });
       return null;
     }
-    return { databyteKey, verifiedEmail };
+    return { databyteKey, verifiedEmail, tierCfg };
   }
 
   // 2b. Batch Generate Full @advanced 2D Canvas Scenes (sync + async start/poll to avoid 524 gateway timeout)

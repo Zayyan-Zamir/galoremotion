@@ -157,6 +157,34 @@ export function StepScriptAudio({
   const [drawing2dSceneId, setDrawing2dSceneId] = useState<string | null>(null);
   const [isBatchGenerating, setIsBatchGenerating] = useState(false);
   const [isBatchDrawing2d, setIsBatchDrawing2d] = useState(false);
+  const [tierTokenCosts, setTierTokenCosts] = useState<{ standard: number; high: number }>({
+    standard: 100,
+    high: 150,
+  });
+
+  useEffect(() => {
+    let active = true;
+    getJson<{
+      tokenCostPerScene?: number;
+      tiers?: {
+        standard?: { tokenCostPerScene?: number };
+        high?: { tokenCostPerScene?: number };
+      };
+    }>("/api/ai/motion-engines")
+      .then((res) => {
+        if (!active) return;
+        const std = res.tiers?.standard?.tokenCostPerScene ?? res.tokenCostPerScene;
+        const high = res.tiers?.high?.tokenCostPerScene;
+        setTierTokenCosts((prev) => ({
+          standard: typeof std === "number" && std > 0 ? std : prev.standard,
+          high: typeof high === "number" && high > 0 ? high : prev.high,
+        }));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const [copiedHumanScript, setCopiedHumanScript] = useState(false);
   const [copiedScenePromptId, setCopiedScenePromptId] = useState<string | null>(null);
   const [pastedScenePromptId, setPastedScenePromptId] = useState<string | null>(null);
@@ -854,13 +882,18 @@ ${humanized}
     return headers;
   };
 
+  const motionQuality = project.motionQuality === "high" ? "high" : "standard";
+  const tierTokenCost = motionQuality === "high" ? tierTokenCosts.high : tierTokenCosts.standard;
+
   const handleGenerate2dForScene = async (scene: SceneItem) => {
     if (!activeUserEmail && !auth.currentUser) {
       setAudioError("Animasi 2D AI khusus pengguna yang memiliki Token AI. Silakan masuk akun terlebih dahulu.");
       return;
     }
-    if (tokenBalance < 100) {
-      setAudioError("Animasi 2D AI membutuhkan minimal 100 Token AI per scene. Silakan isi Token AI terlebih dahulu.");
+    if (tokenBalance < tierTokenCost) {
+      setAudioError(
+        `Animasi 2D AI (${motionQuality === "high" ? "High" : "Standar"}) membutuhkan minimal ${tierTokenCost} Token AI per scene. Silakan isi Token AI terlebih dahulu.`
+      );
       onOpenTokenModal?.();
       return;
     }
@@ -888,6 +921,7 @@ ${humanized}
           sceneIndex,
           styleName: activeStyleName,
           durationSec: scene.durationSec,
+          qualityTier: motionQuality,
           userEmail: activeUserEmail,
           memberCode,
         },
@@ -928,10 +962,12 @@ ${humanized}
         ? pendingRuns
         : buildPendingSceneRuns(project.scenes, chunkSize, { forceAll: true });
     const scenesToRunCount = runsToExecute.reduce((sum, r) => sum + r.count, 0);
-    const neededTokens = scenesToRunCount * 100;
+    const neededTokens = scenesToRunCount * tierTokenCost;
 
     if (tokenBalance < neededTokens) {
-      setAudioError(`Animasi ${scenesToRunCount} scene membutuhkan ${neededTokens.toLocaleString("id-ID")} Token AI (100 token/scene). Silakan isi Token AI terlebih dahulu.`);
+      setAudioError(
+        `Animasi ${scenesToRunCount} scene (${motionQuality === "high" ? "High" : "Standar"}) membutuhkan ${neededTokens.toLocaleString("id-ID")} Token AI (${tierTokenCost} token/scene). Silakan isi Token AI terlebih dahulu.`
+      );
       onOpenTokenModal?.();
       return;
     }
@@ -963,6 +999,7 @@ ${humanized}
             activeStyle,
             sceneStartIndex: run.startIdx,
             batchSize: run.count,
+            qualityTier: motionQuality,
             userEmail: activeUserEmail,
             memberCode,
           },
@@ -1739,6 +1776,33 @@ ${humanized}
                     <ClipboardPaste className="h-4 w-4 text-[#ff2e93]" />
                     {showScriptRelay ? "Tutup Relay Naskah" : "Salin / Tempel Naskah AI"}
                   </button>
+
+                  <div className="inline-flex items-center rounded-xl border border-white/15 bg-[#070912] p-0.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={isBatchDrawing2d}
+                      onClick={() => onUpdateProject({ motionQuality: "standard" })}
+                      className={`rounded-lg px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+                        motionQuality === "standard"
+                          ? "bg-[#0c2138] text-[#00f0ff]"
+                          : "text-[#94a3b8] hover:text-[#f1f5f9]"
+                      }`}
+                    >
+                      Standar · {tierTokenCosts.standard}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBatchDrawing2d}
+                      onClick={() => onUpdateProject({ motionQuality: "high" })}
+                      className={`rounded-lg px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+                        motionQuality === "high"
+                          ? "bg-[#2b1408] text-[#ff9853]"
+                          : "text-[#94a3b8] hover:text-[#f1f5f9]"
+                      }`}
+                    >
+                      High · {tierTokenCosts.high}
+                    </button>
+                  </div>
 
                   <button
                     type="button"

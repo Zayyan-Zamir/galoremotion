@@ -84,6 +84,8 @@ export const TOKEN_COSTS = {
   generateScript: 50,
   generateBatchAdvanced: 250,
   claudeAdvancedPerScene: 100,
+  standardPerScene: 100,
+  highPerScene: 150,
   generateVisualImage: 100,
   elevenlabsMinPerVoice: 10,
   elevenlabsCharsPerToken: 10,
