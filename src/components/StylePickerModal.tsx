@@ -31,10 +31,10 @@ export const STYLE_CATEGORIES: StyleCategory[] = [
 export function getStyleCategories(st: VisualStyle): StyleCategory[] {
   if (st.isCustom) return ["Buatan Sendiri", "Rapi & Modern"];
   const cats: StyleCategory[] = [];
-  if (["sobekan", "papercut", "ukiyoe", "wayang", "rubberhose", "celanime", "minidoc", "editorial", "neon_line", "science_pixel", "mixed_collage"].includes(st.id)) {
+  if (["sobekan", "papercut", "ukiyoe", "wayang", "rubberhose", "celanime", "minidoc", "editorial", "neon_line", "science_pixel", "mixed_collage", "blocky_story"].includes(st.id)) {
     cats.push("Cerita");
   }
-  if (["popart", "mangapop", "crayon", "pixelrpg", "retro"].includes(st.id)) {
+  if (["popart", "mangapop", "crayon", "pixelrpg", "retro", "blocky_story"].includes(st.id)) {
     cats.push("Ceria & Energik");
   }
   if (["modern3d", "uiweb", "glassdark", "neobrutal", "editorial", "isometric_edu"].includes(st.id)) {

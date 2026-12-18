@@ -1,4 +1,5 @@
 import { CameraMotion, CharacterPreset, SceneItem, SubtitlePosition, SubtitleStyle, VisualStyle, WatermarkPosition } from "../types/motion";
+import { renderBlocky3dFrame } from "./blocky3dEngine";
 import { CharacterPose, drawFacelessCharacter, inferCharacterPoseForScene } from "./characterRenderer";
 import {
   clamp01,
@@ -1970,6 +1971,37 @@ export function renderMotionFrame(
     ctx.restore();
     if (didRenderCustom) {
       drawSubtitles(ctx, w, h, safeData);
+      return;
+    }
+  }
+
+  // Built-in 3D Blocky Story renderer (Three.js WebGL composited onto 2D stage + subtitles + watermark)
+  if (effectiveStyle.pattern === "blocky_story_3d" || effectiveStyle.id === "blocky_story") {
+    const rendered3d = renderBlocky3dFrame(ctx, w, h, {
+      scene,
+      sceneIndex: data.sceneIndex,
+      progress,
+      globalTime,
+      style: effectiveStyle,
+      accentColor,
+      character: data.character,
+    });
+    if (rendered3d) {
+      const topGrad = ctx.createLinearGradient(0, 0, 0, h * 0.18);
+      topGrad.addColorStop(0, "rgba(6, 9, 19, 0.35)");
+      topGrad.addColorStop(1, "rgba(6, 9, 19, 0)");
+      ctx.fillStyle = topGrad;
+      ctx.fillRect(0, 0, w, h * 0.18);
+
+      const botGrad = ctx.createLinearGradient(0, h * 0.68, 0, h);
+      botGrad.addColorStop(0, "rgba(6, 9, 19, 0)");
+      botGrad.addColorStop(1, "rgba(6, 9, 19, 0.56)");
+      ctx.fillStyle = botGrad;
+      ctx.fillRect(0, h * 0.68, w, h * 0.32);
+
+      drawTopHeader(ctx, w, h, safeData);
+      drawSubtitles(ctx, w, h, safeData);
+      drawWatermark(ctx, w, h, safeData);
       return;
     }
   }

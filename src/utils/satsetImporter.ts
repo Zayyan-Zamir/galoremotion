@@ -44,6 +44,7 @@ const VALID_PATTERNS: Set<PatternType> = new Set([
   "pixel_dither_lab",
   "mixed_media_collage",
   "isometric_edu_3d",
+  "blocky_story_3d",
 ]);
 
 const VALID_STROKES: Set<StrokeStyle> = new Set([
@@ -80,6 +81,7 @@ function normalizePattern(val: unknown, artHint = ""): PatternType {
   if (raw.includes("dither") || raw.includes("180x320") || raw.includes("science")) return "pixel_dither_lab";
   if (raw.includes("collage") || raw.includes("kolase") || raw.includes("mixed")) return "mixed_media_collage";
   if (raw.includes("isometric") || raw.includes("isometrik")) return "isometric_edu_3d";
+  if (raw.includes("blocky") || raw.includes("voxel") || artHint.includes("blocky")) return "blocky_story_3d";
   if (raw.includes("pixel") || raw.includes("16-bit")) return "pixel_arcade";
   if (raw.includes("hud") || raw.includes("neon")) return "hud_scan";
   if (raw.includes("chalk")) return "chalkboard_dust";

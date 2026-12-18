@@ -52,6 +52,10 @@ export function buildSceneImagePrompt(
     project.styleId === "isometric_edu" ||
     activeStyle?.pattern === "isometric_edu_3d" ||
     /isometrik|isometric/i.test(activeStyle?.name || "");
+  const isBlocky3dStyle =
+    project.styleId === "blocky_story" ||
+    activeStyle?.pattern === "blocky_story_3d" ||
+    /blocky/i.test(activeStyle?.name || "");
   const charSpec = resolveCharacterSpec(project);
 
   const styleName = project.artDirectorStyle?.name || activeStyle?.name || "Modern Editorial Motion";
@@ -97,13 +101,21 @@ export function buildSceneImagePrompt(
     lines.push(
       `Consistent Character Design: "${charSpec.preset.name}" — ${charSpec.preset.description}.`
     );
-    lines.push(
-      `Character Faceless Rule: MUST be strictly faceless (smooth rounded head with NO eyes, NO eyebrows, NO nose, NO mouth; express emotion purely through body posture, head tilt, and hand gestures).`
-    );
+    if (isBlocky3dStyle) {
+      lines.push(
+        `3D Blocky Character Rule: Stylize as a chunky cute 3D voxel/blocky toy character (Roblox/Minecraft-inspired beveled cube limbs & torso) with bold expressive cartoon eyes and mouth matching the scene emotion.`
+      );
+    } else {
+      lines.push(
+        `Character Faceless Rule: MUST be strictly faceless (smooth rounded head with NO eyes, NO eyebrows, NO nose, NO mouth; express emotion purely through body posture, head tilt, and hand gestures).`
+      );
+    }
   } else if (charSpec.mode === "auto") {
     lines.push(``);
     lines.push(
-      `Character Direction: Include a stylized faceless character fitting this scene role and story context (smooth rounded head with NO eyes, eyebrows, nose, or mouth).`
+      isBlocky3dStyle
+        ? `Character Direction: Include stylized 3D blocky characters (beveled voxel proportions with expressive cartoon eyes and mouth) fitting this scene role and story context.`
+        : `Character Direction: Include a stylized faceless character fitting this scene role and story context (smooth rounded head with NO eyes, eyebrows, nose, or mouth).`
     );
   }
 
@@ -146,6 +158,11 @@ export function buildSceneImagePrompt(
   if (isIsometricEduStyle) {
     lines.push(
       `Isometric 3D Educational Style Rule: Clean 30-degree true isometric 3D vector illustration on an extruded diamond ground stage, crisp architectural shading, clear educational cutaway/diagram aesthetics with soft shadows and readable focal geometry (no clutter).`
+    );
+  }
+  if (isBlocky3dStyle) {
+    lines.push(
+      `3D Blocky Story Rule: Vibrant 3D CGI blocky-toy animated movie aesthetic (smooth beveled cube heads/torsos/limbs, crisp soft shadows, colorful stylized 3D room/street props, expressive blocky faces like viral Indonesian 3D storytelling shorts).`
     );
   }
 

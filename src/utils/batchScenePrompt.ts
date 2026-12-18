@@ -145,9 +145,25 @@ export interface BuildBatchPromptOptions {
 }
 
 function buildCharacterDirectiveBlock(
-  project: Pick<MotionProject, "characterId" | "customCharacters" | "characterProfile">
+  project: Pick<MotionProject, "characterId" | "customCharacters" | "characterProfile">,
+  isBlocky3d = false
 ): string {
   const charSpec = resolveCharacterSpec(project);
+  if (isBlocky3d) {
+    const profileNote = project.characterProfile?.trim()
+      ? `- Profil & daftar pemeran dari user (WAJIB jaga konsistensi peran, warna & kostum di SEMUA scene): ${project.characterProfile.trim()}\n`
+      : "";
+    if (charSpec.mode === "preset" && charSpec.preset) {
+      const p = charSpec.preset;
+      return `
+## Pemeran Utama 3D Aktif: "${p.name}"
+- Wujud & warna konsisten: ${p.description} (baju ${p.primaryColor}, celana ${p.secondaryColor}, kulit ${p.skinColor}).
+${profileNote}- ATURAN 3D BLOCKY: JANGAN panggil \`s.char(...)\` 2D. Pasang tokoh utama pada \`actors[0]\` di dalam \`s.blocky({ actors: [...] })\` dengan \`archetype: "${p.archetype}"\`, \`shirtColor: "${p.primaryColor}"\`, \`pantsColor: "${p.secondaryColor}"\`, \`skinColor: "${p.skinColor}"\`, \`hairColor: "${p.hairOrHeadwearColor || "#1E1B18"}"\` (dan boleh tambah \`actors[1]\`/\`actors[2]\` seperti Ibu/Ayah/Dino/Teman yang konsisten warna bajunya di semua scene).`;
+    }
+    return profileNote
+      ? `\n## Pemeran Cerita 3D Blocky\n${profileNote}- Jaga warna baju, tipe kepala/rambut, dan peran setiap tokoh tetap sama di semua scene lewat \`s.blocky({ actors: [...] })\`.`
+      : "";
+  }
   if (charSpec.mode === "preset" && charSpec.preset) {
     const p = charSpec.preset;
     return `
@@ -239,7 +255,7 @@ Kamu art director-nya: pilih pendekatan komposisi, pencahayaan, kedalaman panggu
 - Suasana/Kejadian nyata: hujan, hujan_deras, angin, keramaian, ombak, api, petir, pintu, ketuk, alarm, kaca_pecah, ketik, ledakan.
 
 ## Helper dari engine
-\`s.rand(i)\`, \`s.spring(startSec, "smooth"|"snappy"|"bouncy"|"heavy")\`, \`s.keys([[detik, nilai], ...], mode)\`, \`s.ease.in/out/inOut/back/elastic/outExpo(x)\`, \`s.lerp(a, b, k)\`, \`s.clamp(x, a, b)\`, \`s.wave(freq, amp, phase)\`, \`s.palette\`, \`s.char(x, y, height, pose, { facing })\` (bila karakter dipilih di Tab Ide).`;
+\`s.rand(i)\`, \`s.spring(startSec, "smooth"|"snappy"|"bouncy"|"heavy")\`, \`s.keys([[detik, nilai], ...], mode)\`, \`s.ease.in/out/inOut/back/elastic/outExpo(x)\`, \`s.lerp(a, b, k)\`, \`s.clamp(x, a, b)\`, \`s.wave(freq, amp, phase)\`, \`s.palette\`, \`s.char(x, y, height, pose, { facing })\` (bila karakter dipilih di Tab Ide), \`s.blocky(opts)\` (khusus renderer 3D Three.js pada gaya 3D Blocky Story).`;
 }
 
 export interface BatchPromptCacheParts {
@@ -283,8 +299,13 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
     activeStyle?.pattern === "isometric_edu_3d" ||
     /isometrik|isometric/i.test(activeStyle?.name || "");
 
+  const isBlockyStoryStyle =
+    project.styleId === "blocky_story" ||
+    activeStyle?.pattern === "blocky_story_3d" ||
+    /blocky/i.test(activeStyle?.name || "");
+
   const styleBlock = buildStyleDirectiveBlock(project, activeStyle);
-  const characterBlock = buildCharacterDirectiveBlock(project);
+  const characterBlock = buildCharacterDirectiveBlock(project, isBlockyStoryStyle);
   const clayDirectorBlock = isClayShortMovie
     ? `
 ## Mode Film Pendek 2D Claymation (WAJIB FACELESS — bukan motion graphics biasa)
@@ -342,6 +363,53 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
 - **Subtitle & Navigasi**: subtitle tebal putih dengan sorotan kata aktif kuning (\`#EAB308\`) + outline gelap tajam (\`#141020\`) serta titik paginasi minimalis di tepi bawah.`
     : "";
 
+  const blockyStoryDirectorBlock = isBlockyStoryStyle
+    ? `
+## Gaya Khusus: 3D Blocky Story (WAJIB Panggil \`s.blocky(...)\` Engine Three.js!)
+- **PENTING — GUNAKAN ENGINE 3D ASLI**: Pada gaya ini, JANGAN menggambar latar/karakter 2D secara manual dan JANGAN panggil \`s.char(...)\` 2D! Cukup panggil \`s.blocky({ ... })\` di awal frame untuk merender panggung 3D Three.js penuh bayangan, ekspresi wajah animatif & kamera sinematik, lalu tambahkan efek komik tipis / gradasi pengaman & \`s.drawSubtitle(1120)\` di atasnya!
+- **Format Panggilan \`s.blocky({ ... })\`**:
+  \`\`\`js
+  s.blocky({
+    environment: "ruang_tamu", // pilih: "ruang_tamu" | "kamar" | "dapur" | "jalan" | "kantor" | "studio"
+    mood: "paper", // pilih: "paper" (cerah) | "dusk" (senja) | "night" (malam)
+    camera: s.p < 0.6 ? "over_shoulder" : "closeup", // pilih: "medium" | "closeup" | "wide" | "low_angle" | "over_shoulder" | "crash" | "shake" | "orbit"
+    speakingActorIndex: 0, // indeks aktor yang bibirnya bergerak berbicara (0, 1, atau 2)
+    actors: [
+      {
+        role: "hero", // konsisten antar scene! Mis: "hero", "ibu", "ayah", "kakak", "dino", "teman"
+        archetype: "cowok_biasa", // "cowok_biasa" | "cowok_modis" | "cowok_berjaket" | "cowok_muslim" | "cewek_biasa" | "cewek_modis" | "cewek_berhijab" | "cewek_bercadar" | "dino_kostum"
+        shirtColor: "#0EA5E9",
+        pantsColor: "#1E293B",
+        x: s.lerp(-1.2, -0.65, s.ease.out(s.p)),
+        z: 0.25,
+        rotY: 0.55,
+        action: s.p < 0.5 ? "bicara" : "kaget", // "idle" | "bicara" | "berjalan" | "berlari" | "kaget" | "marah" | "sedih" | "tertawa" | "berpikir" | "nunjuk" | "main_hp" | "duduk" | "melambai"
+        expression: s.p < 0.5 ? "bicara" : "kaget", // "normal" | "bicara" | "kaget" | "marah" | "sedih" | "senang" | "curiga" | "tidur"
+        prop: "hp", // "none" | "hp" | "uang" | "mangkok" | "sapu" | "buku" | "laptop" | "kopi" | "kado" | "mic"
+      },
+      {
+        role: "ibu",
+        archetype: "cewek_berhijab",
+        shirtColor: "#EC4899",
+        pantsColor: "#4C1D95",
+        hairColor: "#F43F5E",
+        x: 0.78,
+        z: 0.05,
+        rotY: -0.62,
+        action: "marah",
+        expression: "marah",
+        prop: "sapu",
+      }
+    ]
+  });
+  \`\`\`
+- **Konsistensi Pemeran Antar Scene (Kunci Cerita Viral ala Kacaurus)**:
+  - Tetapkan warna baju & \`archetype\` yang SAMA persis untuk tokoh yang sama di seluruh scene (mis. Hero selalu berbaju sama, Ibu selalu \`cewek_berhijab\` warna sama, Adik/Teman \`dino_kostum\` hijau \`#22C55E\` selalu sama).
+  - Buat **perubahan aksi & ekspresi di tengah scene** memakai \`s.p\` (misal dari \`"idle"\` mendadak jadi \`"kaget"\` saat plot twist di \`s.p >= 0.55\`) disertai \`camera: s.p >= 0.55 ? "crash" : "medium"\` dan \`s.sfx("impact", ...)\` / \`s.sfx("boing", ...)\`!
+- **Finishing 2D Tipis di Atas 3D**:
+  - Setelah \`s.blocky(...)\`, gambar garis kejut komik tipis saat \`kaget\`/\`marah\`, kotak gradasi bawah tipis agar subtitle kontras, dan panggil \`s.drawSubtitle(1120)\` (atau render \`s.caption.lines\` jika \`s.caption.size > 0\`).`
+    : "";
+
   const taskHeader =
     targetScenes.length === 1
       ? `Tulis ulang kode untuk SCENE ${start + 1} berikut agar tampil luar biasa memukau dan sesuai narasi.`
@@ -360,7 +428,7 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
           : "";
       const poseLine =
         sc.characterPose && sc.characterPose !== "auto"
-          ? `\n- Pose wajib karakter untuk scene ini: "${sc.characterPose}" (panggil s.char dengan pose ini)`
+          ? `\n- Pose wajib karakter untuk scene ini: "${sc.characterPose}"`
           : "";
       return `### SCENE ${num}
 - Teks narasi (diucapkan & tampil sebagai subtitle): "${(sc.narasi || sc.headline || "").trim()}"
@@ -390,6 +458,7 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
     sciencePixelDirectorBlock.trim(),
     mixedCollageDirectorBlock.trim(),
     isometricEduDirectorBlock.trim(),
+    blockyStoryDirectorBlock.trim(),
   ]
     .filter(Boolean)
     .join("\n\n");

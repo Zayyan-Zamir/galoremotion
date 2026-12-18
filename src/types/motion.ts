@@ -38,7 +38,8 @@ export type PatternType =
   | "neon_tubes"
   | "pixel_dither_lab"
   | "mixed_media_collage"
-  | "isometric_edu_3d";
+  | "isometric_edu_3d"
+  | "blocky_story_3d";
 
 export type StrokeStyle =
   | "hand_drawn"

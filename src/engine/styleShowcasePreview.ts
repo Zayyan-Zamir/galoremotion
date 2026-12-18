@@ -1,4 +1,5 @@
 import { VisualStyle } from "../types/motion";
+import { renderBlocky3dFrame } from "./blocky3dEngine";
 import { renderClaymationShowcase } from "./claymationPreview";
 import { renderMixedCollageShowcase } from "./collageShowcasePreview";
 import { ISOMETRIC_DURATION_SEC, renderIsometricEduShowcase } from "./isometricShowcasePreview";
@@ -68,7 +69,9 @@ export function hasCustomShowcasePreview(style: VisualStyle): boolean {
     style.id === "mixed_collage" ||
     style.pattern === "mixed_media_collage" ||
     style.id === "isometric_edu" ||
-    style.pattern === "isometric_edu_3d"
+    style.pattern === "isometric_edu_3d" ||
+    style.id === "blocky_story" ||
+    style.pattern === "blocky_story_3d"
   );
 }
 
@@ -1216,6 +1219,79 @@ export function renderStyleShowcasePreview(
   if (style.id === "isometric_edu" || style.pattern === "isometric_edu_3d") {
     renderIsometricEduShowcase(ctx, w, h, elapsedSec);
     return { handled: true, durationSec: ISOMETRIC_DURATION_SEC };
+  }
+  if (style.id === "blocky_story" || style.pattern === "blocky_story_3d") {
+    const dur = 6.0;
+    const loopT = ((elapsedSec % dur) + dur) % dur;
+    const ok = renderBlocky3dFrame(ctx, w, h, {
+      scene: {
+        id: "blocky-showcase",
+        headline: "3D Blocky Story",
+        narasi: "Cerita 3D blocky konsisten & ekspresif",
+        visualCue: "",
+        motionPreset: "kinetic_type",
+        statValue: "",
+        statLabel: "",
+        bullets: [],
+        photoIndex: -1,
+        durationSec: dur,
+      },
+      sceneIndex: 0,
+      progress: loopT / dur,
+      globalTime: elapsedSec,
+      style,
+      accentColor: style.accentColor,
+      director: {
+        environment: "ruang_tamu",
+        mood: "paper",
+        camera: "orbit",
+        speakingActorIndex: 0,
+        actors: [
+          {
+            role: "hero",
+            archetype: "cowok_modis",
+            shirtColor: "#0EA5E9",
+            pantsColor: "#1E293B",
+            x: -0.72,
+            z: 0.25,
+            rotY: 0.55,
+            action: loopT < 3.0 ? "bicara" : "kaget",
+            expression: loopT < 3.0 ? "bicara" : "kaget",
+            prop: "hp",
+          },
+          {
+            role: "dino",
+            archetype: "dino_kostum",
+            shirtColor: "#22C55E",
+            pantsColor: "#16A34A",
+            x: 0.72,
+            z: 0.05,
+            rotY: -0.58,
+            action: loopT < 3.0 ? "melambai" : "tertawa",
+            expression: "senang",
+          },
+        ],
+      },
+    });
+    if (ok) {
+      // Subtle bottom gradient + crisp showcase badge
+      const grad = ctx.createLinearGradient(0, h * 0.72, 0, h);
+      grad.addColorStop(0, "rgba(15, 23, 42, 0)");
+      grad.addColorStop(1, "rgba(15, 23, 42, 0.72)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, h * 0.72, w, h * 0.28);
+
+      ctx.save();
+      ctx.font = `800 ${Math.max(12, Math.round(w * 0.075))}px "Plus Jakarta Sans", sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#0F172A";
+      ctx.fillText("3D Blocky", w / 2 + 1.5, h * 0.87 + 1.5);
+      ctx.fillStyle = "#FACC15";
+      ctx.fillText("3D Blocky", w / 2, h * 0.87);
+      ctx.restore();
+    }
+    return { handled: ok, durationSec: dur };
   }
   return { handled: false, durationSec: 5.0 };
 }

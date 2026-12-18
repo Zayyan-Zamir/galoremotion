@@ -480,6 +480,25 @@ export const BUILTIN_STYLES: VisualStyle[] = [
       night: { top: "#262247", bottom: "#17152B" },
     },
   },
+  {
+    id: "blocky_story",
+    name: "3D Blocky Story",
+    tagline: "Animasi cerita 3D blocky (Three.js) · karakter konsisten, ekspresif & kamera sinematik",
+    bgColor: "#7DD3FC",
+    surfaceColor: "#1E293B",
+    inkColor: "#FFFFFF",
+    mutedColor: "#BAE6FD",
+    accentColor: "#FACC15",
+    secondaryColor: "#22C55E",
+    pattern: "blocky_story_3d",
+    strokeStyle: "ui_card",
+    isDark: false,
+    bgSpec: {
+      paper: { top: "#7DD3FC", bottom: "#E0F2FE" },
+      dusk: { top: "#FB923C", bottom: "#7C3AED" },
+      night: { top: "#0B1120", bottom: "#1E1B4B" },
+    },
+  },
 ];
 
 export const BUILTIN_CHARACTERS: CharacterPreset[] = [

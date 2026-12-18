@@ -1,4 +1,5 @@
 import { CharacterPreset, Illustration2dId, SceneItem, SceneWordTiming, SubtitleStyle, VisualStyle } from "../types/motion";
+import { BlockyDirectorInput, renderBlocky3dFrame } from "./blocky3dEngine";
 import { CharacterPose, drawFacelessCharacter, inferCharacterPoseForScene } from "./characterRenderer";
 
 export function clamp01(v: number): number {
@@ -1579,6 +1580,34 @@ export function runCustomSceneCode(
     },
     sfx: () => {
       // SFX cues are pre-scheduled cleanly in audioEngine & MotionPreviewPlayer
+    },
+    blocky: (directorOpts?: BlockyDirectorInput): boolean => {
+      const fallbackScene: SceneItem = sceneForCaption || {
+        id: "blocky-custom",
+        headline: "",
+        narasi: "",
+        visualCue: "",
+        motionPreset: "kinetic_type",
+        statValue: "",
+        statLabel: "",
+        bullets: [],
+        photoIndex: -1,
+        durationSec: dur,
+      };
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const ok = renderBlocky3dFrame(ctx, w, h, {
+        scene: fallbackScene,
+        sceneIndex: options?.sceneIndex || 0,
+        progress: p,
+        globalTime: t + (options?.sceneIndex || 0) * dur,
+        style,
+        accentColor: accent,
+        character: activeCharacter,
+        director: directorOpts,
+      });
+      ctx.restore();
+      return ok;
     },
     clamp: (v: number, min = 0, max = 1) => Math.max(min, Math.min(max, v)),
     lerp: (a: number, b: number, k: number) => a + (b - a) * k,
