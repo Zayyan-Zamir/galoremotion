@@ -174,13 +174,20 @@ export function AdminOrdersPage({ onBackBeranda }: AdminOrdersPageProps) {
     }
   };
 
-  const handleReject = async (orderCode: string) => {
+  const handleReject = async (
+    orderCode: string,
+    status?: MembershipOrderStatus
+  ) => {
     setBusyCode(orderCode);
     setError(null);
+    const reason =
+      status === "awaiting_payment"
+        ? "Pesanan dibatalkan karena belum ada pembayaran."
+        : "Bukti transfer belum ditemukan atau nominal belum sesuai.";
     try {
       const data = await postJson<{ order: AdminMembershipOrder }>(
         `/api/admin/orders/${encodeURIComponent(orderCode)}/reject`,
-        { reason: "Bukti transfer belum ditemukan atau nominal belum sesuai." },
+        { reason },
         { "x-admin-key": activeAdminKey }
       );
       setOrders((prev) =>
@@ -508,11 +515,12 @@ export function AdminOrdersPage({ onBackBeranda }: AdminOrdersPageProps) {
                             </button>
                           )}
 
-                          {ord.status === "pending_verification" && (
+                          {(ord.status === "pending_verification" ||
+                            ord.status === "awaiting_payment") && (
                             <button
                               type="button"
                               disabled={busyCode === ord.orderCode}
-                              onClick={() => handleReject(ord.orderCode)}
+                              onClick={() => handleReject(ord.orderCode, ord.status)}
                               className="inline-flex items-center gap-1.5 rounded-xl border border-[#ff2e93]/50 bg-[#2a0c1d] px-3 py-1.5 text-xs font-extrabold text-[#ff8ac2] hover:bg-[#ff2e93] hover:text-white disabled:opacity-50"
                             >
                               <XCircle className="h-3.5 w-3.5" />
