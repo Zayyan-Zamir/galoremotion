@@ -1,4 +1,5 @@
 import { ASPECT_RATIO_DIMENSIONS, resolveCharacterSpec } from "../data/presets";
+import { renderMotionFrame } from "../engine/canvasRenderer";
 import { CharacterPose, drawFacelessCharacter, inferCharacterPoseForScene } from "../engine/characterRenderer";
 import { drawIllustration2d, inferIllustration2d } from "../engine/illustration2d";
 import { AspectRatio, MotionProject, SceneItem, VisualStyle } from "../types/motion";
@@ -227,21 +228,92 @@ export async function renderViralThumbnailToDataUrl(
     throw new Error("Canvas tidak didukung oleh browser.");
   }
 
-  const scene = project.scenes[options.sceneIndex] || project.scenes[0];
+  const safeSceneIdx =
+    project.scenes.length > 0
+      ? Math.max(0, Math.min(project.scenes.length - 1, Number(options.sceneIndex) || 0))
+      : 0;
+  const scene = project.scenes[safeSceneIdx] || project.scenes[0];
   const accent = project.brandAccentOverride || style.accentColor || "#00F0FF";
   const secondary = style.secondaryColor || "#22FF88";
+  const charSpec = resolveCharacterSpec(project);
+  const characterPreset = charSpec.mode === "preset" ? charSpec.preset : undefined;
 
-  // Resolve scene media (image -> video frame -> project photo)
-  let visualSource: HTMLImageElement | HTMLCanvasElement | null = null;
-  if (scene?.customImageDataUrl) {
-    visualSource = await loadHtmlImage(scene.customImageDataUrl);
+  // Target canvas dimensions matching the selected template's visual slot
+  let captureW = W;
+  let captureH = H;
+  if (options.template === "youtube_split") {
+    const splitX = isLandscape ? Math.round(W * 0.54) : 0;
+    const splitY = isLandscape ? 0 : Math.round(H * 0.48);
+    const panelW = isLandscape ? W - splitX : W;
+    const panelH = isLandscape ? H : H - splitY;
+    const up = Math.max(1, 760 / Math.max(1, Math.min(panelW, panelH)));
+    captureW = Math.round(panelW * up);
+    captureH = Math.round(panelH * up);
+  } else if (options.template === "viral_neon") {
+    const cardW = isLandscape ? W * 0.36 : W * 0.78;
+    const cardH = isLandscape ? H * 0.68 : H * 0.36;
+    const up = Math.max(1.25, 760 / Math.max(1, Math.min(cardW, cardH)));
+    captureW = Math.round(cardW * up);
+    captureH = Math.round(cardH * up);
   }
-  if (!visualSource && scene?.customVideoDataUrl) {
+
+  // Resolve real scene visual:
+  // 1. Uploaded/generated scene video frame
+  // 2. Uploaded/generated scene image
+  // 3. Real rendered scene frame from renderMotionFrame (customCode AI / 3D Blocky Story / active engine style)
+  let visualSource: HTMLImageElement | HTMLCanvasElement | null = null;
+  if (scene?.customVideoDataUrl) {
     visualSource = await captureVideoFrame(scene.customVideoDataUrl);
   }
-  if (!visualSource && project.photos.length > 0) {
-    const pIdx = scene && scene.photoIndex >= 0 && scene.photoIndex < project.photos.length ? scene.photoIndex : 0;
-    const photo = project.photos[pIdx];
+  if (!visualSource && scene?.customImageDataUrl) {
+    visualSource = await loadHtmlImage(scene.customImageDataUrl);
+  }
+  if (!visualSource && scene) {
+    try {
+      const loadedImages = new Map<string, HTMLImageElement>();
+      const photoUrls = (project.photos || []).map((p) => p.dataUrl).filter(Boolean);
+      const urlsToLoad = new Set<string>(photoUrls);
+      if (scene.customImageDataUrl) urlsToLoad.add(scene.customImageDataUrl);
+
+      await Promise.all(
+        Array.from(urlsToLoad).map(async (url) => {
+          const img = await loadHtmlImage(url);
+          if (img) loadedImages.set(url, img);
+        })
+      );
+
+      const sceneCanvas = document.createElement("canvas");
+      sceneCanvas.width = Math.max(320, captureW);
+      sceneCanvas.height = Math.max(320, captureH);
+      const sctx = sceneCanvas.getContext("2d");
+      if (sctx) {
+        const dur = Math.max(1, scene.durationSec || 4);
+        const heroProgress = 0.62;
+        renderMotionFrame(sctx, sceneCanvas.width, sceneCanvas.height, {
+          scene,
+          sceneIndex: safeSceneIdx,
+          totalScenes: Math.max(1, project.scenes.length),
+          progress: heroProgress,
+          globalTime: safeSceneIdx * dur + dur * heroProgress,
+          style,
+          accentColor: accent,
+          brandName: "",
+          subtitleStyle: "off",
+          illustration2dEnabled: project.illustration2dEnabled !== false,
+          character: characterPreset,
+          watermarkText: "",
+          hideChrome: true,
+          loadedImages,
+          photoUrls,
+        });
+        visualSource = sceneCanvas;
+      }
+    } catch {
+      visualSource = null;
+    }
+  }
+  if (!visualSource && project.photos.length > 0 && scene && scene.photoIndex >= 0 && scene.photoIndex < project.photos.length) {
+    const photo = project.photos[scene.photoIndex];
     if (photo?.dataUrl) {
       visualSource = await loadHtmlImage(photo.dataUrl);
     }
@@ -304,8 +376,6 @@ export async function renderViralThumbnailToDataUrl(
   }
 
   // 2. Visual / Media Layer
-  const charSpec = resolveCharacterSpec(project);
-  const characterPreset = charSpec.mode === "preset" ? charSpec.preset : undefined;
   const illuId = scene ? inferIllustration2d(scene) : "lightbulb_idea";
 
   if (options.template === "cinema_poster") {
@@ -431,11 +501,11 @@ export async function renderViralThumbnailToDataUrl(
     }
   }
 
-  // 3. Faceless Character Overlay (if enabled)
-  if (characterPreset) {
+  // 3. Faceless Character Overlay (fallback only when no generated scene visual was captured)
+  if (!visualSource && characterPreset) {
     const pose: CharacterPose = scene
       ? (scene.characterPose as CharacterPose | undefined) ||
-        inferCharacterPoseForScene(scene.visualAction, scene.narasi, scene.headline, options.sceneIndex)
+        inferCharacterPoseForScene(scene.visualAction, scene.narasi, scene.headline, safeSceneIdx)
       : "kaget";
     const charHeight = isLandscape ? H * 0.58 : H * 0.34;
     const charX =

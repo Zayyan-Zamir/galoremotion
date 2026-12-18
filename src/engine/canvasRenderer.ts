@@ -33,6 +33,7 @@ export interface RenderContextData {
   character?: CharacterPreset;
   watermarkText?: string;
   watermarkPosition?: WatermarkPosition;
+  hideChrome?: boolean;
   loadedImages: Map<string, HTMLImageElement>;
   loadedVideos?: Map<string, HTMLVideoElement>;
   photoUrls: string[];
@@ -1249,6 +1250,7 @@ function drawTopHeader(
   h: number,
   data: RenderContextData
 ) {
+  if (data.hideChrome) return;
   const padX = w * 0.07;
   const topY = h * 0.055;
   const fontSize = Math.max(15, Math.round(Math.min(w, h) * 0.027));
@@ -1309,7 +1311,7 @@ function drawSubtitles(
     .replace(/\((?:mendesah|tertawa|berbisik|sedih|batuk|marah|ngos-ngosan|jeda)\)/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
-  if (data.subtitleStyle === "off" || !narasi) return;
+  if (data.hideChrome || data.subtitleStyle === "off" || !narasi) return;
 
   const words = narasi.split(/\s+/).filter(Boolean);
   const chunkSize = w < h ? 5 : 8;
@@ -1931,7 +1933,7 @@ export function renderMotionFrame(
         scene,
         subtitleStyle: safeData.subtitleStyle,
         subtitleScale: safeData.subtitleScale,
-        hideCaption: useEngineSubtitle,
+        hideCaption: Boolean(safeData.hideChrome || useEngineSubtitle),
         character: data.character,
         sceneIndex: data.sceneIndex,
       }
@@ -3150,6 +3152,7 @@ function drawWatermark(
   h: number,
   data: RenderContextData
 ) {
+  if (data.hideChrome) return;
   const text = typeof data.watermarkText === "string" ? data.watermarkText.trim() : "";
   if (!text) return;
 
