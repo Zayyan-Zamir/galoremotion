@@ -1641,7 +1641,7 @@ type StoredPlanId =
   | "token_17250"
   | "token_35000";
 type StoredOrderStatus = "awaiting_payment" | "pending_verification" | "active" | "rejected";
-type GatewayProvider = "manual" | "tripay" | "duitku";
+type GatewayProvider = "manual" | "tripay" | "duitku" | "fintar";
 
 interface GatewayChannelInfo {
   code: string;
@@ -1788,19 +1788,41 @@ function getPaymentDestination() {
 function getGatewayRuntimeConfig() {
   const rawProvider = (process.env.PAYMENT_GATEWAY || "manual").trim().toLowerCase();
   const provider: GatewayProvider =
-    rawProvider === "tripay" ? "tripay" : rawProvider === "duitku" ? "duitku" : "manual";
-  const sandbox = (process.env.PAYMENT_GATEWAY_SANDBOX || "true").trim().toLowerCase() !== "false";
+    rawProvider === "tripay"
+      ? "tripay"
+      : rawProvider === "duitku"
+        ? "duitku"
+        : rawProvider === "fintar"
+          ? "fintar"
+          : "manual";
+  const rawSandbox = (process.env.PAYMENT_GATEWAY_SANDBOX || "true").trim().toLowerCase() !== "false";
 
   const tripayMerchantCode = process.env.TRIPAY_MERCHANT_CODE?.trim() || "";
   const tripayApiKey = process.env.TRIPAY_API_KEY?.trim() || "";
   const tripayPrivateKey = process.env.TRIPAY_PRIVATE_KEY?.trim() || "";
   const duitkuMerchantCode = process.env.DUITKU_MERCHANT_CODE?.trim() || "";
   const duitkuApiKey = process.env.DUITKU_API_KEY?.trim() || "";
+  const fintarMerchantCode = process.env.FINTAR_MERCHANT_CODE?.trim() || "";
+  const fintarApiKey = process.env.FINTAR_API_KEY?.trim() || "";
+  const fintarWebhookSecret = (process.env.FINTAR_WEBHOOK_SECRET || process.env.FINTAR_PRIVATE_KEY || "").trim();
+  const fintarCustomBaseUrl = process.env.FINTAR_BASE_URL?.trim().replace(/\/+$/, "") || "";
+
+  const sandbox =
+    provider === "fintar" && fintarApiKey
+      ? fintarApiKey.startsWith("ft_test_")
+        ? true
+        : fintarApiKey.startsWith("ft_live_")
+          ? false
+          : rawSandbox
+      : rawSandbox;
 
   const tripayReady = Boolean(tripayMerchantCode && tripayApiKey && tripayPrivateKey);
   const duitkuReady = Boolean(duitkuMerchantCode && duitkuApiKey);
+  const fintarReady = Boolean(fintarApiKey);
   const configured =
-    (provider === "tripay" && tripayReady) || (provider === "duitku" && duitkuReady);
+    (provider === "tripay" && tripayReady) ||
+    (provider === "duitku" && duitkuReady) ||
+    (provider === "fintar" && fintarReady);
 
   return {
     provider,
@@ -1808,11 +1830,16 @@ function getGatewayRuntimeConfig() {
     sandbox,
     tripayBaseUrl: sandbox ? "https://tripay.co.id/api-sandbox" : "https://tripay.co.id/api",
     duitkuBaseUrl: sandbox ? "https://sandbox.duitku.com" : "https://passport.duitku.com",
+    fintarBaseUrl: fintarCustomBaseUrl || "https://api.fintar.id/v1",
     tripayMerchantCode,
     tripayApiKey,
     tripayPrivateKey,
     duitkuMerchantCode,
     duitkuApiKey,
+    fintarMerchantCode,
+    fintarApiKey,
+    fintarPrivateKey: fintarWebhookSecret,
+    fintarWebhookSecret,
   };
 }
 
@@ -1868,6 +1895,18 @@ const DEFAULT_DUITKU_CHANNELS: GatewayChannelInfo[] = [
   { code: "FT", name: "Alfamart / Retail", group: "Retail" },
 ];
 
+const DEFAULT_FINTAR_CHANNELS: GatewayChannelInfo[] = [
+  { code: "ALL", name: "Fintar Checkout (QRIS, VA & E-Wallet)", group: "Semua Metode" },
+  { code: "qris", name: "QRIS (GoPay, OVO, DANA, ShopeePay, M-Banking)", group: "QRIS" },
+  { code: "va_bca", name: "BCA Virtual Account", group: "Virtual Account" },
+  { code: "va_mandiri", name: "Mandiri Virtual Account", group: "Virtual Account" },
+  { code: "va_bri", name: "BRI Virtual Account", group: "Virtual Account" },
+  { code: "va_bni", name: "BNI Virtual Account", group: "Virtual Account" },
+  { code: "dana", name: "DANA E-Wallet", group: "E-Wallet" },
+  { code: "ovo", name: "OVO", group: "E-Wallet" },
+  { code: "shopeepay", name: "ShopeePay", group: "E-Wallet" },
+];
+
 let gatewayChannelsCache: {
   key: string;
   expiresAt: number;
@@ -1879,13 +1918,25 @@ async function getGatewayChannels(): Promise<GatewayChannelInfo[]> {
   if (!cfg.configured) return [];
 
   const cacheKey = `${cfg.provider}:${cfg.sandbox ? "sb" : "prod"}:${
-    cfg.provider === "tripay" ? cfg.tripayMerchantCode : cfg.duitkuMerchantCode
+    cfg.provider === "tripay"
+      ? cfg.tripayMerchantCode
+      : cfg.provider === "fintar"
+        ? cfg.fintarApiKey.slice(0, 14)
+        : cfg.duitkuMerchantCode
   }`;
   if (gatewayChannelsCache && gatewayChannelsCache.key === cacheKey && Date.now() < gatewayChannelsCache.expiresAt) {
     return gatewayChannelsCache.channels;
   }
 
   try {
+    if (cfg.provider === "fintar") {
+      gatewayChannelsCache = {
+        key: cacheKey,
+        expiresAt: Date.now() + 10 * 60 * 1000,
+        channels: DEFAULT_FINTAR_CHANNELS,
+      };
+      return DEFAULT_FINTAR_CHANNELS;
+    }
     if (cfg.provider === "tripay") {
       const resp = await fetch(`${cfg.tripayBaseUrl}/merchant/payment-channel`, {
         headers: { Authorization: `Bearer ${cfg.tripayApiKey}` },
@@ -1991,7 +2042,11 @@ async function getGatewayChannels(): Promise<GatewayChannelInfo[]> {
     console.warn("Gateway channel fetch fallback:", err instanceof Error ? err.message : err);
   }
 
-  return cfg.provider === "tripay" ? DEFAULT_TRIPAY_CHANNELS : DEFAULT_DUITKU_CHANNELS;
+  return cfg.provider === "tripay"
+    ? DEFAULT_TRIPAY_CHANNELS
+    : cfg.provider === "fintar"
+      ? DEFAULT_FINTAR_CHANNELS
+      : DEFAULT_DUITKU_CHANNELS;
 }
 
 async function createGatewayInvoice(params: {
@@ -2037,6 +2092,109 @@ async function createGatewayInvoice(params: {
       throw new Error(`Respons ${gatewayName} tidak terbaca (HTTP ${resp.status}).`);
     }
   };
+
+  if (cfg.provider === "fintar") {
+    const method = params.channelCode || "ALL";
+    const amount = Math.round(params.amount);
+    const defaultExpiredAt = Date.now() + 24 * 60 * 60 * 1000;
+
+    const requestBody: Record<string, unknown> = {
+      external_id: params.orderCode,
+      amount,
+      description: `Galore Motion ${params.planName}`,
+      return_url: `${params.appBaseUrl}/?order=${encodeURIComponent(params.orderCode)}`,
+      order_items: [
+        {
+          name: `Galore Motion ${params.planName}`,
+          price: amount,
+          quantity: 1,
+        },
+      ],
+      customer: {
+        name: params.fullName,
+        email: params.email,
+        phone: params.whatsapp,
+      },
+    };
+    if (method && method !== "ALL") {
+      requestBody.payment_methods = [method.toLowerCase()];
+    }
+
+    const resp = await fetch(`${cfg.fintarBaseUrl}/transactions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${cfg.fintarApiKey}`,
+        "Idempotency-Key": params.orderCode,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "User-Agent": "GaloreMotion/1.0",
+      },
+      body: JSON.stringify(requestBody),
+      signal: AbortSignal.timeout(12000),
+    });
+
+    type FintarTxShape = {
+      id?: string;
+      reference?: string;
+      status?: string;
+      checkout_url?: string;
+      qr_url?: string | null;
+      qr_string?: string | null;
+      va_number?: string | null;
+      payment_code?: string | null;
+      expires_at?: string | number | null;
+      payment?: {
+        qr_string?: string | null;
+        qr_url?: string | null;
+        va_number?: string | null;
+        payment_code?: string | null;
+        redirect_url?: string | null;
+        expires_at?: string | number | null;
+      };
+    };
+
+    const json = await parseGatewayJson<
+      FintarTxShape & {
+        message?: string;
+        error?: string | { message?: string };
+        data?: FintarTxShape;
+      }
+    >(resp, "Fintar");
+
+    const tx = json.data && typeof json.data === "object" ? json.data : json;
+    const txId = tx.id || tx.reference;
+
+    if (!resp.ok || !txId) {
+      const errMsg =
+        typeof json.error === "string"
+          ? json.error
+          : json.error?.message || json.message || `Fintar menolak transaksi (${resp.status}).`;
+      throw new Error(errMsg);
+    }
+
+    const rawExpires = tx.payment?.expires_at ?? tx.expires_at;
+    let gatewayExpiredAt = defaultExpiredAt;
+    if (typeof rawExpires === "number" && Number.isFinite(rawExpires)) {
+      gatewayExpiredAt = rawExpires > 1e12 ? rawExpires : rawExpires * 1000;
+    } else if (typeof rawExpires === "string" && rawExpires.trim()) {
+      const parsedMs = Date.parse(rawExpires);
+      if (Number.isFinite(parsedMs)) gatewayExpiredAt = parsedMs;
+    }
+
+    return {
+      gatewayProvider: "fintar",
+      gatewayMethod: method === "ALL" ? "Fintar Checkout" : method.toUpperCase(),
+      gatewayReference: String(txId),
+      paymentUrl: sanitizeGatewayHttpsUrl(tx.checkout_url || tx.payment?.redirect_url),
+      payCode: tx.payment?.va_number || tx.payment?.payment_code || tx.va_number || tx.payment_code || undefined,
+      qrUrl: sanitizeGatewayHttpsUrl(tx.payment?.qr_url || tx.qr_url),
+      qrString:
+        typeof (tx.payment?.qr_string || tx.qr_string) === "string"
+          ? String(tx.payment?.qr_string || tx.qr_string)
+          : undefined,
+      gatewayExpiredAt,
+    };
+  }
 
   if (cfg.provider === "tripay") {
     const method = params.channelCode || "QRIS";
@@ -4370,7 +4528,7 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
 
   async function syncOrderStatusWithGateway(order: StoredMembershipOrder): Promise<StoredMembershipOrder> {
     if (order.status === "active") return order;
-    if (order.gatewayProvider !== "duitku" && order.gatewayProvider !== "tripay") return order;
+    if (order.gatewayProvider !== "duitku" && order.gatewayProvider !== "tripay" && order.gatewayProvider !== "fintar") return order;
 
     const cfg = getGatewayRuntimeConfig();
     if (!cfg.configured || cfg.provider !== order.gatewayProvider) return order;
@@ -4381,6 +4539,44 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
     gatewayPollCooldown.set(order.orderCode, now);
 
     try {
+      if (order.gatewayProvider === "fintar" && order.gatewayReference) {
+        const resp = await fetch(`${cfg.fintarBaseUrl}/transactions/${encodeURIComponent(order.gatewayReference)}`, {
+          headers: {
+            Authorization: `Bearer ${cfg.fintarApiKey}`,
+            Accept: "application/json",
+          },
+          signal: AbortSignal.timeout(7000),
+        });
+        const json = (await resp.json()) as {
+          status?: string;
+          amount?: number;
+          payment_method?: string;
+          data?: { status?: string; amount?: number; amount_received?: number; payment_method?: string };
+        };
+        const tx = json.data && typeof json.data === "object" ? json.data : json;
+        const txStatus = String(tx.status || "").trim().toUpperCase();
+        if (resp.ok && (txStatus === "PAID" || txStatus === "SUCCEEDED" || txStatus === "SUCCESS" || txStatus === "SETTLED")) {
+          const paidAmt = Number((tx as { amount_received?: number }).amount_received ?? tx.amount ?? order.exactAmount);
+          const orders = readOrders();
+          const idx = orders.findIndex((o) => o.orderCode === order.orderCode);
+          if (idx !== -1 && orders[idx].status !== "active") {
+            orders[idx] = {
+              ...orders[idx],
+              status: "active",
+              activatedAt: orders[idx].activatedAt || now,
+              confirmedAt: orders[idx].confirmedAt || now,
+              memberPass: orders[idx].memberPass || `GLM-PRO-${crypto.randomBytes(3).toString("hex").toUpperCase()}`,
+              paymentMethod: `Fintar ${tx.payment_method || orders[idx].gatewayMethod || "Otomatis"}`,
+              amountPaid: paidAmt,
+              rejectionReason: undefined,
+            };
+            writeOrders(orders);
+            syncTokenOrdersForEmail(orders[idx].email);
+            syncAffiliateCommissionForOrder(orders[idx]);
+            return orders[idx];
+          }
+        }
+      }
       if (order.gatewayProvider === "duitku") {
         const signature = crypto
           .createHash("md5")
@@ -4494,6 +4690,139 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
       planLabel: found.planLabel,
     });
   });
+
+  // 9f. Fintar Webhook Callback (Fintar-Signature-V1 t=...,v1=... & legacy Fintar-Signature HMAC-SHA256)
+  const handleFintarWebhook = (req: Request, res: Response) => {
+    const cfg = getGatewayRuntimeConfig();
+    const webhookSecret = cfg.fintarWebhookSecret;
+    const rawBodyBuf = (req as Request & { rawBody?: Buffer }).rawBody;
+    const rawPayload = rawBodyBuf ? rawBodyBuf.toString("utf8") : JSON.stringify(req.body ?? {});
+
+    const sigV1Header = String(req.header("fintar-signature-v1") || "").trim();
+    const sigLegacyHeader = String(
+      req.header("fintar-signature") || req.header("x-fintar-signature") || req.header("x-callback-signature") || ""
+    ).trim();
+
+    if (webhookSecret) {
+      const headerToVerify = sigV1Header || sigLegacyHeader;
+      if (!headerToVerify) {
+        res.status(401).json({ success: false, message: "Missing Fintar signature header" });
+        return;
+      }
+
+      if (headerToVerify.includes("t=") && headerToVerify.includes("v1=")) {
+        const parts = headerToVerify.split(",").map((p) => p.trim());
+        const tPart = parts.find((p) => p.startsWith("t="));
+        const v1Parts = parts.filter((p) => p.startsWith("v1=")).map((p) => p.slice(3).trim().toLowerCase());
+        const timestampSec = tPart ? Number(tPart.slice(2).trim()) : NaN;
+        const nowSec = Math.floor(Date.now() / 1000);
+
+        if (!Number.isFinite(timestampSec) || Math.abs(nowSec - timestampSec) > 300 || v1Parts.length === 0) {
+          res.status(403).json({ success: false, message: "Invalid or expired Fintar signature timestamp" });
+          return;
+        }
+
+        const expectedSig = crypto
+          .createHmac("sha256", webhookSecret)
+          .update(`${timestampSec}.${rawPayload}`)
+          .digest("hex")
+          .toLowerCase();
+
+        const matched = v1Parts.some((v1) => timingSafeEqualsText(expectedSig, v1));
+        if (!matched) {
+          res.status(403).json({ success: false, message: "Invalid Fintar V1 signature" });
+          return;
+        }
+      } else {
+        const computedLegacy = crypto
+          .createHmac("sha256", webhookSecret)
+          .update(rawPayload)
+          .digest("hex")
+          .toLowerCase();
+        if (!timingSafeEqualsText(computedLegacy, headerToVerify.toLowerCase())) {
+          res.status(403).json({ success: false, message: "Invalid Fintar signature" });
+          return;
+        }
+      }
+    }
+
+    const body = (req.body ?? {}) as {
+      id?: string;
+      type?: string;
+      event?: string;
+      reference?: string;
+      external_id?: string;
+      merchant_ref?: string;
+      status?: string;
+      amount?: number;
+      total_amount?: number;
+      amount_received?: number;
+      payment_method?: string;
+      data?: {
+        id?: string;
+        reference?: string;
+        external_id?: string;
+        merchant_ref?: string;
+        status?: string;
+        amount?: number;
+        total_amount?: number;
+        amount_received?: number;
+        payment_method?: string;
+      };
+    };
+
+    const eventType = String(body.type || body.event || "").trim().toLowerCase();
+    const data = body.data && typeof body.data === "object" ? body.data : body;
+    const merchantRef = String(data.external_id || data.merchant_ref || body.external_id || body.merchant_ref || "")
+      .trim()
+      .toUpperCase();
+    const gatewayRef = String(data.id || data.reference || body.reference || "").trim();
+    const paymentStatus = String(data.status || body.status || "").trim().toUpperCase();
+
+    const orders = readOrders();
+    const idx = orders.findIndex(
+      (o) =>
+        (merchantRef && o.orderCode.toUpperCase() === merchantRef) ||
+        (gatewayRef && o.gatewayReference === gatewayRef)
+    );
+
+    if (idx === -1) {
+      res.status(404).json({ success: false, message: "Order tidak ditemukan" });
+      return;
+    }
+
+    const order = orders[idx];
+    const isPaid =
+      eventType === "payment.paid" ||
+      paymentStatus === "PAID" ||
+      paymentStatus === "SUCCEEDED" ||
+      paymentStatus === "SUCCESS" ||
+      paymentStatus === "SETTLED";
+
+    if (isPaid) {
+      const paidTotal = Number(data.amount_received ?? data.total_amount ?? data.amount ?? 0);
+      if (order.status !== "active") {
+        const now = Date.now();
+        orders[idx] = {
+          ...order,
+          status: "active",
+          activatedAt: order.activatedAt || now,
+          confirmedAt: order.confirmedAt || now,
+          memberPass: order.memberPass || `GLM-PRO-${crypto.randomBytes(3).toString("hex").toUpperCase()}`,
+          paymentMethod: `Fintar ${String(data.payment_method || order.gatewayMethod || "Otomatis")}`,
+          amountPaid: paidTotal || order.exactAmount,
+          rejectionReason: undefined,
+        };
+        writeOrders(orders);
+        syncTokenOrdersForEmail(orders[idx].email);
+        syncAffiliateCommissionForOrder(orders[idx]);
+      }
+    }
+
+    res.json({ received: true, success: true });
+  };
+  app.post("/api/webhooks/fintar", handleFintarWebhook);
+  app.post("/api/membership/webhook/fintar", handleFintarWebhook);
 
   // 9d. Tripay Webhook Callback (HMAC-SHA256 rawBody signature verification)
   const handleTripayWebhook = (req: Request, res: Response) => {

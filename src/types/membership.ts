@@ -23,7 +23,7 @@ export interface MembershipPlan {
   credits?: number;
 }
 
-export type GatewayProvider = "manual" | "tripay" | "duitku";
+export type GatewayProvider = "manual" | "tripay" | "duitku" | "fintar";
 
 export interface GatewayChannel {
   code: string;
