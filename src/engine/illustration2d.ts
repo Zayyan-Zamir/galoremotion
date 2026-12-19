@@ -1541,6 +1541,41 @@ export function runCustomSceneCode(
       options?.sceneIndex || 0
     );
 
+  let blockyFailed = false;
+  let drewAfterBlockyFailure = false;
+  const origSave = ctx.save;
+  const origRestore = ctx.restore;
+  const origFill = ctx.fill;
+  const origStroke = ctx.stroke;
+  const origDrawImage = ctx.drawImage;
+  const origFillText = ctx.fillText;
+  const origStrokeText = ctx.strokeText;
+  const origFillRect = ctx.fillRect;
+  const origMeasureText = ctx.measureText;
+
+  let saveDepth = 0;
+  ctx.save = function () {
+    saveDepth += 1;
+    return origSave.call(this);
+  };
+  ctx.restore = function () {
+    if (saveDepth <= 0) return;
+    saveDepth -= 1;
+    return origRestore.call(this);
+  };
+  ctx.fill = function (this: CanvasRenderingContext2D, ...args: Parameters<CanvasRenderingContext2D["fill"]>) {
+    if (blockyFailed) drewAfterBlockyFailure = true;
+    return (origFill as (...a: unknown[]) => void).apply(this, args);
+  } as CanvasRenderingContext2D["fill"];
+  ctx.stroke = function (this: CanvasRenderingContext2D, ...args: Parameters<CanvasRenderingContext2D["stroke"]>) {
+    if (blockyFailed) drewAfterBlockyFailure = true;
+    return (origStroke as (...a: unknown[]) => void).apply(this, args);
+  } as CanvasRenderingContext2D["stroke"];
+  ctx.drawImage = function (this: CanvasRenderingContext2D, ...args: unknown[]) {
+    if (blockyFailed) drewAfterBlockyFailure = true;
+    return (origDrawImage as (...a: unknown[]) => void).apply(this, args);
+  } as CanvasRenderingContext2D["drawImage"];
+
   const sApi = {
     t,
     dur,
@@ -1576,6 +1611,7 @@ export function runCustomSceneCode(
           facing: opts?.facing === -1 ? -1 : 1,
         }
       );
+      if (blockyFailed) drewAfterBlockyFailure = true;
       return true;
     },
     sfx: () => {
@@ -1594,8 +1630,10 @@ export function runCustomSceneCode(
         photoIndex: -1,
         durationSec: dur,
       };
-      ctx.save();
+      origSave.call(ctx);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
       const ok = renderBlocky3dFrame(ctx, w, h, {
         scene: fallbackScene,
         sceneIndex: options?.sceneIndex || 0,
@@ -1606,7 +1644,11 @@ export function runCustomSceneCode(
         character: activeCharacter,
         director: directorOpts,
       });
-      ctx.restore();
+      origRestore.call(ctx);
+      if (!ok) {
+        blockyFailed = true;
+        drewAfterBlockyFailure = false;
+      }
       return ok;
     },
     clamp: (v: number, min = 0, max = 1) => Math.max(min, Math.min(max, v)),
@@ -1703,13 +1745,9 @@ export function runCustomSceneCode(
   const offsetX = (w - 720 * scale) / 2;
   const offsetY = (h - 1280 * scale) / 2;
 
-  const origFillText = ctx.fillText;
-  const origStrokeText = ctx.strokeText;
-  const origFillRect = ctx.fillRect;
-  const origMeasureText = ctx.measureText;
-
   // Intercept fillRect for bottom full-width subtitle bars to give 2-line breathing room
   ctx.fillRect = function (rx: number, ry: number, rw: number, rh: number) {
+    if (blockyFailed) drewAfterBlockyFailure = true;
     if (rx <= 40 && rw >= 640 && ry >= 820 && rh >= 20 && rh < 68) {
       const targetH = 72;
       const targetY = ry - (targetH - rh) / 2;
@@ -1785,25 +1823,45 @@ export function runCustomSceneCode(
   };
 
   ctx.fillText = function (text: string, x: number, y: number, maxWidth?: number) {
+    if (blockyFailed) drewAfterBlockyFailure = true;
     wrapAndDrawText(this, origFillText, text, x, y, maxWidth);
   };
 
   ctx.strokeText = function (text: string, x: number, y: number, maxWidth?: number) {
+    if (blockyFailed) drewAfterBlockyFailure = true;
     wrapAndDrawText(this, origStrokeText, text, x, y, maxWidth);
   };
 
-  ctx.save();
+  origSave.call(ctx);
   try {
     ctx.translate(offsetX, offsetY);
     ctx.scale(scale, scale);
     fn(ctx, sApi, 720, 1280, palette);
+    if (blockyFailed && !drewAfterBlockyFailure) {
+      return false;
+    }
     return true;
   } catch {
     return false;
   } finally {
+    // Unwind any unclosed ctx.save() calls from AI script so stack never leaks or corrupts next scene
+    while (saveDepth > 0) {
+      saveDepth -= 1;
+      origRestore.call(ctx);
+    }
+    ctx.save = origSave;
+    ctx.restore = origRestore;
+    ctx.fill = origFill;
+    ctx.stroke = origStroke;
+    ctx.drawImage = origDrawImage;
     ctx.fillText = origFillText;
     ctx.strokeText = origStrokeText;
     ctx.fillRect = origFillRect;
-    ctx.restore();
+    origRestore.call(ctx);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = "transparent";
+    if ("filter" in ctx) ctx.filter = "none";
   }
 }

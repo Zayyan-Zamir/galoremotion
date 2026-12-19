@@ -36,6 +36,7 @@ export interface RenderContextData {
   hideChrome?: boolean;
   loadedImages: Map<string, HTMLImageElement>;
   loadedVideos?: Map<string, HTMLVideoElement>;
+  loadedVideoSnapshots?: Map<string, HTMLCanvasElement>;
   photoUrls: string[];
 }
 
@@ -1820,43 +1821,62 @@ export function renderMotionFrame(
     globalTime,
   };
 
+  // Start every frame from a clean canvas state so one scene can never darken/blank the next
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = "transparent";
+  if ("filter" in ctx) ctx.filter = "none";
+
   // Uploaded scene video (Google Flow / Video Agent AI) takes #1 priority
   if (scene.customVideoDataUrl) {
     const customVideoEl = data.loadedVideos?.get(scene.customVideoDataUrl);
-    if (customVideoEl && customVideoEl.readyState >= 2 && customVideoEl.videoWidth > 0) {
-      const vRatio = customVideoEl.videoWidth / customVideoEl.videoHeight;
-      const boxRatio = w / h;
-      let dw = w;
-      let dh = h;
-      if (vRatio > boxRatio) {
-        dh = h;
-        dw = dh * vRatio;
-      } else {
-        dw = w;
-        dh = dw / vRatio;
+    const readyVideo =
+      customVideoEl && customVideoEl.readyState >= 2 && customVideoEl.videoWidth > 0
+        ? customVideoEl
+        : null;
+    const videoSnapshot = !readyVideo ? data.loadedVideoSnapshots?.get(scene.customVideoDataUrl) : undefined;
+    const videoSource = readyVideo || videoSnapshot;
+
+    if (videoSource) {
+      const vw = readyVideo ? readyVideo.videoWidth : (videoSource as HTMLCanvasElement).width;
+      const vh = readyVideo ? readyVideo.videoHeight : (videoSource as HTMLCanvasElement).height;
+      if (vw > 0 && vh > 0) {
+        const vRatio = vw / vh;
+        const boxRatio = w / h;
+        let dw = w;
+        let dh = h;
+        if (vRatio > boxRatio) {
+          dh = h;
+          dw = dh * vRatio;
+        } else {
+          dw = w;
+          dh = dw / vRatio;
+        }
+        ctx.drawImage(videoSource, (w - dw) / 2, (h - dh) / 2, dw, dh);
+
+        const topGrad = ctx.createLinearGradient(0, 0, 0, h * 0.22);
+        topGrad.addColorStop(0, "rgba(6, 9, 19, 0.52)");
+        topGrad.addColorStop(1, "rgba(6, 9, 19, 0)");
+        ctx.fillStyle = topGrad;
+        ctx.fillRect(0, 0, w, h * 0.22);
+
+        const botGrad = ctx.createLinearGradient(0, h * 0.65, 0, h);
+        botGrad.addColorStop(0, "rgba(6, 9, 19, 0)");
+        botGrad.addColorStop(1, "rgba(6, 9, 19, 0.68)");
+        ctx.fillStyle = botGrad;
+        ctx.fillRect(0, h * 0.65, w, h * 0.35);
+
+        drawTopHeader(ctx, w, h, safeData);
+        drawSubtitles(ctx, w, h, safeData);
+        drawWatermark(ctx, w, h, safeData);
+        return;
       }
-      ctx.drawImage(customVideoEl, (w - dw) / 2, (h - dh) / 2, dw, dh);
-
-      const topGrad = ctx.createLinearGradient(0, 0, 0, h * 0.22);
-      topGrad.addColorStop(0, "rgba(6, 9, 19, 0.52)");
-      topGrad.addColorStop(1, "rgba(6, 9, 19, 0)");
-      ctx.fillStyle = topGrad;
-      ctx.fillRect(0, 0, w, h * 0.22);
-
-      const botGrad = ctx.createLinearGradient(0, h * 0.65, 0, h);
-      botGrad.addColorStop(0, "rgba(6, 9, 19, 0)");
-      botGrad.addColorStop(1, "rgba(6, 9, 19, 0.68)");
-      ctx.fillStyle = botGrad;
-      ctx.fillRect(0, h * 0.65, w, h * 0.35);
-
-      drawTopHeader(ctx, w, h, safeData);
-      drawSubtitles(ctx, w, h, safeData);
-      drawWatermark(ctx, w, h, safeData);
-      return;
     }
 
-    // While the video buffers, fall through to uploaded reference image if present, or show clean stage
-    if (!scene.customImageDataUrl) {
+    // Only hold a clean stage if the video is genuinely still buffering without error;
+    // otherwise fall through cleanly to customImageDataUrl / customCode / built-in scene so it's never blank.
+    if (customVideoEl && !customVideoEl.error && customVideoEl.readyState < 2 && !scene.customImageDataUrl && !scene.customCode) {
       drawBackground(ctx, w, h, effectiveStyle, accentColor, globalTime, scene, data.sceneIndex);
       drawTopHeader(ctx, w, h, safeData);
       drawSubtitles(ctx, w, h, safeData);
@@ -1865,8 +1885,8 @@ export function renderMotionFrame(
     }
   }
 
-  // Uploaded scene image (Gambar Hasil Agent AI / Upload Gambar) ALWAYS takes priority
-  // over procedural @advanced or legacy customCode so uploaded character/scene images appear immediately.
+  // Uploaded scene image (Gambar Hasil Agent AI / Upload Gambar) takes priority
+  // over procedural @advanced or legacy customCode once decoded.
   if (scene.customImageDataUrl) {
     const customSceneImg = data.loadedImages.get(scene.customImageDataUrl);
     if (customSceneImg && customSceneImg.complete && customSceneImg.naturalWidth > 0) {
@@ -1907,12 +1927,15 @@ export function renderMotionFrame(
       return;
     }
 
-    // While the uploaded image finishes decoding, render clean stage without flashing old customCode
-    drawBackground(ctx, w, h, effectiveStyle, accentColor, globalTime, scene, data.sceneIndex);
-    drawTopHeader(ctx, w, h, safeData);
-    drawSubtitles(ctx, w, h, safeData);
-    drawWatermark(ctx, w, h, safeData);
-    return;
+    // While an uploaded image is genuinely still loading, wait cleanly;
+    // if missing or broken (complete && naturalWidth === 0), fall through to customCode/built-in visual so scene is never blank!
+    if (customSceneImg && !customSceneImg.complete) {
+      drawBackground(ctx, w, h, effectiveStyle, accentColor, globalTime, scene, data.sceneIndex);
+      drawTopHeader(ctx, w, h, safeData);
+      drawSubtitles(ctx, w, h, safeData);
+      drawWatermark(ctx, w, h, safeData);
+      return;
+    }
   }
 
   // @advanced scenes draw their own full background & motion; studio subtitle style renders live on top unless set to "ai_default"
@@ -1920,6 +1943,7 @@ export function renderMotionFrame(
     const useEngineSubtitle = safeData.subtitleStyle !== "ai_default";
     ctx.fillStyle = effectiveStyle.bgColor;
     ctx.fillRect(0, 0, w, h);
+    ctx.save();
     const didRenderAdv = runCustomSceneCode(
       ctx,
       w,
@@ -1938,7 +1962,13 @@ export function renderMotionFrame(
         sceneIndex: data.sceneIndex,
       }
     );
+    ctx.restore();
     if (didRenderAdv) {
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+      ctx.shadowBlur = 0;
+      ctx.shadowColor = "transparent";
+      if ("filter" in ctx) ctx.filter = "none";
       if (useEngineSubtitle) {
         drawSubtitles(ctx, w, h, safeData);
       }

@@ -110,7 +110,6 @@ export interface BlockyRenderContext {
 // Reusable scratch math objects (zero GC in render loop)
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
-const _c1 = new THREE.Color();
 
 interface EngineSingleton {
   renderer: THREE.WebGLRenderer;
@@ -119,6 +118,15 @@ interface EngineSingleton {
   maxAnisotropy: number;
   envMap: THREE.Texture;
   contextLost: boolean;
+  lastInitAttemptMs: number;
+  scene: THREE.Scene;
+  hemiLight: THREE.HemisphereLight;
+  keyLight: THREE.DirectionalLight;
+  rimLight: THREE.DirectionalLight;
+  camera: THREE.PerspectiveCamera;
+  actorsGroup: THREE.Group;
+  envCache: Map<string, { group: THREE.Group; animatedBars: { mesh: THREE.Mesh; phase: number }[] }>;
+  activeEnvKey: string;
   geoCache: Map<string, THREE.BufferGeometry>;
   matCache: Map<string, THREE.MeshStandardMaterial>;
   texCache: Map<string, THREE.CanvasTexture>;
@@ -133,6 +141,7 @@ interface EngineSingleton {
 
 let engineSingleton: EngineSingleton | null = null;
 let webglUnavailable = false;
+let lastEngineRetryMs = 0;
 
 function detectSoftwareWebGl(): boolean {
   if (typeof document === "undefined") return true;
@@ -169,9 +178,46 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function disposeEngine(eng: EngineSingleton) {
+  try {
+    eng.envCache.forEach(({ group }) => {
+      group.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          if (obj.geometry instanceof THREE.PlaneGeometry) obj.geometry.dispose();
+          if (obj.material instanceof THREE.Material && obj.material.userData?.disposePerFrame) {
+            obj.material.dispose();
+          }
+        }
+      });
+    });
+    eng.envCache.clear();
+    eng.geoCache.forEach((g) => g.dispose());
+    eng.geoCache.clear();
+    eng.matCache.forEach((m) => m.dispose());
+    eng.matCache.clear();
+    eng.texCache.forEach((t) => t.dispose());
+    eng.texCache.clear();
+    eng.faceTexPool.forEach((slot) => slot.tex.dispose());
+    eng.faceTexPool.length = 0;
+    eng.contactShadowTex.dispose();
+    eng.envMap.dispose();
+    eng.keyLight.shadow.map?.dispose();
+    eng.renderer.dispose();
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
 function getEngine(): EngineSingleton | null {
   if (webglUnavailable || typeof document === "undefined") return null;
-  if (engineSingleton) return engineSingleton;
+  if (engineSingleton) {
+    if (!engineSingleton.contextLost) return engineSingleton;
+    const now = performance.now();
+    if (now - lastEngineRetryMs < 1200) return null;
+    lastEngineRetryMs = now;
+    disposeEngine(engineSingleton);
+    engineSingleton = null;
+  }
 
   try {
     const isSoftwareGl = detectSoftwareWebGl();
@@ -198,6 +244,38 @@ function getEngine(): EngineSingleton | null {
 
     const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
 
+    // Persistent scene, lights (single reusable shadow map -> zero VRAM leak!), camera, and actors group
+    const scene = new THREE.Scene();
+    scene.environment = envMap;
+
+    const hemiLight = new THREE.HemisphereLight("#E0F2FE", "#78350F", 1.05);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight("#FFFBEB", 1.85);
+    keyLight.position.set(4.5, 7.5, 5.5);
+    if (!isSoftwareGl) {
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(512, 512);
+      keyLight.shadow.camera.left = -6;
+      keyLight.shadow.camera.right = 6;
+      keyLight.shadow.camera.top = 6;
+      keyLight.shadow.camera.bottom = -6;
+      keyLight.shadow.camera.near = 1;
+      keyLight.shadow.camera.far = 22;
+      keyLight.shadow.bias = -0.0005;
+      keyLight.shadow.normalBias = 0.02;
+    }
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight("#FACC15", 0.9);
+    rimLight.position.set(-4.5, 4.2, -4.5);
+    scene.add(rimLight);
+
+    const actorsGroup = new THREE.Group();
+    scene.add(actorsGroup);
+
+    const camera = new THREE.PerspectiveCamera(40, 9 / 16, 0.1, 60);
+
     const singleton: EngineSingleton = {
       renderer,
       glCanvas,
@@ -205,6 +283,15 @@ function getEngine(): EngineSingleton | null {
       maxAnisotropy,
       envMap,
       contextLost: false,
+      lastInitAttemptMs: performance.now(),
+      scene,
+      hemiLight,
+      keyLight,
+      rimLight,
+      camera,
+      actorsGroup,
+      envCache: new Map(),
+      activeEnvKey: "",
       geoCache: new Map(),
       matCache: new Map(),
       texCache: new Map(),
@@ -1340,6 +1427,7 @@ function buildEnvironmentSet(
         )
       );
       bar.position.set(i * 1.15, 1.65 + Math.sin(t * 1.5 + i) * 0.08, -2.8);
+      bar.userData.studioBarPhase = i;
       g.add(bar);
     }
     return g;
@@ -1794,19 +1882,16 @@ export function renderBlocky3dFrame(
   const dur = Math.max(1, Number(renderData.scene.durationSec) || 4);
 
   // Target WebGL canvas dimensions (capped for software WebGL, crisp 1080x1920 on hardware GPU)
-  const maxDim = eng.isSoftwareGl ? 640 : 1920;
+  const maxDim = eng.isSoftwareGl ? 640 : 1280;
   const scaleDown = Math.max(w, h) > maxDim ? maxDim / Math.max(w, h) : 1;
   const rw = Math.max(160, Math.round(w * scaleDown));
   const rh = Math.max(160, Math.round(h * scaleDown));
 
-  const curW = eng.glCanvas.width;
-  const curH = eng.glCanvas.height;
-  if (curW !== rw || curH !== rh) {
+  if (eng.glCanvas.width !== rw || eng.glCanvas.height !== rh) {
     eng.renderer.setSize(rw, rh, false);
   }
 
-  const threeScene = new THREE.Scene();
-  threeScene.environment = eng.envMap;
+  const threeScene = eng.scene;
 
   const skyColor =
     spec.mood === "night"
@@ -1814,51 +1899,96 @@ export function renderBlocky3dFrame(
       : spec.mood === "dusk"
         ? "#FDBA74"
         : "#7DD3FC";
-  threeScene.background = _c1.set(skyColor).clone();
-  threeScene.fog =
-    spec.environment === "jalan"
-      ? new THREE.Fog(skyColor, 9, 25)
-      : new THREE.Fog(skyColor, 11, 28);
+  if (!(threeScene.background instanceof THREE.Color)) {
+    threeScene.background = new THREE.Color(skyColor);
+  } else {
+    threeScene.background.set(skyColor);
+  }
+  const fogNear = spec.environment === "jalan" ? 9 : 11;
+  const fogFar = spec.environment === "jalan" ? 25 : 28;
+  if (!(threeScene.fog instanceof THREE.Fog)) {
+    threeScene.fog = new THREE.Fog(skyColor, fogNear, fogFar);
+  } else {
+    threeScene.fog.color.set(skyColor);
+    threeScene.fog.near = fogNear;
+    threeScene.fog.far = fogFar;
+  }
 
-  // Three-point studio lighting + hemisphere warm/cool contrast
+  // Update persistent three-point studio lights
   const hemiSky = spec.mood === "night" ? "#6366F1" : spec.mood === "dusk" ? "#FDE047" : "#E0F2FE";
   const hemiGround = spec.mood === "night" ? "#1E1B4B" : "#78350F";
-  const hemi = new THREE.HemisphereLight(hemiSky, hemiGround, spec.mood === "night" ? 0.75 : 1.05);
-  threeScene.add(hemi);
+  eng.hemiLight.color.set(hemiSky);
+  eng.hemiLight.groundColor.set(hemiGround);
+  eng.hemiLight.intensity = spec.mood === "night" ? 0.75 : 1.05;
 
   const keyColor = spec.mood === "night" ? "#93C5FD" : spec.mood === "dusk" ? "#FDBA74" : "#FFFBEB";
-  const keyLight = new THREE.DirectionalLight(keyColor, spec.mood === "night" ? 1.45 : 1.85);
-  keyLight.position.set(4.5, 7.5, 5.5);
-  if (!eng.isSoftwareGl) {
-    keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.camera.left = -6;
-    keyLight.shadow.camera.right = 6;
-    keyLight.shadow.camera.top = 6;
-    keyLight.shadow.camera.bottom = -6;
-    keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 22;
-    keyLight.shadow.bias = -0.0005;
-    keyLight.shadow.normalBias = 0.02;
+  eng.keyLight.color.set(keyColor);
+  eng.keyLight.intensity = spec.mood === "night" ? 1.45 : 1.85;
+
+  eng.rimLight.color.set(spec.accentColor);
+  eng.rimLight.intensity = 0.9;
+
+  // Reuse cached environment stage per (env | mood | accent | secondary)
+  const envKey = `${spec.environment}|${spec.mood}|${spec.accentColor}|${spec.secondaryColor}`;
+  if (eng.activeEnvKey !== envKey) {
+    if (eng.activeEnvKey) {
+      const prevEnv = eng.envCache.get(eng.activeEnvKey);
+      if (prevEnv) prevEnv.group.visible = false;
+    }
+    let envEntry = eng.envCache.get(envKey);
+    if (!envEntry) {
+      // Keep cache small (max 8 environment presets) to stay lean on memory
+      if (eng.envCache.size >= 8) {
+        const oldestKey = eng.envCache.keys().next().value;
+        if (oldestKey) {
+          const oldEntry = eng.envCache.get(oldestKey);
+          if (oldEntry) {
+            threeScene.remove(oldEntry.group);
+            oldEntry.group.traverse((obj) => {
+              if (obj instanceof THREE.Mesh) {
+                if (obj.geometry instanceof THREE.PlaneGeometry) obj.geometry.dispose();
+                if (obj.material instanceof THREE.Material && obj.material.userData?.disposePerFrame) {
+                  obj.material.dispose();
+                }
+              }
+            });
+          }
+          eng.envCache.delete(oldestKey);
+        }
+      }
+      const group = buildEnvironmentSet(
+        eng,
+        spec.environment as BlockyEnvId,
+        spec.mood as "paper" | "dusk" | "night",
+        spec.accentColor,
+        spec.secondaryColor,
+        globalTime
+      );
+      const animatedBars: { mesh: THREE.Mesh; phase: number }[] = [];
+      group.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && typeof obj.userData?.studioBarPhase === "number") {
+          animatedBars.push({ mesh: obj, phase: obj.userData.studioBarPhase });
+        }
+      });
+      threeScene.add(group);
+      envEntry = { group, animatedBars };
+      eng.envCache.set(envKey, envEntry);
+    }
+    envEntry.group.visible = true;
+    eng.activeEnvKey = envKey;
   }
-  threeScene.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight(spec.accentColor, 0.9);
-  rimLight.position.set(-4.5, 4.2, -4.5);
-  threeScene.add(rimLight);
+  // Animate dynamic studio light bars without rebuilding the environment
+  const activeEnv = eng.envCache.get(eng.activeEnvKey);
+  if (activeEnv && activeEnv.animatedBars.length > 0) {
+    for (let i = 0; i < activeEnv.animatedBars.length; i++) {
+      const b = activeEnv.animatedBars[i];
+      b.mesh.position.y = 1.65 + Math.sin(globalTime * 1.5 + b.phase) * 0.08;
+    }
+  }
 
-  // Environment stage
-  const envGroup = buildEnvironmentSet(
-    eng,
-    spec.environment as BlockyEnvId,
-    spec.mood as "paper" | "dusk" | "night",
-    spec.accentColor,
-    spec.secondaryColor,
-    globalTime
-  );
-  threeScene.add(envGroup);
-
-  // Build and pose actors
+  // Build and pose actors inside reusable actorsGroup
+  const actorsGroup = eng.actorsGroup;
   const actors = spec.actors.slice(0, 3);
   const blinkWave = Math.sin(globalTime * 2.1 + sceneIndex);
   const blinkAmt = blinkWave > 0.97 ? 1 : 0;
@@ -1884,14 +2014,19 @@ export function renderBlocky3dFrame(
     rig.root.scale.set(sc, sc, sc);
 
     poseBlockyActor(rig, String(actorSpec.action || "idle"), t, dur, sceneIndex * 3 + idx);
-    threeScene.add(rig.root);
+    actorsGroup.add(rig.root);
   });
 
   // Dynamic Camera framing based on aspect ratio + shot type
   const aspect = rw / rh;
   const isPortrait = aspect < 0.85;
   const fov = isPortrait ? 44 : 38;
-  const cam = new THREE.PerspectiveCamera(fov, aspect, 0.1, 60);
+  const cam = eng.camera;
+  if (cam.fov !== fov || Math.abs(cam.aspect - aspect) > 0.001) {
+    cam.fov = fov;
+    cam.aspect = aspect;
+    cam.updateProjectionMatrix();
+  }
 
   const fx = spec.cameraFocusX;
   const fy = spec.cameraFocusY;
@@ -1943,27 +2078,35 @@ export function renderBlocky3dFrame(
   _v1.copy(cam.position);
   cam.lookAt(_v2);
 
-  eng.renderer.render(threeScene, cam);
-
-  // Blit rendered WebGL frame directly onto caller's 2D Canvas
-  ctx.drawImage(eng.glCanvas, 0, 0, w, h);
-
-  // Cleanly dispose temporary per-frame scene-graph references (shared geometries/materials/textures remain cached!)
-  threeScene.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
-      if (obj.geometry instanceof THREE.PlaneGeometry) {
-        obj.geometry.dispose();
-      }
-      if (Array.isArray(obj.material)) {
-        // index 4 is the per-actor faceMeshStandardMaterial (shares cached faceSlot.tex)
-        obj.material[4]?.dispose();
-      } else if (obj.material instanceof THREE.MeshBasicMaterial) {
-        obj.material.dispose();
-      } else if (obj.material instanceof THREE.Material && obj.material.userData?.disposePerFrame) {
-        obj.material.dispose();
-      }
+  let ok = false;
+  try {
+    eng.renderer.render(threeScene, cam);
+    if (!eng.contextLost) {
+      // Blit rendered WebGL frame directly onto caller's 2D Canvas
+      ctx.drawImage(eng.glCanvas, 0, 0, w, h);
+      ok = true;
     }
-  });
+  } catch {
+    ok = false;
+  } finally {
+    // Cleanly clear temporary actor rigs & dispose ONLY inline per-frame materials/geometries
+    actorsGroup.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        if (obj.geometry instanceof THREE.PlaneGeometry) {
+          obj.geometry.dispose();
+        }
+        if (Array.isArray(obj.material)) {
+          // index 4 is the per-actor faceMeshStandardMaterial (shares cached faceSlot.tex)
+          obj.material[4]?.dispose();
+        } else if (obj.material instanceof THREE.MeshBasicMaterial) {
+          obj.material.dispose();
+        } else if (obj.material instanceof THREE.Material && obj.material.userData?.disposePerFrame) {
+          obj.material.dispose();
+        }
+      }
+    });
+    actorsGroup.clear();
+  }
 
-  return true;
+  return ok;
 }

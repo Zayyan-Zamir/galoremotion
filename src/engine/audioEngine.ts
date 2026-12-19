@@ -428,7 +428,7 @@ async function seekVideoToTime(video: HTMLVideoElement, targetSec: number): Prom
       resolve();
     };
     const onSeeked = () => finish();
-    const timer = window.setTimeout(finish, 200);
+    const timer = window.setTimeout(finish, 450);
     video.addEventListener("seeked", onSeeked, { once: true });
     try {
       video.currentTime = clamped;
@@ -567,23 +567,65 @@ export async function exportProjectToVideo(
         new Promise<void>((resolve) => {
           const existing = exportImages.get(url);
           if (existing && existing.complete && existing.naturalWidth > 0) {
-            resolve();
+            if (typeof existing.decode === "function") {
+              existing.decode().catch(() => {}).finally(resolve);
+            } else {
+              resolve();
+            }
             return;
           }
           const img = new Image();
-          img.crossOrigin = "anonymous";
-          img.onload = () => {
-            exportImages.set(url, img);
+          if (/^https?:\/\//i.test(url)) {
+            img.crossOrigin = "anonymous";
+          }
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
             resolve();
           };
-          img.onerror = () => resolve();
+          const timer = window.setTimeout(finish, 5000);
+          img.onload = () => {
+            window.clearTimeout(timer);
+            exportImages.set(url, img);
+            if (typeof img.decode === "function") {
+              img.decode().catch(() => {}).finally(finish);
+            } else {
+              finish();
+            }
+          };
+          img.onerror = () => {
+            window.clearTimeout(timer);
+            finish();
+          };
           img.src = url;
         })
     )
   );
 
-  // Preload uploaded Flow scene videos before starting export
+  // Preload uploaded Flow scene videos & keep last decoded frame snapshots so slow seeks never blank out
   const exportVideos = new Map<string, HTMLVideoElement>();
+  const videoSnapshots = new Map<string, HTMLCanvasElement>();
+  const snapshotVideoFrame = (url: string, video: HTMLVideoElement) => {
+    if (video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) return;
+    let snap = videoSnapshots.get(url);
+    if (!snap) {
+      snap = document.createElement("canvas");
+      videoSnapshots.set(url, snap);
+    }
+    if (snap.width !== video.videoWidth || snap.height !== video.videoHeight) {
+      snap.width = video.videoWidth;
+      snap.height = video.videoHeight;
+    }
+    const sctx = snap.getContext("2d");
+    if (sctx) {
+      try {
+        sctx.drawImage(video, 0, 0, snap.width, snap.height);
+      } catch {
+        // ignore tainted canvas draw errors
+      }
+    }
+  };
   let exportVideoHost: HTMLDivElement | null = null;
   const videoUrlsToEnsure = new Set<string>();
   project.scenes.forEach((sc) => {
@@ -611,16 +653,19 @@ export async function exportProjectToVideo(
             video.loop = true;
             video.playsInline = true;
             video.preload = "auto";
-            video.crossOrigin = "anonymous";
+            if (/^https?:\/\//i.test(url)) {
+              video.crossOrigin = "anonymous";
+            }
             exportVideoHost?.appendChild(video);
             let settled = false;
             const done = () => {
               if (settled) return;
               settled = true;
               exportVideos.set(url, video);
+              snapshotVideoFrame(url, video);
               resolve();
             };
-            const timer = window.setTimeout(done, 6000);
+            const timer = window.setTimeout(done, 8000);
             video.onloadeddata = () => {
               window.clearTimeout(timer);
               done();
@@ -646,6 +691,7 @@ export async function exportProjectToVideo(
         // ignore
       }
     });
+    videoSnapshots.clear();
     if (exportVideoHost) {
       exportVideoHost.remove();
       exportVideoHost = null;
@@ -670,14 +716,15 @@ export async function exportProjectToVideo(
     typeof AudioData !== "undefined" &&
     typeof OfflineAudioContext !== "undefined"
   ) {
-    const fpsCandidates = !hasVideoClips && totalSec <= 90 ? [60, 30] : [30];
+    // Constant 30fps guarantees buttery-smooth playback across desktop, mobile & social uploads without overloading GPU
+    const fpsCandidates = [30];
     const videoCodecCandidates = [
-      "avc1.64002a",
       "avc1.4d002a",
       "avc1.42002a",
-      "avc1.640029",
+      "avc1.64002a",
       "avc1.4d0029",
       "avc1.420028",
+      "avc1.640028",
     ];
 
     outerCodecLoop: for (const fps of fpsCandidates) {
@@ -775,7 +822,8 @@ export async function exportProjectToVideo(
       onProgress(11, "Mengenkode track audio...");
       const ch0 = renderedAudio.getChannelData(0);
       const ch1 = renderedAudio.numberOfChannels > 1 ? renderedAudio.getChannelData(1) : ch0;
-      const audioChunkFrames = SAMPLE_RATE / 2;
+      // Smaller 4096-frame (~85ms) AAC chunks with queue backpressure prevent audio glitches & A/V drift
+      const audioChunkFrames = 4096;
       for (let offset = 0; offset < renderedAudio.length; offset += audioChunkFrames) {
         if (encoderErr) throw encoderErr;
         const count = Math.min(audioChunkFrames, renderedAudio.length - offset);
@@ -792,24 +840,27 @@ export async function exportProjectToVideo(
         });
         audioEncoder.encode(audioData);
         audioData.close();
+        while (audioEncoder.encodeQueueSize > 4) {
+          await new Promise((r) => setTimeout(r, 2));
+        }
       }
       await audioEncoder.flush();
 
       if (hasVideoClips) {
         await Promise.all(
-          Array.from(exportVideos.values()).map((v) => {
+          Array.from(exportVideos.entries()).map(async ([url, v]) => {
             try {
               v.pause();
             } catch {
               // ignore
             }
-            return seekVideoToTime(v, 0);
+            await seekVideoToTime(v, 0);
+            snapshotVideoFrame(url, v);
           })
         );
       }
 
       const totalFrames = Math.max(1, Math.round(totalSec * chosenFps));
-      const frameDurUs = Math.round(1_000_000 / chosenFps);
       let lastUiUpdateMs = performance.now();
 
       for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
@@ -823,38 +874,57 @@ export async function exportProjectToVideo(
           const curVid = exportVideos.get(activeScene.customVideoDataUrl);
           if (curVid) {
             await seekVideoToTime(curVid, localTime);
+            snapshotVideoFrame(activeScene.customVideoDataUrl, curVid);
           }
         }
 
-        renderMotionFrame(ctx, dims.width, dims.height, {
-          scene: activeScene,
-          sceneIndex: activeIdx,
-          totalScenes: project.scenes.length,
-          progress: localTime / dur,
-          globalTime: elapsedSec,
-          style,
-          accentColor,
-          brandName: project.brandName,
-          subtitleStyle: project.subtitleStyle,
-          subtitlePosition: project.subtitlePosition,
-          subtitleScale: project.subtitleScale,
-          illustration2dEnabled: project.illustration2dEnabled,
-          character: charSpec.preset,
-          watermarkText: project.watermarkText,
-          watermarkPosition: project.watermarkPosition,
-          loadedImages: exportImages,
-          loadedVideos: exportVideos,
-          photoUrls,
-        });
+        // Reset canvas context completely before each frame so nothing leaks across scenes
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = "source-over";
+        ctx.shadowBlur = 0;
+        ctx.shadowColor = "transparent";
+        if ("filter" in ctx) ctx.filter = "none";
 
+        try {
+          renderMotionFrame(ctx, dims.width, dims.height, {
+            scene: activeScene,
+            sceneIndex: activeIdx,
+            totalScenes: project.scenes.length,
+            progress: localTime / dur,
+            globalTime: elapsedSec,
+            style,
+            accentColor,
+            brandName: project.brandName,
+            subtitleStyle: project.subtitleStyle,
+            subtitlePosition: project.subtitlePosition,
+            subtitleScale: project.subtitleScale,
+            illustration2dEnabled: project.illustration2dEnabled,
+            character: charSpec.preset,
+            watermarkText: project.watermarkText,
+            watermarkPosition: project.watermarkPosition,
+            loadedImages: exportImages,
+            loadedVideos: exportVideos,
+            loadedVideoSnapshots: videoSnapshots,
+            photoUrls,
+          });
+        } catch (renderErr) {
+          console.warn(`[export] Frame ${frameIdx} scene ${activeIdx + 1} error:`, renderErr);
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.fillStyle = style.bgColor || "#0b1120";
+          ctx.fillRect(0, 0, dims.width, dims.height);
+        }
+
+        const tsUs = Math.round((frameIdx * 1_000_000) / chosenFps);
+        const nextTsUs = Math.round(((frameIdx + 1) * 1_000_000) / chosenFps);
         const vf = new VideoFrame(canvas, {
-          timestamp: Math.round((frameIdx * 1_000_000) / chosenFps),
-          duration: frameDurUs,
+          timestamp: tsUs,
+          duration: Math.max(1, nextTsUs - tsUs),
         });
-        videoEncoder.encode(vf, { keyFrame: frameIdx % (chosenFps * 2) === 0 });
+        videoEncoder.encode(vf, { keyFrame: frameIdx % chosenFps === 0 });
         vf.close();
 
-        while (videoEncoder.encodeQueueSize > 8) {
+        while (videoEncoder.encodeQueueSize > 6) {
           await new Promise((r) => setTimeout(r, 4));
         }
 
@@ -880,7 +950,8 @@ export async function exportProjectToVideo(
 
       const blob = new Blob([target.buffer], { type: "video/mp4" });
       return { blob, ext: "mp4" };
-    } catch {
+    } catch (webCodecsErr) {
+      console.warn("[export] WebCodecs failed, falling back to MediaRecorder:", webCodecsErr);
       try {
         videoEncoder?.close();
       } catch {
@@ -941,7 +1012,7 @@ export async function exportProjectToVideo(
     let timerId: number | null = null;
 
     const cleanupAudio = () => {
-      if (timerId !== null) window.clearInterval(timerId);
+      if (timerId !== null) window.clearTimeout(timerId);
       try {
         silentOsc.stop();
       } catch {
@@ -975,6 +1046,8 @@ export async function exportProjectToVideo(
     musicOscs = scheduleProjectAudioTracks(audioCtx, dest, baseAudioTime, project, decodedBuffers, totalSec);
 
     const startTime = performance.now();
+    const frameStepMs = 1000 / 30;
+    let frameNum = 0;
     let lastActiveVideoUrl: string | null = null;
     let lastUiUpdateMs = 0;
     let stopping = false;
@@ -985,7 +1058,7 @@ export async function exportProjectToVideo(
       const elapsedSec = (now - startTime) / 1000;
       if (elapsedSec >= totalSec) {
         stopping = true;
-        if (timerId !== null) window.clearInterval(timerId);
+        if (timerId !== null) window.clearTimeout(timerId);
         onProgress(99, "Menyelesaikan file video...");
         setTimeout(() => recorder.stop(), 180);
         return;
@@ -1019,26 +1092,43 @@ export async function exportProjectToVideo(
         lastActiveVideoUrl = activeVideoUrl;
       }
 
-      renderMotionFrame(ctx, dims.width, dims.height, {
-        scene: activeScene,
-        sceneIndex: activeIdx,
-        totalScenes: project.scenes.length,
-        progress: localTime / dur,
-        globalTime: elapsedSec,
-        style,
-        accentColor,
-        brandName: project.brandName,
-        subtitleStyle: project.subtitleStyle,
-        subtitlePosition: project.subtitlePosition,
-        subtitleScale: project.subtitleScale,
-        illustration2dEnabled: project.illustration2dEnabled,
-        character: charSpec.preset,
-        watermarkText: project.watermarkText,
-        watermarkPosition: project.watermarkPosition,
-        loadedImages: exportImages,
-        loadedVideos: exportVideos,
-        photoUrls,
-      });
+      if (activeVideoUrl) {
+        const curVid = exportVideos.get(activeVideoUrl);
+        if (curVid) snapshotVideoFrame(activeVideoUrl, curVid);
+      }
+
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+      ctx.shadowBlur = 0;
+      ctx.shadowColor = "transparent";
+      if ("filter" in ctx) ctx.filter = "none";
+
+      try {
+        renderMotionFrame(ctx, dims.width, dims.height, {
+          scene: activeScene,
+          sceneIndex: activeIdx,
+          totalScenes: project.scenes.length,
+          progress: localTime / dur,
+          globalTime: elapsedSec,
+          style,
+          accentColor,
+          brandName: project.brandName,
+          subtitleStyle: project.subtitleStyle,
+          subtitlePosition: project.subtitlePosition,
+          subtitleScale: project.subtitleScale,
+          illustration2dEnabled: project.illustration2dEnabled,
+          character: charSpec.preset,
+          watermarkText: project.watermarkText,
+          watermarkPosition: project.watermarkPosition,
+          loadedImages: exportImages,
+          loadedVideos: exportVideos,
+          loadedVideoSnapshots: videoSnapshots,
+          photoUrls,
+        });
+      } catch (renderErr) {
+        console.warn(`[export-mr] Scene ${activeIdx + 1} error:`, renderErr);
+      }
 
       videoTrack?.requestFrame?.();
 
@@ -1047,9 +1137,13 @@ export async function exportProjectToVideo(
         const pct = Math.min(97, Math.round((elapsedSec / totalSec) * 95) + 5);
         onProgress(pct, `Merender scene ${activeIdx + 1}/${project.scenes.length}...`);
       }
+
+      frameNum += 1;
+      const nextTargetMs = startTime + frameNum * frameStepMs;
+      const waitMs = Math.max(4, Math.min(frameStepMs, nextTargetMs - performance.now()));
+      timerId = window.setTimeout(tick, waitMs);
     };
 
     tick();
-    timerId = window.setInterval(tick, 33);
   });
 }

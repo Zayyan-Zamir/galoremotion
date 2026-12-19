@@ -348,6 +348,13 @@ export function MotionPreviewPlayer({
 
     const charSpec = resolveCharacterSpec(project);
 
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = "transparent";
+    if ("filter" in ctx) ctx.filter = "none";
+
     renderMotionFrame(ctx, dims.width, dims.height, {
       scene,
       sceneIndex: activeSceneInfo.index,
