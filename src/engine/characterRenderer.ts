@@ -291,6 +291,8 @@ interface PoseRig {
   bodyY: number; // height offset above floor in u units
   torsoLean: number; // radians, + leans forward/right
   headTilt: number; // radians
+  breath: number; // -1..1 gentle breathing cycle
+  weightShift: number; // subtle horizontal hip sway in u units
   // angles in radians: 0 = straight down, + = forward/outward right (or outward for front left/right)
   lShoulder: number;
   lElbow: number; // relative bend
@@ -302,6 +304,42 @@ interface PoseRig {
   rKnee: number;
   posture: "stand" | "sit" | "kneel" | "crouch" | "lie" | "sujud" | "ruku" | "crossleg";
   prop: PropType;
+}
+
+const shadeCache = new Map<string, string>();
+function parseHexRgb(hex: string): [number, number, number] | null {
+  const clean = hex.trim().replace(/^#/, "");
+  if (/^[0-9a-fA-F]{3}$/.test(clean)) {
+    return [
+      parseInt(clean[0] + clean[0], 16),
+      parseInt(clean[1] + clean[1], 16),
+      parseInt(clean[2] + clean[2], 16),
+    ];
+  }
+  if (/^[0-9a-fA-F]{6}$/.test(clean)) {
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
+    ];
+  }
+  return null;
+}
+
+function shadeHex(hex: string, amount: number): string {
+  const key = `${hex}|${amount.toFixed(2)}`;
+  const cached = shadeCache.get(key);
+  if (cached) return cached;
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return hex;
+  const [r, g, b] = rgb;
+  const mix = (c: number) =>
+    amount >= 0
+      ? Math.round(c + (255 - c) * Math.min(1, amount))
+      : Math.round(c * (1 + Math.max(-1, amount)));
+  const out = `#${mix(r).toString(16).padStart(2, "0")}${mix(g).toString(16).padStart(2, "0")}${mix(b).toString(16).padStart(2, "0")}`;
+  if (shadeCache.size < 512) shadeCache.set(key, out);
+  return out;
 }
 
 function normalizePoseId(raw?: CharacterPose): CharacterPose {
@@ -318,19 +356,24 @@ function evaluatePoseRig(poseInput: CharacterPose, t: number): PoseRig {
   const c1 = Math.cos(t * 3.2);
   const sFast = Math.sin(t * 6.2);
   const sSlow = Math.sin(t * 1.8);
+  const breath = Math.sin(t * 2.15);
+  const breathLag = Math.sin(t * 2.15 - 0.55);
+  const microSway = Math.sin(t * 1.28);
 
   const rig: PoseRig = {
     view: "front",
-    bodyY: Math.sin(t * 2.2) * 1.1,
-    torsoLean: 0,
-    headTilt: Math.sin(t * 1.9) * 0.03,
-    lShoulder: 0.22 + sSlow * 0.04,
-    lElbow: 0.12,
-    rShoulder: 0.22 + sSlow * 0.04,
-    rElbow: 0.12,
-    lHip: 0.05,
+    bodyY: breath * 1.15,
+    torsoLean: microSway * 0.022,
+    headTilt: Math.sin(t * 1.65 - 0.4) * 0.038,
+    breath,
+    weightShift: microSway * 1.05,
+    lShoulder: 0.22 + breathLag * 0.045,
+    lElbow: 0.14 + Math.cos(t * 2.15 - 0.6) * 0.035,
+    rShoulder: 0.22 + breathLag * 0.045,
+    rElbow: 0.14 + Math.cos(t * 2.15 - 0.6) * 0.035,
+    lHip: 0.055,
     lKnee: 0,
-    rHip: 0.05,
+    rHip: 0.055,
     rKnee: 0,
     posture: "stand",
     prop: "none",
@@ -340,26 +383,33 @@ function evaluatePoseRig(poseInput: CharacterPose, t: number): PoseRig {
     case "berdiri":
       break;
     case "melambai":
-      rig.rShoulder = 2.45 + Math.sin(t * 5.8) * 0.28;
-      rig.rElbow = -0.35 + Math.cos(t * 5.8) * 0.22;
-      rig.headTilt = 0.06;
+      rig.rShoulder = 2.48 + Math.sin(t * 5.2) * 0.26;
+      rig.rElbow = -0.36 + Math.sin(t * 5.2 - 0.85) * 0.24;
+      rig.lShoulder = 0.24 + breathLag * 0.05;
+      rig.lElbow = 0.16 + Math.sin(t * 2.1 - 0.4) * 0.05;
+      rig.torsoLean = -0.045 + Math.sin(t * 5.2 - 0.5) * 0.025;
+      rig.headTilt = 0.07 + Math.sin(t * 2.6 - 0.4) * 0.045;
       break;
     case "berjalan":
     case "berjalan_percaya_diri": {
-      const spd = pose === "berjalan_percaya_diri" ? 6.0 : 5.0;
-      const amp = pose === "berjalan_percaya_diri" ? 0.56 : 0.42;
-      const sw = Math.sin(t * spd);
+      const spd = pose === "berjalan_percaya_diri" ? 5.6 : 4.8;
+      const amp = pose === "berjalan_percaya_diri" ? 0.56 : 0.44;
+      const ph = t * spd;
+      const sw = Math.sin(ph);
+      const swLag = Math.sin(ph - 0.55);
       rig.view = "side";
-      rig.bodyY = Math.abs(sw) * 2.4;
-      rig.torsoLean = pose === "berjalan_percaya_diri" ? -0.04 : 0.07;
+      rig.weightShift = 0;
+      rig.bodyY = Math.pow(Math.abs(Math.sin(ph - 0.25)), 1.4) * (pose === "berjalan_percaya_diri" ? 3.2 : 2.6) - 0.6;
+      rig.torsoLean = (pose === "berjalan_percaya_diri" ? -0.03 : 0.065) + Math.cos(ph * 2) * 0.025;
+      rig.headTilt = -rig.torsoLean * 0.4 + Math.sin(ph * 2 - 0.6) * 0.025;
       rig.lHip = -sw * amp;
-      rig.lKnee = Math.max(0, sw * 0.45);
+      rig.lKnee = Math.max(0, Math.sin(ph + 0.55) * 0.58);
       rig.rHip = sw * amp;
-      rig.rKnee = Math.max(0, -sw * 0.45);
-      rig.lShoulder = sw * amp * 0.85;
-      rig.lElbow = -0.35;
-      rig.rShoulder = -sw * amp * 0.85;
-      rig.rElbow = -0.35;
+      rig.rKnee = Math.max(0, Math.sin(ph + Math.PI + 0.55) * 0.58);
+      rig.lShoulder = swLag * amp * 0.88;
+      rig.lElbow = -0.28 - Math.max(0, swLag) * 0.26;
+      rig.rShoulder = -swLag * amp * 0.88;
+      rig.rElbow = -0.28 - Math.max(0, -swLag) * 0.26;
       break;
     }
     case "berjalan_lesu": {
@@ -391,31 +441,38 @@ function evaluatePoseRig(poseInput: CharacterPose, t: number): PoseRig {
       break;
     }
     case "berlari": {
-      const sw = Math.sin(t * 8.6);
+      const ph = t * 8.4;
+      const sw = Math.sin(ph);
+      const swLag = Math.sin(ph - 0.5);
       rig.view = "side";
-      rig.bodyY = Math.abs(sw) * 5.2;
-      rig.torsoLean = 0.24;
-      rig.lHip = -sw * 0.78;
-      rig.lKnee = 0.65 + Math.max(0, sw * 0.6);
-      rig.rHip = sw * 0.78;
-      rig.rKnee = 0.65 + Math.max(0, -sw * 0.6);
-      rig.lShoulder = sw * 0.88;
-      rig.lElbow = -1.35;
-      rig.rShoulder = -sw * 0.88;
-      rig.rElbow = -1.35;
+      rig.weightShift = 0;
+      rig.bodyY = Math.pow(Math.abs(Math.sin(ph - 0.2)), 1.2) * 5.8 - 0.5;
+      rig.torsoLean = 0.25 + Math.cos(ph * 2) * 0.04;
+      rig.headTilt = -0.1 + Math.sin(ph * 2 - 0.5) * 0.04;
+      rig.lHip = -sw * 0.8;
+      rig.lKnee = 0.55 + Math.max(0, Math.sin(ph + 0.65) * 0.95);
+      rig.rHip = sw * 0.8;
+      rig.rKnee = 0.55 + Math.max(0, Math.sin(ph + Math.PI + 0.65) * 0.95);
+      rig.lShoulder = swLag * 0.92;
+      rig.lElbow = -1.32 - Math.max(0, swLag) * 0.22;
+      rig.rShoulder = -swLag * 0.92;
+      rig.rElbow = -1.32 - Math.max(0, -swLag) * 0.22;
       break;
     }
     case "melompat_girang": {
-      const jump = Math.max(0, Math.sin(t * 5.2));
-      rig.bodyY = jump * 15;
-      rig.lShoulder = 2.4 + jump * 0.35;
-      rig.rShoulder = 2.4 + jump * 0.35;
-      rig.lElbow = 0.3;
-      rig.rElbow = 0.3;
-      rig.lHip = 0.28 * jump;
-      rig.lKnee = 0.55 * jump;
-      rig.rHip = 0.28 * jump;
-      rig.rKnee = 0.55 * jump;
+      const phase = Math.sin(t * 5.0);
+      const jump = Math.pow(Math.max(0, phase), 0.78);
+      const antic = Math.min(0, phase); // subtle crouch anticipation before jump
+      rig.bodyY = jump * 15 + antic * 3.5;
+      rig.torsoLean = antic * 0.14;
+      rig.lShoulder = 2.25 + jump * 0.52 + antic * 0.3;
+      rig.rShoulder = 2.25 + jump * 0.52 + antic * 0.3;
+      rig.lElbow = 0.22 + jump * 0.12;
+      rig.rElbow = 0.22 + jump * 0.12;
+      rig.lHip = 0.26 * jump - antic * 0.18;
+      rig.lKnee = 0.58 * jump - antic * 0.35;
+      rig.rHip = 0.26 * jump - antic * 0.18;
+      rig.rKnee = 0.58 * jump - antic * 0.35;
       break;
     }
     case "bersorak":
@@ -1093,7 +1150,204 @@ function evaluatePoseRig(poseInput: CharacterPose, t: number): PoseRig {
       break;
   }
 
+  // Universal organic secondary motion so all 110+ poses breathe smoothly and never look frozen/stiff
+  const isPrayer = rig.posture === "sujud" || rig.posture === "ruku";
+  if (!isPrayer && rig.posture !== "lie") {
+    rig.lShoulder += breathLag * 0.028;
+    rig.rShoulder += breathLag * 0.028;
+    rig.lElbow += Math.sin(t * 2.15 - 0.95) * 0.028;
+    rig.rElbow += Math.sin(t * 2.15 - 1.05) * 0.028;
+    rig.headTilt += Math.sin(t * 1.45 - 0.5) * 0.022;
+    if (pose !== "berlari" && pose !== "berjalan" && pose !== "berjalan_percaya_diri" && pose !== "berjalan_lesu") {
+      rig.torsoLean += Math.sin(t * 1.25 - 0.35) * 0.014;
+      rig.bodyY += breath * 0.55;
+    }
+  }
+
   return rig;
+}
+
+function drawArticulatedLimb(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  ex: number,
+  ey: number,
+  hx: number,
+  hy: number,
+  widthUpper: number,
+  widthLower: number,
+  color: string,
+  outlineColor?: string,
+  outlineWidth = 1.6
+) {
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  const midX = (sx + ex) * 0.5;
+  const midY = (sy + ey) * 0.5;
+  const mid2X = (ex + hx) * 0.5;
+  const mid2Y = (ey + hy) * 0.5;
+
+  const tracePath = () => {
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(midX, midY);
+    ctx.quadraticCurveTo(ex, ey, mid2X, mid2Y);
+    ctx.lineTo(hx, hy);
+  };
+
+  if (outlineColor) {
+    ctx.strokeStyle = outlineColor;
+    ctx.lineWidth = widthUpper + outlineWidth;
+    tracePath();
+    ctx.stroke();
+  }
+
+  const grad = ctx.createLinearGradient(sx - widthUpper * 0.5, sy, hx + widthLower * 0.5, hy);
+  grad.addColorStop(0, shadeHex(color, 0.12));
+  grad.addColorStop(0.55, color);
+  grad.addColorStop(1, shadeHex(color, -0.14));
+
+  ctx.strokeStyle = grad;
+  ctx.lineWidth = widthUpper;
+  ctx.beginPath();
+  ctx.moveTo(sx, sy);
+  ctx.lineTo(ex, ey);
+  ctx.stroke();
+
+  ctx.lineWidth = widthLower;
+  ctx.beginPath();
+  ctx.moveTo(ex, ey);
+  ctx.lineTo(hx, hy);
+  ctx.stroke();
+
+  // Subtle top highlight sheen along upper limb for studio volume
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+  ctx.lineWidth = Math.max(1, widthUpper * 0.24);
+  ctx.beginPath();
+  ctx.moveTo(sx - widthUpper * 0.14, sy);
+  ctx.quadraticCurveTo(ex - widthUpper * 0.1, ey, hx - widthLower * 0.08, hy);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawHandMitten(
+  ctx: CanvasRenderingContext2D,
+  ex: number,
+  ey: number,
+  hx: number,
+  hy: number,
+  radius: number,
+  color: string,
+  outlineColor?: string
+) {
+  const ang = Math.atan2(hy - ey, hx - ex);
+  ctx.save();
+  ctx.translate(hx, hy);
+  ctx.rotate(ang);
+  const grad = ctx.createRadialGradient(-radius * 0.25, -radius * 0.25, radius * 0.1, 0, 0, radius * 1.3);
+  grad.addColorStop(0, shadeHex(color, 0.18));
+  grad.addColorStop(1, shadeHex(color, -0.16));
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.ellipse(radius * 0.18, 0, radius * 1.12, radius * 0.88, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Subtle thumb curve
+  ctx.beginPath();
+  ctx.ellipse(-radius * 0.05, -radius * 0.65, radius * 0.56, radius * 0.36, -0.35, 0, Math.PI * 2);
+  ctx.fill();
+  if (outlineColor) {
+    ctx.strokeStyle = outlineColor;
+    ctx.lineWidth = Math.max(0.8, radius * 0.24);
+    ctx.beginPath();
+    ctx.ellipse(radius * 0.18, 0, radius * 1.12, radius * 0.88, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawShoe(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: string,
+  outlineColor: string,
+  isSide: boolean
+) {
+  ctx.save();
+  const grad = ctx.createLinearGradient(x, y, x, y + h);
+  grad.addColorStop(0, shadeHex(color, 0.16));
+  grad.addColorStop(1, shadeHex(color, -0.22));
+  ctx.fillStyle = grad;
+  ctx.strokeStyle = outlineColor;
+  ctx.lineWidth = Math.max(0.9, h * 0.22);
+
+  // Curved sneaker/shoe silhouette
+  ctx.beginPath();
+  if (isSide) {
+    ctx.moveTo(x, y + h * 0.15);
+    ctx.quadraticCurveTo(x + w * 0.45, y - h * 0.15, x + w * 0.85, y + h * 0.35);
+    ctx.quadraticCurveTo(x + w * 1.05, y + h * 0.55, x + w, y + h);
+    ctx.lineTo(x, y + h);
+    ctx.closePath();
+  } else {
+    drawRoundedShape(ctx, x, y, w, h, h * 0.48);
+  }
+  ctx.fill();
+  ctx.stroke();
+
+  // Crisp contrast rubber sole strip
+  ctx.fillStyle = shadeHex(color, 0.65);
+  drawRoundedShape(ctx, x + 0.5, y + h * 0.72, w - 1, h * 0.28, h * 0.18);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawTaperedTorso(
+  ctx: CanvasRenderingContext2D,
+  shoulderY: number,
+  topHalfW: number,
+  botHalfW: number,
+  torsoH: number,
+  primary: string,
+  outline: string,
+  u: number
+) {
+  const waistHalfW = Math.min(topHalfW, botHalfW) * 0.94;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(-topHalfW * 0.82, shoulderY);
+  ctx.quadraticCurveTo(0, shoulderY - 3.6 * u, topHalfW * 0.82, shoulderY);
+  ctx.quadraticCurveTo(topHalfW * 1.06, shoulderY + 3 * u, topHalfW * 0.98, shoulderY + 8.5 * u);
+  ctx.quadraticCurveTo(waistHalfW, shoulderY + torsoH * 0.58, botHalfW, shoulderY + torsoH - 3.5 * u);
+  ctx.quadraticCurveTo(botHalfW, shoulderY + torsoH + 1 * u, botHalfW * 0.72, shoulderY + torsoH + 1 * u);
+  ctx.quadraticCurveTo(0, shoulderY + torsoH + 2.8 * u, -botHalfW * 0.72, shoulderY + torsoH + 1 * u);
+  ctx.quadraticCurveTo(-botHalfW, shoulderY + torsoH + 1 * u, -botHalfW, shoulderY + torsoH - 3.5 * u);
+  ctx.quadraticCurveTo(-waistHalfW, shoulderY + torsoH * 0.58, -topHalfW * 0.98, shoulderY + 8.5 * u);
+  ctx.quadraticCurveTo(-topHalfW * 1.06, shoulderY + 3 * u, -topHalfW * 0.82, shoulderY);
+  ctx.closePath();
+
+  const grad = ctx.createLinearGradient(-topHalfW, shoulderY, topHalfW, shoulderY + torsoH);
+  grad.addColorStop(0, shadeHex(primary, 0.2));
+  grad.addColorStop(0.45, primary);
+  grad.addColorStop(1, shadeHex(primary, -0.22));
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Soft inner rim highlight on left-top shoulder
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+  ctx.lineWidth = 1.6 * u;
+  ctx.stroke();
+
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 1.45 * u;
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawCapsule(
@@ -1555,11 +1809,18 @@ export function drawFacelessCharacter(
   ctx.translate(cx, baseY);
   ctx.scale(facing, 1);
 
-  // Soft floor contact shadow
+  // Soft floor contact shadow (scales dynamically with jump height)
+  const liftFactor = Math.max(0.45, 1 - Math.max(0, rig.bodyY) * 0.028);
+  const shadowRx = (rig.posture === "lie" || rig.posture === "sujud" ? 36 * u : 21 * u) * liftFactor;
+  const shadowRy = 4.4 * u * liftFactor;
   ctx.save();
-  ctx.fillStyle = "rgba(0, 0, 0, 0.24)";
+  const shadowGrad = ctx.createRadialGradient(0, 0, 1, 0, 0, shadowRx);
+  shadowGrad.addColorStop(0, `rgba(10, 15, 28, ${(0.3 * liftFactor).toFixed(2)})`);
+  shadowGrad.addColorStop(0.65, `rgba(10, 15, 28, ${(0.12 * liftFactor).toFixed(2)})`);
+  shadowGrad.addColorStop(1, "rgba(10, 15, 28, 0)");
+  ctx.fillStyle = shadowGrad;
   ctx.beginPath();
-  ctx.ellipse(0, 0, rig.posture === "lie" || rig.posture === "sujud" ? 34 * u : 19 * u, 3.8 * u, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, shadowRx, shadowRy, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
@@ -1666,13 +1927,17 @@ export function drawFacelessCharacter(
     const isSamping = arch === "stick_samping";
     const bodyCol = primary || "#EA580C";
     const strokeCol = isSamping ? bodyCol : secondary || "#1E293B";
+    const farCol = shadeHex(strokeCol, -0.2);
     const hipY = -31 * u - rig.bodyY * u;
 
     if (rig.posture === "lie") {
       ctx.save();
       ctx.translate(0, -14 * u);
       ctx.rotate(-Math.PI / 2);
-      ctx.fillStyle = bodyCol;
+      const tGrad = ctx.createLinearGradient(-13 * u, -18 * u, 13 * u, 16 * u);
+      tGrad.addColorStop(0, shadeHex(bodyCol, 0.18));
+      tGrad.addColorStop(1, shadeHex(bodyCol, -0.18));
+      ctx.fillStyle = tGrad;
       drawRoundedShape(ctx, -13 * u, -18 * u, 26 * u, 34 * u, 12 * u);
       ctx.fill();
       ctx.fillStyle = isSamping ? bodyCol : skin || "#F8FAFC";
@@ -1684,36 +1949,44 @@ export function drawFacelessCharacter(
       return;
     }
 
-    const legW = 5.2 * u;
+    const legW = 5.4 * u;
     if (rig.view === "side" || isSamping) {
       const lLeg = solveTwoBoneSide(-2 * u, hipY, rig.lHip, rig.lKnee, 15 * u, 15 * u);
       const rLeg = solveTwoBoneSide(3 * u, hipY, rig.rHip, rig.rKnee, 15 * u, 15 * u);
-      drawCapsule(ctx, -2 * u, hipY, lLeg.ex, lLeg.ey, legW, strokeCol);
-      drawCapsule(ctx, lLeg.ex, lLeg.ey, lLeg.hx, lLeg.hy, legW, strokeCol);
-      drawCapsule(ctx, 3 * u, hipY, rLeg.ex, rLeg.ey, legW, strokeCol);
-      drawCapsule(ctx, rLeg.ex, rLeg.ey, rLeg.hx, rLeg.hy, legW, strokeCol);
+      drawArticulatedLimb(ctx, -2 * u, hipY, lLeg.ex, lLeg.ey, lLeg.hx, lLeg.hy, legW, legW * 0.88, farCol);
+      drawArticulatedLimb(ctx, 3 * u, hipY, rLeg.ex, rLeg.ey, rLeg.hx, rLeg.hy, legW, legW * 0.88, strokeCol);
     } else {
       const lLeg = solveTwoBoneFront(-7 * u, hipY, -1, rig.lHip, rig.lKnee, 15 * u, 15 * u);
       const rLeg = solveTwoBoneFront(7 * u, hipY, 1, rig.rHip, rig.rKnee, 15 * u, 15 * u);
-      drawCapsule(ctx, -7 * u, hipY, lLeg.ex, lLeg.ey, legW, strokeCol);
-      drawCapsule(ctx, lLeg.ex, lLeg.ey, lLeg.hx, lLeg.hy, legW, strokeCol);
-      drawCapsule(ctx, 7 * u, hipY, rLeg.ex, rLeg.ey, legW, strokeCol);
-      drawCapsule(ctx, rLeg.ex, rLeg.ey, rLeg.hx, rLeg.hy, legW, strokeCol);
+      drawArticulatedLimb(ctx, -7 * u, hipY, lLeg.ex, lLeg.ey, lLeg.hx, lLeg.hy, legW, legW * 0.88, strokeCol);
+      drawArticulatedLimb(ctx, 7 * u, hipY, rLeg.ex, rLeg.ey, rLeg.hx, rLeg.hy, legW, legW * 0.88, strokeCol);
     }
 
     ctx.save();
-    ctx.translate(0, hipY);
+    ctx.translate(rig.weightShift * 0.45 * u, hipY);
     ctx.rotate(rig.torsoLean);
 
     if (isSamping) {
-      ctx.fillStyle = secondary || "#B45309";
-      drawRoundedShape(ctx, -17 * u, -30 * u, 10 * u, 23 * u, 4 * u);
+      const packGrad = ctx.createLinearGradient(-17 * u, -30 * u, -7 * u, -7 * u);
+      packGrad.addColorStop(0, shadeHex(secondary || "#B45309", 0.16));
+      packGrad.addColorStop(1, shadeHex(secondary || "#B45309", -0.22));
+      ctx.fillStyle = packGrad;
+      drawRoundedShape(ctx, -17 * u, -30 * u, 10.5 * u, 23 * u, 4.5 * u);
       ctx.fill();
     }
 
-    ctx.fillStyle = bodyCol;
-    ctx.strokeStyle = isSamping ? "rgba(0,0,0,0.1)" : strokeCol;
-    ctx.lineWidth = 2.2 * u;
+    const bodyGrad = ctx.createLinearGradient(
+      isSamping ? -9 * u : -15 * u,
+      -34 * u,
+      isSamping ? 9 * u : 15 * u,
+      2 * u
+    );
+    bodyGrad.addColorStop(0, shadeHex(bodyCol, 0.2));
+    bodyGrad.addColorStop(0.5, bodyCol);
+    bodyGrad.addColorStop(1, shadeHex(bodyCol, -0.2));
+    ctx.fillStyle = bodyGrad;
+    ctx.strokeStyle = isSamping ? "rgba(0,0,0,0.12)" : strokeCol;
+    ctx.lineWidth = 2.0 * u;
     drawRoundedShape(
       ctx,
       isSamping ? -9 * u : -15 * u,
@@ -1728,29 +2001,34 @@ export function drawFacelessCharacter(
     const shoulderY = -28 * u;
     if (rig.view === "side" || isSamping) {
       const rArm = solveTwoBoneSide(3 * u, shoulderY, rig.rShoulder, rig.rElbow, 11 * u, 11 * u);
-      drawCapsule(ctx, 3 * u, shoulderY, rArm.ex, rArm.ey, 4.8 * u, strokeCol);
-      drawCapsule(ctx, rArm.ex, rArm.ey, rArm.hx, rArm.hy, 4.6 * u, strokeCol);
+      drawArticulatedLimb(ctx, 3 * u, shoulderY, rArm.ex, rArm.ey, rArm.hx, rArm.hy, 5 * u, 4.4 * u, strokeCol);
+      drawHandMitten(ctx, rArm.ex, rArm.ey, rArm.hx, rArm.hy, 2.7 * u, isSamping ? strokeCol : skin);
       if (rig.prop !== "mattress" && rig.prop !== "bike") {
         drawProp(ctx, rig.prop, rArm.hx, rArm.hy, u, t, true);
       }
     } else {
       const lArm = solveTwoBoneFront(-12 * u, shoulderY, -1, rig.lShoulder, rig.lElbow, 11 * u, 11 * u);
       const rArm = solveTwoBoneFront(12 * u, shoulderY, 1, rig.rShoulder, rig.rElbow, 11 * u, 11 * u);
-      drawCapsule(ctx, -12 * u, shoulderY, lArm.ex, lArm.ey, 4.8 * u, strokeCol);
-      drawCapsule(ctx, lArm.ex, lArm.ey, lArm.hx, lArm.hy, 4.6 * u, strokeCol);
-      drawCapsule(ctx, 12 * u, shoulderY, rArm.ex, rArm.ey, 4.8 * u, strokeCol);
-      drawCapsule(ctx, rArm.ex, rArm.ey, rArm.hx, rArm.hy, 4.6 * u, strokeCol);
+      drawArticulatedLimb(ctx, -12 * u, shoulderY, lArm.ex, lArm.ey, lArm.hx, lArm.hy, 5 * u, 4.4 * u, strokeCol);
+      drawArticulatedLimb(ctx, 12 * u, shoulderY, rArm.ex, rArm.ey, rArm.hx, rArm.hy, 5 * u, 4.4 * u, strokeCol);
+      drawHandMitten(ctx, lArm.ex, lArm.ey, lArm.hx, lArm.hy, 2.7 * u, skin);
+      drawHandMitten(ctx, rArm.ex, rArm.ey, rArm.hx, rArm.hy, 2.7 * u, skin);
       if (rig.prop !== "mattress" && rig.prop !== "bike") {
         drawProp(ctx, rig.prop, rArm.hx, rArm.hy, u, t, false);
       }
     }
 
     ctx.save();
-    ctx.translate(isSamping ? 2 * u : 0, -47 * u);
+    ctx.translate(isSamping ? 2 * u : 0, -47 * u - rig.breath * 0.4 * u);
     ctx.rotate(rig.headTilt);
-    ctx.fillStyle = isSamping ? bodyCol : skin || "#F8FAFC";
+    const hBase = isSamping ? bodyCol : skin || "#F8FAFC";
+    const hGrad = ctx.createRadialGradient(-4 * u, -4 * u, 1.5 * u, 0, 0, 14 * u);
+    hGrad.addColorStop(0, shadeHex(hBase, 0.22));
+    hGrad.addColorStop(0.65, hBase);
+    hGrad.addColorStop(1, shadeHex(hBase, -0.18));
+    ctx.fillStyle = hGrad;
     ctx.strokeStyle = isSamping ? "transparent" : strokeCol;
-    ctx.lineWidth = 2.4 * u;
+    ctx.lineWidth = 2.1 * u;
     ctx.beginPath();
     ctx.arc(0, 0, 12.8 * u, 0, Math.PI * 2);
     ctx.fill();
@@ -1792,34 +2070,62 @@ export function drawFacelessCharacter(
     ctx.save();
     ctx.rotate(rig.headTilt);
 
+    const skinGrad = ctx.createRadialGradient(-3.5 * u, -3.5 * u, 1.5 * u, 0, 1 * u, headR * 1.15);
+    skinGrad.addColorStop(0, shadeHex(skin, 0.2));
+    skinGrad.addColorStop(0.68, skin);
+    skinGrad.addColorStop(1, shadeHex(skin, -0.18));
+
     if (isHijab) {
-      ctx.fillStyle = hairCol || secondary;
+      const hBase = hairCol || secondary;
+      const hGrad = ctx.createLinearGradient(-headR, -headR, headR, 20 * u);
+      hGrad.addColorStop(0, shadeHex(hBase, 0.16));
+      hGrad.addColorStop(0.55, hBase);
+      hGrad.addColorStop(1, shadeHex(hBase, -0.22));
+      ctx.fillStyle = hGrad;
       ctx.strokeStyle = outline;
-      ctx.lineWidth = 1.5 * u;
+      ctx.lineWidth = 1.35 * u;
       ctx.beginPath();
       ctx.ellipse(isSide ? -2 * u : 0, 2 * u, headR * 1.2, headR * 1.28, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Draped shawl down neck/shoulders
+      // Draped shawl down neck/shoulders with subtle fold curves
       ctx.beginPath();
       ctx.moveTo(isSide ? -headR * 1.15 : -headR * 1.1, 4 * u);
       ctx.quadraticCurveTo(0, headR * 1.85, isSide ? headR * 0.9 : headR * 1.1, 4 * u);
-      ctx.lineTo(isSide ? headR * 0.7 : headR * 0.9, 19 * u);
-      ctx.quadraticCurveTo(0, 22 * u, -headR * 0.95, 19 * u);
+      ctx.lineTo(isSide ? headR * 0.72 : headR * 0.92, 19.5 * u);
+      ctx.quadraticCurveTo(0, 22.8 * u, -headR * 0.96, 19.5 * u);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
+      ctx.strokeStyle = "rgba(0,0,0,0.12)";
+      ctx.lineWidth = 1.1 * u;
+      ctx.beginPath();
+      ctx.moveTo(-headR * 0.45, 11 * u);
+      ctx.quadraticCurveTo(0, 16 * u, headR * 0.48, 12 * u);
+      ctx.stroke();
+
+      // Soft crown sheen arc
+      ctx.strokeStyle = "rgba(255,255,255,0.22)";
+      ctx.lineWidth = 2.1 * u;
+      ctx.beginPath();
+      ctx.arc(isSide ? -2 * u : 0, 1 * u, headR * 1.02, Math.PI * 1.15, Math.PI * 1.78);
+      ctx.stroke();
+
       // Smooth faceless face oval
-      ctx.fillStyle = skin;
+      ctx.fillStyle = skinGrad;
       ctx.beginPath();
       ctx.ellipse(isSide ? 3.5 * u : 0, 1 * u, headR * (isSide ? 0.65 : 0.78), headR * 0.85, 0, 0, Math.PI * 2);
       ctx.fill();
     } else if (isNiqab) {
-      ctx.fillStyle = hairCol || "#0B0F19";
-      ctx.strokeStyle = "rgba(255,255,255,0.12)";
-      ctx.lineWidth = 1.3 * u;
+      const nBase = hairCol || "#0B0F19";
+      const nGrad = ctx.createLinearGradient(-headR, -headR, headR, 24 * u);
+      nGrad.addColorStop(0, shadeHex(nBase, 0.14));
+      nGrad.addColorStop(1, shadeHex(nBase, -0.22));
+      ctx.fillStyle = nGrad;
+      ctx.strokeStyle = "rgba(255,255,255,0.14)";
+      ctx.lineWidth = 1.2 * u;
       ctx.beginPath();
       ctx.ellipse(isSide ? -2 * u : 0, 2 * u, headR * 1.2, headR * 1.28, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -1834,7 +2140,7 @@ export function drawFacelessCharacter(
       ctx.fill();
 
       // Upper skin opening ONLY — strictly ZERO eyes
-      ctx.fillStyle = skin;
+      ctx.fillStyle = skinGrad;
       drawRoundedShape(
         ctx,
         isSide ? 1 * u : -headR * 0.6,
@@ -1858,7 +2164,10 @@ export function drawFacelessCharacter(
     } else {
       // Back hair drape for long-haired female in front or side view
       if (arch === "cewek_biasa") {
-        ctx.fillStyle = hairCol;
+        const bGrad = ctx.createLinearGradient(-15 * u, -6 * u, 15 * u, 32 * u);
+        bGrad.addColorStop(0, shadeHex(hairCol, 0.14));
+        bGrad.addColorStop(1, shadeHex(hairCol, -0.22));
+        ctx.fillStyle = bGrad;
         if (isSide) {
           drawRoundedShape(ctx, -16 * u, -6 * u, 18 * u, 36 * u, 8 * u);
           ctx.fill();
@@ -1868,19 +2177,25 @@ export function drawFacelessCharacter(
         }
       }
 
-      // Smooth faceless head sphere
-      ctx.fillStyle = skin;
+      // Smooth faceless volumetric head sphere
+      ctx.fillStyle = skinGrad;
       ctx.strokeStyle = outline;
-      ctx.lineWidth = 1.5 * u;
+      ctx.lineWidth = 1.35 * u;
       ctx.beginPath();
       ctx.arc(0, 0, headR, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Hair cap / Peci / Bun (all faceless)
-      ctx.fillStyle = hairCol;
+      // Hair cap / Peci / Bun (all faceless) with soft glossy sheen arc
+      const hcGrad = ctx.createLinearGradient(-headR, -headR * 1.2, headR, 0);
+      hcGrad.addColorStop(0, shadeHex(hairCol, 0.18));
+      hcGrad.addColorStop(1, shadeHex(hairCol, -0.2));
+      ctx.fillStyle = hcGrad;
       if (isMuslimMale) {
         drawRoundedShape(ctx, -headR * 0.9, -headR * 1.18, headR * 1.8, headR * 0.78, 4 * u);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255,255,255,0.18)";
+        drawRoundedShape(ctx, -headR * 0.72, -headR * 1.05, headR * 1.44, headR * 0.18, 1.5 * u);
         ctx.fill();
       } else if (arch === "cowok_modis") {
         ctx.beginPath();
@@ -1888,6 +2203,11 @@ export function drawFacelessCharacter(
         ctx.quadraticCurveTo(headR * 0.5, -headR * 1.45, -headR * 0.25, -headR * 1.35);
         ctx.closePath();
         ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.2)";
+        ctx.lineWidth = 1.6 * u;
+        ctx.beginPath();
+        ctx.arc(0, -headR * 0.2, headR * 0.85, Math.PI * 1.15, Math.PI * 1.72);
+        ctx.stroke();
       } else if (arch === "cewek_modis") {
         ctx.beginPath();
         ctx.arc(isSide ? -6 * u : 0, -headR * 1.12, headR * 0.45, 0, Math.PI * 2);
@@ -1896,6 +2216,11 @@ export function drawFacelessCharacter(
         ctx.arc(0, -headR * 0.14, headR * 1.03, Math.PI * 0.9, Math.PI * 2.1);
         ctx.closePath();
         ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.2)";
+        ctx.lineWidth = 1.6 * u;
+        ctx.beginPath();
+        ctx.arc(0, -headR * 0.14, headR * 0.84, Math.PI * 1.15, Math.PI * 1.78);
+        ctx.stroke();
       } else if (arch === "cewek_biasa") {
         ctx.beginPath();
         ctx.arc(0, -headR * 0.12, headR * 1.04, Math.PI * 0.88, Math.PI * 2.12);
@@ -1906,6 +2231,11 @@ export function drawFacelessCharacter(
         ctx.arc(0, -headR * 0.18, headR * 1.04, Math.PI * 0.92, Math.PI * 2.08);
         ctx.closePath();
         ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.18)";
+        ctx.lineWidth = 1.5 * u;
+        ctx.beginPath();
+        ctx.arc(0, -headR * 0.18, headR * 0.82, Math.PI * 1.18, Math.PI * 1.76);
+        ctx.stroke();
       }
     }
     ctx.restore();
@@ -1968,6 +2298,10 @@ export function drawFacelessCharacter(
   const handCol = isNiqab ? primary : skin;
 
   // 1. LOWER BODY (Legs or Skirt/Gamis)
+  const farPantsCol = shadeHex(pantsCol, -0.2);
+  const farPrimaryCol = shadeHex(primary, -0.18);
+  const farHandCol = shadeHex(handCol, -0.14);
+
   if (rig.posture === "sit") {
     if (rig.view === "side") {
       // Side seated thighs forward + vertical calves down
@@ -1976,129 +2310,111 @@ export function drawFacelessCharacter(
       const footX = 20 * u;
       const footY = -4 * u;
       const legCol = isSkirt ? (isHijab || isNiqab ? primary : secondary) : pantsCol;
-      drawCapsule(ctx, 0, hipY, kneeX, kneeY, 9 * u, legCol, outline);
-      drawCapsule(ctx, kneeX, kneeY, footX, footY, 8 * u, legCol, outline);
-      ctx.fillStyle = shoeCol;
-      drawRoundedShape(ctx, footX - 4 * u, footY - 2 * u, 11 * u, 5 * u, 2.5 * u);
-      ctx.fill();
+      drawArticulatedLimb(ctx, 0, hipY, kneeX, kneeY, footX, footY, 9.4 * u, 7.6 * u, legCol, outline, 2.0 * u);
+      drawShoe(ctx, footX - 4 * u, footY - 2 * u, 11.5 * u, 5.2 * u, shoeCol, outline, true);
     } else {
       const legCol = isSkirt ? (isHijab || isNiqab ? primary : secondary) : pantsCol;
-      drawCapsule(ctx, -7 * u, hipY, -9 * u, -16 * u, 8.8 * u, legCol, outline);
-      drawCapsule(ctx, 7 * u, hipY, 9 * u, -16 * u, 8.8 * u, legCol, outline);
-      drawCapsule(ctx, -9 * u, -16 * u, -9 * u, -4 * u, 8 * u, legCol, outline);
-      drawCapsule(ctx, 9 * u, -16 * u, 9 * u, -4 * u, 8 * u, legCol, outline);
-      ctx.fillStyle = shoeCol;
-      drawRoundedShape(ctx, -14 * u, -5 * u, 10 * u, 5 * u, 2.5 * u);
-      ctx.fill();
-      drawRoundedShape(ctx, 4 * u, -5 * u, 10 * u, 5 * u, 2.5 * u);
-      ctx.fill();
+      drawArticulatedLimb(ctx, -7 * u, hipY, -9 * u, -16 * u, -9 * u, -4 * u, 9.2 * u, 7.6 * u, legCol, outline, 2.0 * u);
+      drawArticulatedLimb(ctx, 7 * u, hipY, 9 * u, -16 * u, 9 * u, -4 * u, 9.2 * u, 7.6 * u, legCol, outline, 2.0 * u);
+      drawShoe(ctx, -14 * u, -5 * u, 10.2 * u, 5.2 * u, shoeCol, outline, false);
+      drawShoe(ctx, 4 * u, -5 * u, 10.2 * u, 5.2 * u, shoeCol, outline, false);
     }
   } else if (rig.posture === "crossleg") {
     const legCol = isSkirt ? (isHijab || isNiqab ? primary : secondary) : pantsCol;
-    drawCapsule(ctx, -4 * u, hipY + 2 * u, -16 * u, -4 * u, 8 * u, legCol, outline);
-    drawCapsule(ctx, -16 * u, -4 * u, 6 * u, -3 * u, 7.2 * u, legCol, outline);
-    drawCapsule(ctx, 4 * u, hipY + 2 * u, 16 * u, -4 * u, 8 * u, legCol, outline);
-    drawCapsule(ctx, 16 * u, -4 * u, -6 * u, -3 * u, 7.2 * u, legCol, outline);
+    drawArticulatedLimb(ctx, -4 * u, hipY + 2 * u, -16 * u, -4 * u, 6 * u, -3 * u, 8.2 * u, 6.8 * u, legCol, outline, 1.8 * u);
+    drawArticulatedLimb(ctx, 4 * u, hipY + 2 * u, 16 * u, -4 * u, -6 * u, -3 * u, 8.2 * u, 6.8 * u, legCol, outline, 1.8 * u);
   } else if (rig.posture === "crouch" || rig.posture === "kneel") {
     const legCol = isSkirt ? (isHijab || isNiqab ? primary : secondary) : pantsCol;
-    drawCapsule(ctx, -2 * u, hipY, 12 * u, hipY + 8 * u, 8.4 * u, legCol, outline);
-    drawCapsule(ctx, 12 * u, hipY + 8 * u, 10 * u, -4 * u, 7.6 * u, legCol, outline);
-    drawCapsule(ctx, -4 * u, hipY, -14 * u, -4 * u, 8 * u, legCol, outline);
-    ctx.fillStyle = shoeCol;
-    drawRoundedShape(ctx, 6 * u, -5.5 * u, 10 * u, 5 * u, 2.5 * u);
-    ctx.fill();
+    drawArticulatedLimb(ctx, -4 * u, hipY, -10 * u, hipY + 12 * u, -14 * u, -4 * u, 8.4 * u, 7.2 * u, shadeHex(legCol, -0.18), outline, 1.8 * u);
+    drawArticulatedLimb(ctx, -2 * u, hipY, 12 * u, hipY + 8 * u, 10 * u, -4 * u, 8.6 * u, 7.4 * u, legCol, outline, 1.8 * u);
+    drawShoe(ctx, 6 * u, -5.5 * u, 10.5 * u, 5.2 * u, shoeCol, outline, true);
   } else if (isSkirt) {
     // Feet below skirt
     const stride = rig.view === "side" ? Math.sin(rig.rHip) * 14 * u : 0;
-    ctx.fillStyle = isNiqab ? "#0F172A" : shoeCol;
-    ctx.beginPath();
-    ctx.ellipse(-5 * u - stride * 0.5, -2.5 * u, 5 * u, 2.6 * u, 0, 0, Math.PI * 2);
-    ctx.ellipse(5 * u + stride * 0.5, -2.5 * u, 5 * u, 2.6 * u, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const sColor = isNiqab ? "#0F172A" : shoeCol;
+    drawShoe(ctx, -10 * u - stride * 0.5, -5.2 * u, 10 * u, 5 * u, shadeHex(sColor, -0.12), outline, rig.view === "side");
+    drawShoe(ctx, stride * 0.5, -5.2 * u, 10 * u, 5 * u, sColor, outline, rig.view === "side");
 
-    // Flowing skirt / gamis
+    // Flowing pleated skirt / gamis with studio gradient
     ctx.save();
-    ctx.fillStyle = isHijab || isNiqab ? primary : secondary;
+    const skBase = isHijab || isNiqab ? primary : secondary;
+    const topW = rig.view === "side" ? 9.2 * u : 12.2 * u;
+    const botW = rig.view === "side" ? 13.5 * u + Math.abs(stride) * 0.45 : 18.2 * u;
+    const swayX = rig.weightShift * 0.65 * u;
+    const skGrad = ctx.createLinearGradient(-botW, hipY, botW, -2 * u);
+    skGrad.addColorStop(0, shadeHex(skBase, 0.16));
+    skGrad.addColorStop(0.55, skBase);
+    skGrad.addColorStop(1, shadeHex(skBase, -0.22));
+    ctx.fillStyle = skGrad;
     ctx.strokeStyle = outline;
-    ctx.lineWidth = 1.5 * u;
+    ctx.lineWidth = 1.45 * u;
     ctx.beginPath();
-    const topW = rig.view === "side" ? 9 * u : 12 * u;
-    const botW = rig.view === "side" ? 13 * u + Math.abs(stride) * 0.45 : 17.5 * u;
-    ctx.moveTo(-topW, hipY);
-    ctx.lineTo(topW, hipY);
-    ctx.lineTo(botW, -4 * u);
-    ctx.quadraticCurveTo(0, -1 * u, -botW, -4 * u);
+    ctx.moveTo(-topW + swayX * 0.4, hipY);
+    ctx.lineTo(topW + swayX * 0.4, hipY);
+    ctx.quadraticCurveTo(botW * 0.96, hipY * 0.45, botW + swayX, -4.2 * u);
+    ctx.quadraticCurveTo(swayX * 0.5, -0.6 * u, -botW + swayX, -4.2 * u);
+    ctx.quadraticCurveTo(-botW * 0.96, hipY * 0.45, -topW + swayX * 0.4, hipY);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+
+    // Subtle soft pleat shadow folds
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.12)";
+    ctx.lineWidth = 1.15 * u;
+    ctx.beginPath();
+    ctx.moveTo(-topW * 0.35 + swayX * 0.4, hipY + 3 * u);
+    ctx.quadraticCurveTo(-botW * 0.32 + swayX * 0.7, hipY * 0.45, -botW * 0.38 + swayX, -4 * u);
+    ctx.moveTo(topW * 0.35 + swayX * 0.4, hipY + 3 * u);
+    ctx.quadraticCurveTo(botW * 0.32 + swayX * 0.7, hipY * 0.45, botW * 0.38 + swayX, -4 * u);
+    ctx.stroke();
     ctx.restore();
   } else {
-    const legW = 8 * u;
+    const legW = 8.4 * u;
     if (rig.view === "side") {
       const lLeg = solveTwoBoneSide(-2 * u, hipY + 2 * u, rig.lHip, rig.lKnee, 17 * u, 16 * u);
       const rLeg = solveTwoBoneSide(2 * u, hipY + 2 * u, rig.rHip, rig.rKnee, 17 * u, 16 * u);
-      drawCapsule(ctx, -2 * u, hipY + 2 * u, lLeg.ex, lLeg.ey, legW, pantsCol, outline);
-      drawCapsule(ctx, lLeg.ex, lLeg.ey, lLeg.hx, lLeg.hy, legW * 0.92, pantsCol, outline);
-      ctx.fillStyle = shoeCol;
-      drawRoundedShape(ctx, lLeg.hx - 3 * u, lLeg.hy - 1.5 * u, 10 * u, 4.8 * u, 2.4 * u);
-      ctx.fill();
+      drawArticulatedLimb(ctx, -2 * u, hipY + 2 * u, lLeg.ex, lLeg.ey, lLeg.hx, lLeg.hy, legW, legW * 0.82, farPantsCol, outline, 1.9 * u);
+      drawShoe(ctx, lLeg.hx - 3.2 * u, lLeg.hy - 1.8 * u, 11 * u, 5.2 * u, shadeHex(shoeCol, -0.15), outline, true);
 
-      drawCapsule(ctx, 2 * u, hipY + 2 * u, rLeg.ex, rLeg.ey, legW, pantsCol, outline);
-      drawCapsule(ctx, rLeg.ex, rLeg.ey, rLeg.hx, rLeg.hy, legW * 0.92, pantsCol, outline);
-      ctx.fillStyle = shoeCol;
-      drawRoundedShape(ctx, rLeg.hx - 3 * u, rLeg.hy - 1.5 * u, 10 * u, 4.8 * u, 2.4 * u);
-      ctx.fill();
+      drawArticulatedLimb(ctx, 2 * u, hipY + 2 * u, rLeg.ex, rLeg.ey, rLeg.hx, rLeg.hy, legW, legW * 0.82, pantsCol, outline, 1.9 * u);
+      drawShoe(ctx, rLeg.hx - 3.2 * u, rLeg.hy - 1.8 * u, 11 * u, 5.2 * u, shoeCol, outline, true);
     } else {
       const lLeg = solveTwoBoneFront(-6.5 * u, hipY + 2 * u, -1, rig.lHip, rig.lKnee, 17 * u, 16 * u);
       const rLeg = solveTwoBoneFront(6.5 * u, hipY + 2 * u, 1, rig.rHip, rig.rKnee, 17 * u, 16 * u);
-      drawCapsule(ctx, -6.5 * u, hipY + 2 * u, lLeg.ex, lLeg.ey, legW, pantsCol, outline);
-      drawCapsule(ctx, lLeg.ex, lLeg.ey, lLeg.hx, lLeg.hy, legW * 0.92, pantsCol, outline);
-      drawCapsule(ctx, 6.5 * u, hipY + 2 * u, rLeg.ex, rLeg.ey, legW, pantsCol, outline);
-      drawCapsule(ctx, rLeg.ex, rLeg.ey, rLeg.hx, rLeg.hy, legW * 0.92, pantsCol, outline);
-
-      ctx.fillStyle = shoeCol;
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = 1.3 * u;
-      drawRoundedShape(ctx, lLeg.hx - 5 * u, lLeg.hy - 1.5 * u, 10 * u, 5 * u, 2.4 * u);
-      ctx.fill();
-      ctx.stroke();
-      drawRoundedShape(ctx, rLeg.hx - 5 * u, rLeg.hy - 1.5 * u, 10 * u, 5 * u, 2.4 * u);
-      ctx.fill();
-      ctx.stroke();
+      drawArticulatedLimb(ctx, -6.5 * u, hipY + 2 * u, lLeg.ex, lLeg.ey, lLeg.hx, lLeg.hy, legW, legW * 0.82, pantsCol, outline, 1.9 * u);
+      drawArticulatedLimb(ctx, 6.5 * u, hipY + 2 * u, rLeg.ex, rLeg.ey, rLeg.hx, rLeg.hy, legW, legW * 0.82, pantsCol, outline, 1.9 * u);
+      drawShoe(ctx, lLeg.hx - 5.2 * u, lLeg.hy - 1.8 * u, 10.6 * u, 5.2 * u, shoeCol, outline, false);
+      drawShoe(ctx, rLeg.hx - 5.2 * u, rLeg.hy - 1.8 * u, 10.6 * u, 5.2 * u, shoeCol, outline, false);
     }
   }
 
-  // 2. UPPER BODY + ARMS + HEAD (pivoted at hipY with torsoLean)
+  // 2. UPPER BODY + ARMS + HEAD (pivoted at hipY with torsoLean + subtle weightShift)
   ctx.save();
-  ctx.translate(0, hipY);
+  ctx.translate(rig.weightShift * 0.55 * u, hipY);
   ctx.rotate(rig.torsoLean);
 
-  const shoulderY = -28 * u;
-  const neckY = -33 * u;
-  const headY = -45 * u;
+  const breathRise = rig.breath * 0.55 * u;
+  const shoulderY = -28 * u - breathRise;
+  const neckY = -33 * u - breathRise;
+  const headY = -45 * u - breathRise * 1.15;
 
   if (rig.view === "side") {
-    // Back arm behind torso
-    const lArm = solveTwoBoneSide(-2 * u, shoulderY + 3 * u, rig.lShoulder, rig.lElbow, 11 * u, 10.5 * u);
-    drawCapsule(ctx, -2 * u, shoulderY + 3 * u, lArm.ex, lArm.ey, armW, primary, outline);
-    drawCapsule(ctx, lArm.ex, lArm.ey, lArm.hx, lArm.hy, armW * 0.92, primary, outline);
-    ctx.fillStyle = handCol;
-    ctx.beginPath();
-    ctx.arc(lArm.hx, lArm.hy, 3.4 * u, 0, Math.PI * 2);
-    ctx.fill();
+    // Back arm behind torso (depth-shaded)
+    const lArm = solveTwoBoneSide(-2 * u, shoulderY + 3.5 * u, rig.lShoulder, rig.lElbow, 11.2 * u, 10.6 * u);
+    drawArticulatedLimb(ctx, -2 * u, shoulderY + 3.5 * u, lArm.ex, lArm.ey, lArm.hx, lArm.hy, armW, armW * 0.84, farPrimaryCol, outline, 1.7 * u);
+    drawHandMitten(ctx, lArm.ex, lArm.ey, lArm.hx, lArm.hy, 3.2 * u, farHandCol, outline);
 
-    // Side torso
-    ctx.fillStyle = primary;
-    ctx.strokeStyle = outline;
-    ctx.lineWidth = 1.5 * u;
-    drawRoundedShape(ctx, -8.5 * u, shoulderY - 1 * u, 17 * u, 31 * u, 7.5 * u);
-    ctx.fill();
-    ctx.stroke();
+    // Sculpted side torso
+    drawTaperedTorso(ctx, shoulderY - 1 * u, 8.8 * u, 8.4 * u, 31 * u, primary, outline, u);
 
-    // Neck + Head
+    // Neck + ambient chin shadow + Head
     if (!isHijab && !isNiqab) {
-      ctx.fillStyle = skin;
-      ctx.fillRect(-3 * u, neckY - 3 * u, 6 * u, 7 * u);
+      const neckGrad = ctx.createLinearGradient(0, neckY - 4 * u, 0, neckY + 4 * u);
+      neckGrad.addColorStop(0, shadeHex(skin, -0.22));
+      neckGrad.addColorStop(1, skin);
+      ctx.fillStyle = neckGrad;
+      drawRoundedShape(ctx, -3.2 * u, neckY - 3 * u, 6.4 * u, 7.5 * u, 2.6 * u);
+      ctx.fill();
     }
     ctx.save();
     ctx.translate(1 * u, headY);
@@ -2106,13 +2422,9 @@ export function drawFacelessCharacter(
     ctx.restore();
 
     // Front arm
-    const rArm = solveTwoBoneSide(1 * u, shoulderY + 3 * u, rig.rShoulder, rig.rElbow, 11 * u, 10.5 * u);
-    drawCapsule(ctx, 1 * u, shoulderY + 3 * u, rArm.ex, rArm.ey, armW, primary, outline);
-    drawCapsule(ctx, rArm.ex, rArm.ey, rArm.hx, rArm.hy, armW * 0.92, primary, outline);
-    ctx.fillStyle = handCol;
-    ctx.beginPath();
-    ctx.arc(rArm.hx, rArm.hy, 3.5 * u, 0, Math.PI * 2);
-    ctx.fill();
+    const rArm = solveTwoBoneSide(1 * u, shoulderY + 3.5 * u, rig.rShoulder, rig.rElbow, 11.2 * u, 10.6 * u);
+    drawArticulatedLimb(ctx, 1 * u, shoulderY + 3.5 * u, rArm.ex, rArm.ey, rArm.hx, rArm.hy, armW, armW * 0.84, primary, outline, 1.7 * u);
+    drawHandMitten(ctx, rArm.ex, rArm.ey, rArm.hx, rArm.hy, 3.3 * u, handCol, outline);
 
     if (rig.prop !== "mattress" && rig.prop !== "bike") {
       drawProp(ctx, rig.prop, rArm.hx, rArm.hy, u, t, true);
@@ -2121,68 +2433,91 @@ export function drawFacelessCharacter(
     // FRONT VIEW
     // Hair back layer
     if (arch === "cewek_biasa" && !isPrayerWear) {
-      ctx.fillStyle = hairCol;
+      const bhGrad = ctx.createLinearGradient(-15 * u, headY - 5 * u, 15 * u, headY + 33 * u);
+      bhGrad.addColorStop(0, shadeHex(hairCol, 0.14));
+      bhGrad.addColorStop(1, shadeHex(hairCol, -0.22));
+      ctx.fillStyle = bhGrad;
       drawRoundedShape(ctx, -15.5 * u, headY - 5 * u, 31 * u, 38 * u, 13 * u);
       ctx.fill();
     }
 
-    // Torso
-    ctx.fillStyle = primary;
-    ctx.strokeStyle = outline;
-    ctx.lineWidth = 1.5 * u;
-    drawRoundedShape(ctx, -13 * u, shoulderY - 1 * u, 26 * u, 31 * u, 9 * u);
-    ctx.fill();
-    ctx.stroke();
+    // Sculpted tapered front torso with volumetric gradient
+    const shoulderSpread = 13.6 * u + rig.breath * 0.35 * u;
+    drawTaperedTorso(ctx, shoulderY - 1 * u, shoulderSpread, 12.6 * u, 31 * u, primary, outline, u);
 
     if (isModis) {
-      ctx.fillStyle = secondary || "#FFFFFF";
-      drawRoundedShape(ctx, -4.8 * u, shoulderY, 9.6 * u, 28 * u, 3 * u);
+      const innerGrad = ctx.createLinearGradient(-4.5 * u, shoulderY, 4.5 * u, shoulderY + 28 * u);
+      innerGrad.addColorStop(0, shadeHex(secondary || "#FFFFFF", 0.1));
+      innerGrad.addColorStop(1, shadeHex(secondary || "#FFFFFF", -0.14));
+      ctx.fillStyle = innerGrad;
+      drawRoundedShape(ctx, -4.6 * u, shoulderY, 9.2 * u, 28 * u, 2.8 * u);
+      ctx.fill();
+
+      // Clean blazer lapels
+      ctx.fillStyle = shadeHex(primary, -0.16);
+      ctx.beginPath();
+      ctx.moveTo(-4.6 * u, shoulderY + 0.5 * u);
+      ctx.lineTo(-8.8 * u, shoulderY + 8.5 * u);
+      ctx.lineTo(-4.6 * u, shoulderY + 13 * u);
+      ctx.closePath();
+      ctx.moveTo(4.6 * u, shoulderY + 0.5 * u);
+      ctx.lineTo(8.8 * u, shoulderY + 8.5 * u);
+      ctx.lineTo(4.6 * u, shoulderY + 13 * u);
+      ctx.closePath();
       ctx.fill();
     } else if (isHoodie) {
-      ctx.strokeStyle = "rgba(255,255,255,0.45)";
-      ctx.lineWidth = 1.4 * u;
+      // Kangaroo pocket seam
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.16)";
+      ctx.lineWidth = 1.2 * u;
+      drawRoundedShape(ctx, -8.2 * u, shoulderY + 16.5 * u, 16.4 * u, 10.5 * u, 3.2 * u);
+      ctx.stroke();
+      // Drawstrings with crisp tips
+      ctx.strokeStyle = "rgba(255,255,255,0.65)";
+      ctx.lineWidth = 1.35 * u;
       ctx.beginPath();
-      ctx.moveTo(-4 * u, shoulderY + 3 * u);
-      ctx.lineTo(-4 * u, shoulderY + 13 * u);
-      ctx.moveTo(4 * u, shoulderY + 3 * u);
-      ctx.lineTo(4 * u, shoulderY + 13 * u);
+      ctx.moveTo(-4 * u, shoulderY + 2.5 * u);
+      ctx.lineTo(-4.2 * u, shoulderY + 13 * u);
+      ctx.moveTo(4 * u, shoulderY + 2.5 * u);
+      ctx.lineTo(4.2 * u, shoulderY + 13 * u);
       ctx.stroke();
     } else if (isMuslimMale) {
-      ctx.strokeStyle = "rgba(15,23,42,0.25)";
-      ctx.lineWidth = 1.5 * u;
+      ctx.strokeStyle = "rgba(15,23,42,0.22)";
+      ctx.lineWidth = 1.45 * u;
       ctx.beginPath();
       ctx.moveTo(0, shoulderY);
-      ctx.lineTo(0, shoulderY + 16 * u);
+      ctx.lineTo(0, shoulderY + 15.5 * u);
       ctx.stroke();
+      ctx.fillStyle = "rgba(15,23,42,0.26)";
+      for (let bi = 0; bi < 3; bi++) {
+        ctx.beginPath();
+        ctx.arc(0, shoulderY + (4 + bi * 4.2) * u, 0.9 * u, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
-    // Neck + Head
+    // Neck + ambient chin shadow + Head
     if (!isHijab && !isNiqab) {
-      ctx.fillStyle = skin;
-      ctx.fillRect(-3.6 * u, neckY - 3 * u, 7.2 * u, 7 * u);
+      const neckGrad = ctx.createLinearGradient(0, neckY - 4 * u, 0, neckY + 4 * u);
+      neckGrad.addColorStop(0, shadeHex(skin, -0.22));
+      neckGrad.addColorStop(1, skin);
+      ctx.fillStyle = neckGrad;
+      drawRoundedShape(ctx, -3.7 * u, neckY - 3 * u, 7.4 * u, 7.5 * u, 2.8 * u);
+      ctx.fill();
     }
     ctx.save();
     ctx.translate(0, headY);
     drawHeadAndHair(false);
     ctx.restore();
 
-    // Articulated Left & Right Front Arms (drawn cleanly in front of torso for folding/clapping/etc)
-    const lArm = solveTwoBoneFront(-12 * u, shoulderY + 4 * u, -1, rig.lShoulder, rig.lElbow, 11 * u, 10.5 * u);
-    const rArm = solveTwoBoneFront(12 * u, shoulderY + 4 * u, 1, rig.rShoulder, rig.rElbow, 11 * u, 10.5 * u);
+    // Seamless articulated Left & Right Front Arms with crafted mittens
+    const lArm = solveTwoBoneFront(-12.2 * u, shoulderY + 4.2 * u, -1, rig.lShoulder, rig.lElbow, 11.2 * u, 10.6 * u);
+    const rArm = solveTwoBoneFront(12.2 * u, shoulderY + 4.2 * u, 1, rig.rShoulder, rig.rElbow, 11.2 * u, 10.6 * u);
 
-    drawCapsule(ctx, -12 * u, shoulderY + 4 * u, lArm.ex, lArm.ey, armW, primary, outline);
-    drawCapsule(ctx, lArm.ex, lArm.ey, lArm.hx, lArm.hy, armW * 0.92, primary, outline);
-    ctx.fillStyle = handCol;
-    ctx.beginPath();
-    ctx.arc(lArm.hx, lArm.hy, 3.5 * u, 0, Math.PI * 2);
-    ctx.fill();
+    drawArticulatedLimb(ctx, -12.2 * u, shoulderY + 4.2 * u, lArm.ex, lArm.ey, lArm.hx, lArm.hy, armW, armW * 0.84, primary, outline, 1.7 * u);
+    drawHandMitten(ctx, lArm.ex, lArm.ey, lArm.hx, lArm.hy, 3.3 * u, handCol, outline);
 
-    drawCapsule(ctx, 12 * u, shoulderY + 4 * u, rArm.ex, rArm.ey, armW, primary, outline);
-    drawCapsule(ctx, rArm.ex, rArm.ey, rArm.hx, rArm.hy, armW * 0.92, primary, outline);
-    ctx.fillStyle = handCol;
-    ctx.beginPath();
-    ctx.arc(rArm.hx, rArm.hy, 3.5 * u, 0, Math.PI * 2);
-    ctx.fill();
+    drawArticulatedLimb(ctx, 12.2 * u, shoulderY + 4.2 * u, rArm.ex, rArm.ey, rArm.hx, rArm.hy, armW, armW * 0.84, primary, outline, 1.7 * u);
+    drawHandMitten(ctx, rArm.ex, rArm.ey, rArm.hx, rArm.hy, 3.3 * u, handCol, outline);
 
     if (rig.prop !== "mattress" && rig.prop !== "bike") {
       drawProp(

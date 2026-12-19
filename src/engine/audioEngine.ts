@@ -702,11 +702,81 @@ export async function exportProjectToVideo(
   const accentColor = project.brandAccentOverride || style.accentColor;
   const charSpec = resolveCharacterSpec(project);
 
+  const withExportTimeout = <T,>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const timer = window.setTimeout(() => {
+        reject(new Error(`${label} melebihi batas waktu (${Math.round(timeoutMs / 1000)}s).`));
+      }, timeoutMs);
+      promise.then(
+        (val) => {
+          window.clearTimeout(timer);
+          resolve(val);
+        },
+        (err) => {
+          window.clearTimeout(timer);
+          reject(err);
+        }
+      );
+    });
+
+  const waitForEncoderQueue = async (
+    encoder: VideoEncoder | AudioEncoder,
+    maxQueue: number,
+    getErr: () => Error | null,
+    stallTimeoutMs: number,
+    label: string
+  ): Promise<void> => {
+    let lastQueue = encoder.encodeQueueSize;
+    let lastProgressMs = performance.now();
+
+    while (encoder.encodeQueueSize > maxQueue) {
+      const err = getErr();
+      if (err) throw err;
+      if (encoder.state !== "configured") {
+        throw new Error(`${label} berhenti sebelum selesai (state: ${encoder.state}).`);
+      }
+
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
+          try {
+            encoder.removeEventListener("dequeue", onDequeue);
+          } catch {
+            // ignore
+          }
+          resolve();
+        };
+        const onDequeue = () => done();
+        const timer = window.setTimeout(done, 25);
+        try {
+          encoder.addEventListener("dequeue", onDequeue, { once: true });
+        } catch {
+          // ignore and rely on timer
+        }
+      });
+
+      const currentQueue = encoder.encodeQueueSize;
+      if (currentQueue < lastQueue) {
+        lastQueue = currentQueue;
+        lastProgressMs = performance.now();
+      } else if (performance.now() - lastProgressMs >= stallTimeoutMs) {
+        throw new Error(`${label} macet pada antrean ${currentQueue} frame.`);
+      }
+    }
+  };
+
   // Primary Path: Deterministic frame-by-frame WebCodecs + mp4-muxer + OfflineAudioContext
-  // Guarantees constant frame rate (0 dropped frames, 0 VFR stutter) immune to CPU or tab jitter.
+  // Uses latencyMode "realtime" to avoid H.264 lookahead deadlocks, plus automatic prefer-software retry.
   const SAMPLE_RATE = 48000;
-  let supportedVideoCodec: string | null = null;
-  let chosenFps = 30;
+  const chosenFps = 30;
+  interface WebCodecsAttempt {
+    label: string;
+    config: VideoEncoderConfig;
+  }
+  const encoderAttempts: WebCodecsAttempt[] = [];
   let audioSupported = false;
 
   if (
@@ -716,8 +786,6 @@ export async function exportProjectToVideo(
     typeof AudioData !== "undefined" &&
     typeof OfflineAudioContext !== "undefined"
   ) {
-    // Constant 30fps guarantees buttery-smooth playback across desktop, mobile & social uploads without overloading GPU
-    const fpsCandidates = [30];
     const videoCodecCandidates = [
       "avc1.4d002a",
       "avc1.42002a",
@@ -727,25 +795,50 @@ export async function exportProjectToVideo(
       "avc1.640028",
     ];
 
-    outerCodecLoop: for (const fps of fpsCandidates) {
+    const findSupportedVideoConfig = async (
+      hardwareAcceleration: HardwareAcceleration,
+      preferRealtime: boolean
+    ): Promise<VideoEncoderConfig | null> => {
       for (const codec of videoCodecCandidates) {
+        const candidate: VideoEncoderConfig = {
+          codec,
+          width: dims.width,
+          height: dims.height,
+          bitrate: dims.bitrate,
+          framerate: chosenFps,
+          hardwareAcceleration,
+          ...(preferRealtime ? { latencyMode: "realtime" as LatencyMode } : {}),
+        };
         try {
-          const support = await VideoEncoder.isConfigSupported({
-            codec,
-            width: dims.width,
-            height: dims.height,
-            bitrate: dims.bitrate,
-            framerate: fps,
-          });
+          const support = await VideoEncoder.isConfigSupported(candidate);
           if (support.supported) {
-            supportedVideoCodec = codec;
-            chosenFps = fps;
-            break outerCodecLoop;
+            return support.config ?? candidate;
           }
         } catch {
           // try next codec profile
         }
       }
+      return null;
+    };
+
+    const primaryConfig =
+      (await findSupportedVideoConfig("no-preference", true)) ??
+      (await findSupportedVideoConfig("no-preference", false));
+    if (primaryConfig) {
+      encoderAttempts.push({ label: "hardware/default", config: primaryConfig });
+    }
+
+    const softwareConfig =
+      (await findSupportedVideoConfig("prefer-software", true)) ??
+      (await findSupportedVideoConfig("prefer-software", false));
+    if (
+      softwareConfig &&
+      (!primaryConfig ||
+        softwareConfig.codec !== primaryConfig.codec ||
+        softwareConfig.hardwareAcceleration !== primaryConfig.hardwareAcceleration ||
+        softwareConfig.latencyMode !== primaryConfig.latencyMode)
+    ) {
+      encoderAttempts.push({ label: "software", config: softwareConfig });
     }
 
     try {
@@ -761,91 +854,19 @@ export async function exportProjectToVideo(
     }
   }
 
-  if (supportedVideoCodec && audioSupported) {
-    let videoEncoder: VideoEncoder | null = null;
-    let audioEncoder: AudioEncoder | null = null;
+  if (encoderAttempts.length > 0 && audioSupported) {
+    let renderedAudio: AudioBuffer | null = null;
     try {
       onProgress(8, `Meracik audio & menyiapkan render ${chosenFps}fps presisi...`);
-
       const totalAudioSamples = Math.max(1, Math.ceil(totalSec * SAMPLE_RATE));
       const offlineCtx = new OfflineAudioContext(2, totalAudioSamples, SAMPLE_RATE);
       scheduleProjectAudioTracks(offlineCtx, offlineCtx.destination, 0.02, project, decodedBuffers, totalSec);
-      const renderedAudio = await offlineCtx.startRendering();
+      renderedAudio = await offlineCtx.startRendering();
+    } catch (audioRenderErr) {
+      console.warn("[export] OfflineAudioContext failed, falling back to MediaRecorder:", audioRenderErr);
+    }
 
-      const target = new ArrayBufferTarget();
-      const muxer = new Muxer({
-        target,
-        video: {
-          codec: "avc",
-          width: dims.width,
-          height: dims.height,
-          frameRate: chosenFps,
-        },
-        audio: {
-          codec: "aac",
-          numberOfChannels: 2,
-          sampleRate: SAMPLE_RATE,
-        },
-        fastStart: "in-memory",
-        firstTimestampBehavior: "strict",
-      });
-
-      let encoderErr: Error | null = null;
-
-      videoEncoder = new VideoEncoder({
-        output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
-        error: (err) => {
-          encoderErr = err instanceof Error ? err : new Error("VideoEncoder gagal merender frame.");
-        },
-      });
-      videoEncoder.configure({
-        codec: supportedVideoCodec,
-        width: dims.width,
-        height: dims.height,
-        bitrate: dims.bitrate,
-        framerate: chosenFps,
-      });
-
-      audioEncoder = new AudioEncoder({
-        output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
-        error: (err) => {
-          encoderErr = err instanceof Error ? err : new Error("AudioEncoder gagal memproses audio.");
-        },
-      });
-      audioEncoder.configure({
-        codec: "mp4a.40.2",
-        sampleRate: SAMPLE_RATE,
-        numberOfChannels: 2,
-        bitrate: 128_000,
-      });
-
-      onProgress(11, "Mengenkode track audio...");
-      const ch0 = renderedAudio.getChannelData(0);
-      const ch1 = renderedAudio.numberOfChannels > 1 ? renderedAudio.getChannelData(1) : ch0;
-      // Smaller 4096-frame (~85ms) AAC chunks with queue backpressure prevent audio glitches & A/V drift
-      const audioChunkFrames = 4096;
-      for (let offset = 0; offset < renderedAudio.length; offset += audioChunkFrames) {
-        if (encoderErr) throw encoderErr;
-        const count = Math.min(audioChunkFrames, renderedAudio.length - offset);
-        const planar = new Float32Array(count * 2);
-        planar.set(ch0.subarray(offset, offset + count), 0);
-        planar.set(ch1.subarray(offset, offset + count), count);
-        const audioData = new AudioData({
-          format: "f32-planar",
-          sampleRate: SAMPLE_RATE,
-          numberOfFrames: count,
-          numberOfChannels: 2,
-          timestamp: Math.round((offset / SAMPLE_RATE) * 1_000_000),
-          data: planar,
-        });
-        audioEncoder.encode(audioData);
-        audioData.close();
-        while (audioEncoder.encodeQueueSize > 4) {
-          await new Promise((r) => setTimeout(r, 2));
-        }
-      }
-      await audioEncoder.flush();
-
+    if (renderedAudio) {
       if (hasVideoClips) {
         await Promise.all(
           Array.from(exportVideos.entries()).map(async ([url, v]) => {
@@ -860,109 +881,215 @@ export async function exportProjectToVideo(
         );
       }
 
+      const ch0 = renderedAudio.getChannelData(0);
+      const ch1 = renderedAudio.numberOfChannels > 1 ? renderedAudio.getChannelData(1) : ch0;
       const totalFrames = Math.max(1, Math.round(totalSec * chosenFps));
-      let lastUiUpdateMs = performance.now();
 
-      for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
-        if (encoderErr) throw encoderErr;
-
-        const elapsedSec = Math.min(totalSec, frameIdx / chosenFps);
-        const { index: activeIdx, localTime, dur } = resolveActiveSceneAt(project.scenes, elapsedSec);
-        const activeScene = project.scenes[activeIdx];
-
-        if (activeScene.customVideoDataUrl) {
-          const curVid = exportVideos.get(activeScene.customVideoDataUrl);
-          if (curVid) {
-            await seekVideoToTime(curVid, localTime);
-            snapshotVideoFrame(activeScene.customVideoDataUrl, curVid);
-          }
-        }
-
-        // Reset canvas context completely before each frame so nothing leaks across scenes
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.globalAlpha = 1;
-        ctx.globalCompositeOperation = "source-over";
-        ctx.shadowBlur = 0;
-        ctx.shadowColor = "transparent";
-        if ("filter" in ctx) ctx.filter = "none";
+      for (let attemptIdx = 0; attemptIdx < encoderAttempts.length; attemptIdx++) {
+        const attempt = encoderAttempts[attemptIdx];
+        let videoEncoder: VideoEncoder | null = null;
+        let audioEncoder: AudioEncoder | null = null;
 
         try {
-          renderMotionFrame(ctx, dims.width, dims.height, {
-            scene: activeScene,
-            sceneIndex: activeIdx,
-            totalScenes: project.scenes.length,
-            progress: localTime / dur,
-            globalTime: elapsedSec,
-            style,
-            accentColor,
-            brandName: project.brandName,
-            subtitleStyle: project.subtitleStyle,
-            subtitlePosition: project.subtitlePosition,
-            subtitleScale: project.subtitleScale,
-            illustration2dEnabled: project.illustration2dEnabled,
-            character: charSpec.preset,
-            watermarkText: project.watermarkText,
-            watermarkPosition: project.watermarkPosition,
-            loadedImages: exportImages,
-            loadedVideos: exportVideos,
-            loadedVideoSnapshots: videoSnapshots,
-            photoUrls,
+          if (attemptIdx > 0) {
+            onProgress(10, "Mengalihkan ke mode kompatibel (software)...");
+            await new Promise((r) => setTimeout(r, 40));
+          }
+
+          const target = new ArrayBufferTarget();
+          const muxer = new Muxer({
+            target,
+            video: {
+              codec: "avc",
+              width: dims.width,
+              height: dims.height,
+              frameRate: chosenFps,
+            },
+            audio: {
+              codec: "aac",
+              numberOfChannels: 2,
+              sampleRate: SAMPLE_RATE,
+            },
+            fastStart: "in-memory",
+            firstTimestampBehavior: "strict",
           });
-        } catch (renderErr) {
-          console.warn(`[export] Frame ${frameIdx} scene ${activeIdx + 1} error:`, renderErr);
-          ctx.setTransform(1, 0, 0, 1, 0, 0);
-          ctx.fillStyle = style.bgColor || "#0b1120";
-          ctx.fillRect(0, 0, dims.width, dims.height);
-        }
 
-        const tsUs = Math.round((frameIdx * 1_000_000) / chosenFps);
-        const nextTsUs = Math.round(((frameIdx + 1) * 1_000_000) / chosenFps);
-        const vf = new VideoFrame(canvas, {
-          timestamp: tsUs,
-          duration: Math.max(1, nextTsUs - tsUs),
-        });
-        videoEncoder.encode(vf, { keyFrame: frameIdx % chosenFps === 0 });
-        vf.close();
+          let encoderErr: Error | null = null;
+          const setErr = (err: unknown, fallbackMsg: string) => {
+            if (!encoderErr) {
+              encoderErr = err instanceof Error ? err : new Error(fallbackMsg);
+            }
+          };
 
-        while (videoEncoder.encodeQueueSize > 6) {
-          await new Promise((r) => setTimeout(r, 4));
-        }
+          videoEncoder = new VideoEncoder({
+            output: (chunk, meta) => {
+              try {
+                muxer.addVideoChunk(chunk, meta);
+              } catch (muxErr) {
+                setErr(muxErr, "Gagal menyusun chunk video MP4.");
+              }
+            },
+            error: (err) => setErr(err, "VideoEncoder gagal merender frame."),
+          });
+          videoEncoder.configure(attempt.config);
 
-        const nowMs = performance.now();
-        if (nowMs - lastUiUpdateMs >= 110 || frameIdx === totalFrames - 1) {
-          lastUiUpdateMs = nowMs;
-          const pct = 12 + Math.round(((frameIdx + 1) / totalFrames) * 85);
-          onProgress(
-            Math.min(97, pct),
-            `Merender scene ${activeIdx + 1}/${project.scenes.length} (${chosenFps}fps · ${frameIdx + 1}/${totalFrames})...`
+          audioEncoder = new AudioEncoder({
+            output: (chunk, meta) => {
+              try {
+                muxer.addAudioChunk(chunk, meta);
+              } catch (muxErr) {
+                setErr(muxErr, "Gagal menyusun chunk audio MP4.");
+              }
+            },
+            error: (err) => setErr(err, "AudioEncoder gagal memproses audio."),
+          });
+          audioEncoder.configure({
+            codec: "mp4a.40.2",
+            sampleRate: SAMPLE_RATE,
+            numberOfChannels: 2,
+            bitrate: 128_000,
+          });
+
+          onProgress(11, "Mengenkode track audio...");
+          // 4096-frame (~85ms) AAC chunks with generous deadlock-safe backpressure
+          const audioChunkFrames = 4096;
+          for (let offset = 0; offset < renderedAudio.length; offset += audioChunkFrames) {
+            if (encoderErr) throw encoderErr;
+            if (audioEncoder.state !== "configured") {
+              throw new Error(`AudioEncoder berhenti (state: ${audioEncoder.state}).`);
+            }
+            const count = Math.min(audioChunkFrames, renderedAudio.length - offset);
+            const planar = new Float32Array(count * 2);
+            planar.set(ch0.subarray(offset, offset + count), 0);
+            planar.set(ch1.subarray(offset, offset + count), count);
+            const audioData = new AudioData({
+              format: "f32-planar",
+              sampleRate: SAMPLE_RATE,
+              numberOfFrames: count,
+              numberOfChannels: 2,
+              timestamp: Math.round((offset / SAMPLE_RATE) * 1_000_000),
+              data: planar,
+            });
+            audioEncoder.encode(audioData);
+            audioData.close();
+            if (audioEncoder.encodeQueueSize > 12) {
+              await waitForEncoderQueue(audioEncoder, 8, () => encoderErr, 5000, "AudioEncoder");
+            }
+          }
+          await withExportTimeout(audioEncoder.flush(), 10000, "AudioEncoder.flush");
+          if (encoderErr) throw encoderErr;
+
+          let lastUiUpdateMs = performance.now();
+
+          for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
+            if (encoderErr) throw encoderErr;
+            if (videoEncoder.state !== "configured") {
+              throw new Error(`VideoEncoder berhenti (state: ${videoEncoder.state}).`);
+            }
+
+            const elapsedSec = Math.min(totalSec, frameIdx / chosenFps);
+            const { index: activeIdx, localTime, dur } = resolveActiveSceneAt(project.scenes, elapsedSec);
+            const activeScene = project.scenes[activeIdx];
+
+            if (activeScene.customVideoDataUrl) {
+              const curVid = exportVideos.get(activeScene.customVideoDataUrl);
+              if (curVid) {
+                await seekVideoToTime(curVid, localTime);
+                snapshotVideoFrame(activeScene.customVideoDataUrl, curVid);
+              }
+            }
+
+            // Reset canvas context completely before each frame so nothing leaks across scenes
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.globalAlpha = 1;
+            ctx.globalCompositeOperation = "source-over";
+            ctx.shadowBlur = 0;
+            ctx.shadowColor = "transparent";
+            if ("filter" in ctx) ctx.filter = "none";
+
+            try {
+              renderMotionFrame(ctx, dims.width, dims.height, {
+                scene: activeScene,
+                sceneIndex: activeIdx,
+                totalScenes: project.scenes.length,
+                progress: localTime / dur,
+                globalTime: elapsedSec,
+                style,
+                accentColor,
+                brandName: project.brandName,
+                subtitleStyle: project.subtitleStyle,
+                subtitlePosition: project.subtitlePosition,
+                subtitleScale: project.subtitleScale,
+                illustration2dEnabled: project.illustration2dEnabled,
+                character: charSpec.preset,
+                watermarkText: project.watermarkText,
+                watermarkPosition: project.watermarkPosition,
+                loadedImages: exportImages,
+                loadedVideos: exportVideos,
+                loadedVideoSnapshots: videoSnapshots,
+                photoUrls,
+              });
+            } catch (renderErr) {
+              console.warn(`[export] Frame ${frameIdx} scene ${activeIdx + 1} error:`, renderErr);
+              ctx.setTransform(1, 0, 0, 1, 0, 0);
+              ctx.fillStyle = style.bgColor || "#0b1120";
+              ctx.fillRect(0, 0, dims.width, dims.height);
+            }
+
+            const tsUs = Math.round((frameIdx * 1_000_000) / chosenFps);
+            const nextTsUs = Math.round(((frameIdx + 1) * 1_000_000) / chosenFps);
+            const vf = new VideoFrame(canvas, {
+              timestamp: tsUs,
+              duration: Math.max(1, nextTsUs - tsUs),
+            });
+            videoEncoder.encode(vf, { keyFrame: frameIdx % chosenFps === 0 });
+            vf.close();
+
+            // Higher threshold (16 -> drain to 8) avoids lookahead deadlocks on H.264 encoders
+            if (videoEncoder.encodeQueueSize > 16) {
+              await waitForEncoderQueue(videoEncoder, 8, () => encoderErr, 6000, "VideoEncoder");
+            }
+
+            const nowMs = performance.now();
+            if (nowMs - lastUiUpdateMs >= 110 || frameIdx === totalFrames - 1) {
+              lastUiUpdateMs = nowMs;
+              const pct = 12 + Math.round(((frameIdx + 1) / totalFrames) * 85);
+              onProgress(
+                Math.min(97, pct),
+                `Merender scene ${activeIdx + 1}/${project.scenes.length} (${chosenFps}fps · ${frameIdx + 1}/${totalFrames})...`
+              );
+              await new Promise((r) => setTimeout(r, 0));
+            }
+          }
+
+          onProgress(99, "Menyusun file MP4 presisi...");
+          await withExportTimeout(videoEncoder.flush(), 15000, "VideoEncoder.flush");
+          if (encoderErr) throw encoderErr;
+          if (videoEncoder.state !== "closed") videoEncoder.close();
+          if (audioEncoder.state !== "closed") audioEncoder.close();
+          muxer.finalize();
+          cleanupExportVideos();
+
+          const blob = new Blob([target.buffer], { type: "video/mp4" });
+          return { blob, ext: "mp4" };
+        } catch (webCodecsErr) {
+          console.warn(
+            `[export] WebCodecs (${attempt.label}) failed:`,
+            webCodecsErr
           );
-          await new Promise((r) => setTimeout(r, 0));
+          try {
+            if (videoEncoder && videoEncoder.state !== "closed") videoEncoder.close();
+          } catch {
+            // ignore
+          }
+          try {
+            if (audioEncoder && audioEncoder.state !== "closed") audioEncoder.close();
+          } catch {
+            // ignore
+          }
+          // Continue to next WebCodecs attempt (software) or fall through to MediaRecorder
         }
       }
-
-      onProgress(99, "Menyusun file MP4 presisi...");
-      await videoEncoder.flush();
-      if (encoderErr) throw encoderErr;
-      videoEncoder.close();
-      audioEncoder.close();
-      muxer.finalize();
-      cleanupExportVideos();
-
-      const blob = new Blob([target.buffer], { type: "video/mp4" });
-      return { blob, ext: "mp4" };
-    } catch (webCodecsErr) {
-      console.warn("[export] WebCodecs failed, falling back to MediaRecorder:", webCodecsErr);
-      try {
-        videoEncoder?.close();
-      } catch {
-        // ignore
-      }
-      try {
-        audioEncoder?.close();
-      } catch {
-        // ignore
-      }
-      // Fall through cleanly to MediaRecorder fallback if WebCodecs fails on this device
     }
   }
 

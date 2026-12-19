@@ -178,11 +178,16 @@ export function CharacterThumbCanvas({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    const dpr = Math.min(2, Math.max(2, window.devicePixelRatio || 1));
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+
     let rafId = 0;
     const start = performance.now();
 
     const drawFrame = (now: number) => {
       const t = animate ? (now - start) / 1000 : 0.35;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
 
       if (variant === "blueprint") {
@@ -253,7 +258,7 @@ export function CharacterThumbCanvas({
     };
   }, [character, animate, pose, width, height, variant]);
 
-  return <canvas ref={canvasRef} width={width} height={height} className={className} />;
+  return <canvas ref={canvasRef} width={width * 2} height={height * 2} className={className} />;
 }
 
 interface CharacterPickerModalProps {

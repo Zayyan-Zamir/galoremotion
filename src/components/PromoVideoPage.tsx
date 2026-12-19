@@ -440,6 +440,7 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
       // Primary path: deterministic frame-by-frame WebCodecs + mp4-muxer + OfflineAudioContext
       // Immune to tab switching, CPU jitter, or real-time captureStream frame drops.
       let supportedVideoCodec: string | null = null;
+      let supportedVideoConfig: VideoEncoderConfig | null = null;
       let audioSupported = false;
 
       if (
@@ -456,22 +457,28 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
           "avc1.4d0029",
           "avc1.420028",
         ];
-        for (const codec of videoCandidates) {
-          try {
-            const support = await VideoEncoder.isConfigSupported({
+        for (const preferRealtime of [true, false]) {
+          for (const codec of videoCandidates) {
+            const candidate: VideoEncoderConfig = {
               codec,
               width: 1080,
               height: 1920,
               bitrate: 6_000_000,
               framerate: FPS,
-            });
-            if (support.supported) {
-              supportedVideoCodec = codec;
-              break;
+              ...(preferRealtime ? { latencyMode: "realtime" as LatencyMode } : {}),
+            };
+            try {
+              const support = await VideoEncoder.isConfigSupported(candidate);
+              if (support.supported) {
+                supportedVideoCodec = codec;
+                supportedVideoConfig = support.config ?? candidate;
+                break;
+              }
+            } catch {
+              // continue checking next profile
             }
-          } catch {
-            // continue checking next profile
           }
+          if (supportedVideoConfig) break;
         }
         try {
           const audioSupport = await AudioEncoder.isConfigSupported({
@@ -517,21 +524,39 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
         let encoderErr: Error | null = null;
 
         const videoEncoder = new VideoEncoder({
-          output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+          output: (chunk, meta) => {
+            try {
+              muxer.addVideoChunk(chunk, meta);
+            } catch (muxErr) {
+              if (!encoderErr) {
+                encoderErr = muxErr instanceof Error ? muxErr : new Error("Gagal menyusun chunk video MP4.");
+              }
+            }
+          },
           error: (err) => {
             encoderErr = err instanceof Error ? err : new Error("VideoEncoder gagal merender frame.");
           },
         });
-        videoEncoder.configure({
-          codec: supportedVideoCodec,
-          width: 1080,
-          height: 1920,
-          bitrate: 6_000_000,
-          framerate: FPS,
-        });
+        videoEncoder.configure(
+          supportedVideoConfig ?? {
+            codec: supportedVideoCodec,
+            width: 1080,
+            height: 1920,
+            bitrate: 6_000_000,
+            framerate: FPS,
+          }
+        );
 
         const audioEncoder = new AudioEncoder({
-          output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+          output: (chunk, meta) => {
+            try {
+              muxer.addAudioChunk(chunk, meta);
+            } catch (muxErr) {
+              if (!encoderErr) {
+                encoderErr = muxErr instanceof Error ? muxErr : new Error("Gagal menyusun chunk audio MP4.");
+              }
+            }
+          },
           error: (err) => {
             encoderErr = err instanceof Error ? err : new Error("AudioEncoder gagal memproses audio.");
           },
@@ -571,6 +596,9 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
         const frameDurUs = Math.round(1_000_000 / FPS);
         for (let frameIdx = 0; frameIdx < TOTAL_FRAMES; frameIdx++) {
           if (encoderErr) throw encoderErr;
+          if (videoEncoder.state !== "configured") {
+            throw new Error(`VideoEncoder berhenti (state: ${videoEncoder.state}).`);
+          }
 
           const tSec = frameIdx / FPS;
           renderPromoVideoFrame(ctx, 1080, 1920, tSec, config);
@@ -582,8 +610,22 @@ export function PromoVideoPage({ onBackBeranda }: PromoVideoPageProps) {
           videoEncoder.encode(vf, { keyFrame: frameIdx % (FPS * 2) === 0 });
           vf.close();
 
-          while (videoEncoder.encodeQueueSize > 8) {
-            await new Promise((r) => setTimeout(r, 4));
+          if (videoEncoder.encodeQueueSize > 16) {
+            let lastQueue = videoEncoder.encodeQueueSize;
+            let lastProgressMs = performance.now();
+            while (videoEncoder.encodeQueueSize > 8) {
+              if (encoderErr) throw encoderErr;
+              if (videoEncoder.state !== "configured") {
+                throw new Error(`VideoEncoder berhenti (state: ${videoEncoder.state}).`);
+              }
+              await new Promise((r) => setTimeout(r, 12));
+              if (videoEncoder.encodeQueueSize < lastQueue) {
+                lastQueue = videoEncoder.encodeQueueSize;
+                lastProgressMs = performance.now();
+              } else if (performance.now() - lastProgressMs >= 6000) {
+                throw new Error("VideoEncoder macet saat merender frame.");
+              }
+            }
           }
 
           if (frameIdx % 3 === 0 || frameIdx === TOTAL_FRAMES - 1) {
