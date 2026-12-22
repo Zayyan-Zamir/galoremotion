@@ -3043,6 +3043,110 @@ async function createServer() {
     return `${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
   }
 
+  function parseMonoPcmWavInfo(wavBuf: Buffer): { sampleRate: number; dataOffset: number; dataSize: number } | null {
+    if (wavBuf.length < 46) return null;
+    if (wavBuf.toString("ascii", 0, 4) !== "RIFF" || wavBuf.toString("ascii", 8, 12) !== "WAVE") {
+      return null;
+    }
+    const audioFormat = wavBuf.readUInt16LE(20);
+    const numChannels = wavBuf.readUInt16LE(22);
+    const sampleRate = wavBuf.readUInt32LE(24);
+    const bitsPerSample = wavBuf.readUInt16LE(34);
+    if (audioFormat !== 1 || numChannels !== 1 || bitsPerSample !== 16 || sampleRate < 4000) {
+      return null;
+    }
+    let offset = 12;
+    while (offset + 8 <= wavBuf.length) {
+      const chunkId = wavBuf.toString("ascii", offset, offset + 4);
+      const chunkSize = wavBuf.readUInt32LE(offset + 4);
+      if (chunkId === "data") {
+        const dataOffset = offset + 8;
+        const dataSize = Math.min(chunkSize, wavBuf.length - dataOffset);
+        return dataSize > 0 ? { sampleRate, dataOffset, dataSize } : null;
+      }
+      offset += 8 + chunkSize + (chunkSize % 2);
+    }
+    return null;
+  }
+
+  function sliceMonoPcmWavByRange(
+    wavBuf: Buffer,
+    info: { sampleRate: number; dataOffset: number; dataSize: number },
+    startSec: number,
+    endSec: number
+  ): string | null {
+    const maxSamples = Math.floor(info.dataSize / 2);
+    const startSample = Math.max(0, Math.min(maxSamples - 1, Math.floor(startSec * info.sampleRate)));
+    const endSample = Math.max(startSample + 1, Math.min(maxSamples, Math.ceil(endSec * info.sampleRate)));
+    const byteStart = info.dataOffset + startSample * 2;
+    const byteEnd = Math.min(info.dataOffset + info.dataSize, info.dataOffset + endSample * 2);
+    if (byteEnd <= byteStart) return null;
+    return buildPcm16MonoWav(wavBuf.subarray(byteStart, byteEnd), info.sampleRate).toString("base64");
+  }
+
+  function cleanClipTranscript(raw: string): string {
+    return raw
+      .replace(/\[\d{1,2}:\d{2}(?::\d{2})?(?:\s*[-–]\s*\d{1,2}:\d{2}(?::\d{2})?)?\]/g, " ")
+      .replace(/^\s*(?:transkrip|teks|ucapan)\s*:\s*/i, "")
+      .replace(/^["'“”]+|["'“”]+$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  async function mapWithConcurrency<T, R>(
+    items: T[],
+    concurrency: number,
+    worker: (item: T, index: number) => Promise<R>
+  ): Promise<R[]> {
+    const results = new Array<R>(items.length);
+    let nextIdx = 0;
+    const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+      while (true) {
+        const idx = nextIdx++;
+        if (idx >= items.length) break;
+        results[idx] = await worker(items[idx], idx);
+      }
+    });
+    await Promise.all(workers);
+    return results;
+  }
+
+  async function transcribeSingleClipWithRetry(
+    clipBase64: string,
+    contextLine: string
+  ): Promise<string> {
+    const prompt = [
+      "Transkripsikan ucapan berbahasa Indonesia dalam potongan audio ini secara akurat kata demi kata.",
+      "Pertahankan istilah Islami/Arab/Inggris dengan ejaan Latin yang rapi.",
+      "Tulis HANYA teks ucapannya saja tanpa tanda waktu, tanpa nomor, tanpa tanda kutip, dan tanpa penjelasan tambahan.",
+      "Jika potongan ini hanya diam, napas, atau musik tanpa ucapan manusia, balas kosong.",
+      contextLine,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const inter = await ttsAi.interactions.create({
+          model: "gemini-3.5-transcribe",
+          input: [
+            { type: "audio", data: clipBase64, mime_type: "audio/wav" },
+            { type: "text", text: prompt },
+          ],
+          store: false,
+        });
+        return cleanClipTranscript(inter.output_text || "");
+      } catch (err) {
+        lastErr = err;
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 650));
+        }
+      }
+    }
+    throw lastErr;
+  }
+
   function validateTranscribeRequest(req: Request, res: Response) {
     const {
       audioBase64 = "",
@@ -3055,6 +3159,7 @@ async function createServer() {
       styleTagline = "",
       characterMode = "none",
       characterName = "",
+      segments,
     } = req.body ?? {};
 
     const cleanBase64 =
@@ -3085,11 +3190,38 @@ async function createServer() {
       "audio/flac",
     ]);
     const safeMime = ALLOWED_AUDIO_MIMES.has(rawMime) ? rawMime : "audio/wav";
+    const totalDur = Math.max(2, Math.min(240, Number(durationSec) || 30));
+
+    let validSegments: Array<{ startSec: number; endSec: number }> | null = null;
+    if (Array.isArray(segments) && segments.length > 0 && segments.length <= 80) {
+      const normalized: Array<{ startSec: number; endSec: number }> = [];
+      let prevEnd = 0;
+      for (const s of segments) {
+        const startSec = Number(s?.startSec);
+        const endSec = Number(s?.endSec);
+        if (
+          !Number.isFinite(startSec) ||
+          !Number.isFinite(endSec) ||
+          endSec <= startSec + 0.3 ||
+          startSec < prevEnd - 0.05 ||
+          endSec > totalDur + 0.5
+        ) {
+          normalized.length = 0;
+          break;
+        }
+        normalized.push({
+          startSec: Math.round(Math.max(0, startSec) * 1000) / 1000,
+          endSec: Math.round(Math.min(totalDur, endSec) * 1000) / 1000,
+        });
+        prevEnd = endSec;
+      }
+      if (normalized.length > 0) validSegments = normalized;
+    }
 
     return {
       cleanBase64,
       safeMime,
-      totalDur: Math.max(2, Math.min(240, Number(durationSec) || 30)),
+      totalDur,
       safePace: pace === "cepat" || pace === "santai" ? (pace as "cepat" | "santai") : ("normal" as const),
       contextNote: typeof contextNote === "string" ? contextNote.trim().slice(0, 300) : "",
       goal: typeof goal === "string" ? goal : "Motivasi & Refleksi",
@@ -3097,6 +3229,7 @@ async function createServer() {
       styleTagline: typeof styleTagline === "string" ? styleTagline : "",
       characterMode: characterMode === "preset" || characterMode === "auto" ? characterMode : "none",
       characterName: typeof characterName === "string" ? characterName : "",
+      segments: validSegments,
     };
   }
 
@@ -3115,7 +3248,240 @@ async function createServer() {
       styleTagline,
       characterMode,
       characterName,
+      segments,
     } = input;
+
+    const noteLine = contextNote ? `Konteks tambahan dari kreator: ${contextNote}` : "";
+    const charNote =
+      characterMode === "preset" && characterName
+        ? `Gunakan karakter faceless aktif "${characterName}" dalam arahan visualAction.`
+        : characterMode === "auto"
+          ? "Boleh memakai metafora benda atau figur siluet faceless tanpa wajah."
+          : "Gunakan metafora benda nyata & ilustrasi 2D (tanpa wajah manusia).";
+
+    // EXACT SYNC MODE: Browser already cut at real waveform pauses → transcribe EACH scene clip directly!
+    // Guarantees scene #k's narasi matches scene #k's exact WAV audio bytes 100% with zero drift.
+    if (segments && segments.length > 0 && (safeMime === "audio/wav" || safeMime === "audio/x-wav")) {
+      const wavBuf = Buffer.from(cleanBase64, "base64");
+      const wavInfo = parseMonoPcmWavInfo(wavBuf);
+
+      if (wavInfo) {
+        onProgress?.(`Mentranskrip ${segments.length} potongan audio (sinkron pas)...`);
+        let doneCount = 0;
+
+        const clipTexts = await mapWithConcurrency(segments, 5, async (seg) => {
+          const clipBase64 = sliceMonoPcmWavByRange(wavBuf, wavInfo, seg.startSec, seg.endSec);
+          const text = clipBase64 ? await transcribeSingleClipWithRetry(clipBase64, noteLine) : "";
+          doneCount += 1;
+          onProgress?.(`Transkrip sinkron ${doneCount}/${segments.length} scene...`);
+          return text;
+        });
+
+        const hasAnySpeech = clipTexts.some((t) => t.trim().length > 0);
+        if (!hasAnySpeech) {
+          const err = new Error(
+            "Suara tidak terdeteksi pada audio ini. Pastikan audio mengandung ucapan yang jelas."
+          ) as Error & { statusCode?: number };
+          err.statusCode = 422;
+          throw err;
+        }
+
+        const fullTranscript = clipTexts
+          .map((t, i) => `[${formatMmSs(segments[i].startSec)}] ${t || "(jeda/musik)"}`)
+          .join("\n");
+
+        onProgress?.(`Membuat judul & arahan visual untuk ${segments.length} scene...`);
+
+        const lockedSummary = segments
+          .map((seg, i) => {
+            const dur = (seg.endSec - seg.startSec).toFixed(2);
+            const txt = clipTexts[i] || "(jeda hening / musik latar tanpa ucapan)";
+            return `#${i + 1} (${dur}s): ${txt}`;
+          })
+          .join("\n");
+
+        const dirSystem = [
+          "Kamu adalah sutradara storyboard video pendek berbahasa Indonesia untuk Galore Motion.",
+          `Pengguna mengunggah audio asli yang SUDAH dipotong menjadi tepat ${segments.length} scene.`,
+          "Tugasmu: buatkan arahan visual, headline, dan SEO untuk SETIAP scene (#1 sampai #" + segments.length + ").",
+          "ATURAN WAJIB:",
+          `1. Kembalikan TEPAT ${segments.length} item di array scenes sesuai urutan nomor scene (sceneNumber 1..${segments.length}).`,
+          "2. `headline` singkat 2-5 kata yang memikat dan relevan dengan ucapan scene tersebut.",
+          "3. `visualAction` berupa 1 kalimat ringkas konkret metafora visual 2D/3D (tanpa mata, hidung, mulut).",
+          "4. `emphasis` adalah 1 kata kunci terpenting dari ucapan scene tersebut (atau kosong jika jeda/musik).",
+          "5. " + charNote,
+        ].join("\n");
+
+        const dirPrompt = [
+          `Total durasi audio: ${totalDur.toFixed(2)} detik`,
+          `Tujuan/kategori: ${goal}`,
+          styleName ? `Gaya visual: ${styleName} (${styleTagline || ""})` : "",
+          noteLine,
+          "",
+          "DAFTAR SCENE & TRANSKRIP ASLI (SUDAH TERKUNCI, JANGAN DIUBAH):",
+          lockedSummary,
+        ]
+          .filter(Boolean)
+          .join("\n");
+
+        const dirInteraction = await ai.interactions.create({
+          model: "gemini-helium",
+          system_instruction: dirSystem,
+          input: dirPrompt,
+          generation_config: { thinking_level: "low" },
+          store: false,
+          response_format: {
+            type: "text",
+            mime_type: "application/json",
+            schema: {
+              type: "object",
+              properties: {
+                suggestedTitle: { type: "string" },
+                seo: {
+                  type: "object",
+                  properties: {
+                    title: { type: "string" },
+                    description: { type: "string" },
+                    short: { type: "string" },
+                    tags: { type: "array", items: { type: "string" } },
+                    hashtags: { type: "array", items: { type: "string" } },
+                  },
+                  required: ["title", "description", "short", "tags", "hashtags"],
+                },
+                scenes: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      sceneNumber: { type: "integer" },
+                      headline: { type: "string" },
+                      emphasis: { type: "string" },
+                      visualAction: { type: "string" },
+                      camera: {
+                        type: "string",
+                        enum: ["push", "pull", "pan-left", "pan-right", "tilt-up", "tilt-down", "orbit", "crash", "handheld"],
+                      },
+                      motionPreset: {
+                        type: "string",
+                        enum: ["kinetic_type", "flowchart", "stat_counter", "split_compare", "checklist", "quote_callout", "chat_bubble"],
+                      },
+                      illustration2d: {
+                        type: "string",
+                        enum: [
+                          "auto",
+                          "none",
+                          "cat_box",
+                          "cozy_bed",
+                          "note_question",
+                          "stress_corner",
+                          "shield_wall",
+                          "heat_warm",
+                          "laptop_tabs",
+                          "clock_timer",
+                          "coffee_steam",
+                          "chart_growth",
+                          "lightbulb_idea",
+                          "brain_focus",
+                          "phone_viral",
+                          "money_save",
+                          "rocket_boost",
+                          "science_flask",
+                          "megaphone_cta",
+                          "heart_care",
+                          "book_story",
+                        ],
+                      },
+                      sceneMood: { type: "string", enum: ["paper", "dusk", "night"] },
+                      statValue: { type: "string" },
+                      statLabel: { type: "string" },
+                      bullets: { type: "array", items: { type: "string" } },
+                    },
+                    required: [
+                      "sceneNumber",
+                      "headline",
+                      "emphasis",
+                      "visualAction",
+                      "camera",
+                      "motionPreset",
+                      "illustration2d",
+                      "sceneMood",
+                    ],
+                  },
+                },
+              },
+              required: ["suggestedTitle", "seo", "scenes"],
+            },
+          },
+        });
+
+        const parsedDir = safeParseModelJson<{
+          suggestedTitle?: string;
+          seo?: {
+            title?: string;
+            description?: string;
+            short?: string;
+            tags?: string[];
+            hashtags?: string[];
+          };
+          scenes?: Array<Record<string, unknown>>;
+        }>(dirInteraction.output_text || "{}");
+
+        const dirScenes = Array.isArray(parsedDir.scenes) ? parsedDir.scenes : [];
+        const byNum = new Map<number, Record<string, unknown>>();
+        dirScenes.forEach((sc, idx) => {
+          const n = Number(sc?.sceneNumber);
+          byNum.set(Number.isFinite(n) && n >= 1 ? Math.round(n) : idx + 1, sc);
+        });
+
+        const lockedScenes = segments.map((seg, idx) => {
+          const meta = byNum.get(idx + 1) || dirScenes[idx] || {};
+          const verbatim = clipTexts[idx] || "";
+          const fallbackHeadline = verbatim
+            ? verbatim.split(/\s+/).slice(0, 4).join(" ")
+            : idx === 0
+              ? "Intro"
+              : "Jeda";
+          return {
+            startSec: Math.round(seg.startSec * 1000) / 1000,
+            endSec: Math.round(seg.endSec * 1000) / 1000,
+            headline: String(meta?.headline || fallbackHeadline).trim().slice(0, 80),
+            narasi: verbatim,
+            emphasis: String(meta?.emphasis || "").trim().slice(0, 32),
+            visualAction: String(meta?.visualAction || "").trim(),
+            camera: String(meta?.camera || "push"),
+            motionPreset: String(meta?.motionPreset || "kinetic_type"),
+            illustration2d: String(meta?.illustration2d || "auto"),
+            sceneMood:
+              meta?.sceneMood === "paper" || meta?.sceneMood === "dusk" || meta?.sceneMood === "night"
+                ? meta.sceneMood
+                : "paper",
+            statValue: String(meta?.statValue || "").trim().slice(0, 20),
+            statLabel: String(meta?.statLabel || "").trim().slice(0, 48),
+            bullets: Array.isArray(meta?.bullets)
+              ? meta.bullets.map((b) => String(b).trim()).filter(Boolean).slice(0, 4)
+              : [],
+          };
+        });
+
+        return {
+          suggestedTitle: String(parsedDir.suggestedTitle || "").trim().slice(0, 64),
+          transcript: fullTranscript,
+          syncedPerClip: true,
+          seo: {
+            title: String(parsedDir.seo?.title || "").trim().slice(0, 75),
+            description: String(parsedDir.seo?.description || "").trim(),
+            short: String(parsedDir.seo?.short || "").trim().slice(0, 160),
+            tags: Array.isArray(parsedDir.seo?.tags)
+              ? parsedDir.seo.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12)
+              : [],
+            hashtags: Array.isArray(parsedDir.seo?.hashtags)
+              ? parsedDir.seo.hashtags.map((t) => String(t).trim()).filter(Boolean).slice(0, 10)
+              : [],
+          },
+          scenes: lockedScenes,
+        };
+      }
+    }
 
     const paceRule =
       safePace === "cepat"
@@ -3131,9 +3497,7 @@ async function createServer() {
           ? Math.max(2, Math.round(totalDur / 6.5))
           : Math.max(2, Math.round(totalDur / 4.8));
 
-    const noteLine = contextNote ? `Konteks tambahan dari kreator: ${contextNote}` : "";
-
-    // Step 1: Parallel chunked transcription via gemini-3.5-transcribe (cuts 3-min audio latency ~3x!)
+    // Legacy fallback: Parallel chunked transcription via gemini-3.5-transcribe
     const wavChunks =
       safeMime === "audio/wav" || safeMime === "audio/x-wav"
         ? sliceMonoPcmWavIntoChunks(Buffer.from(cleanBase64, "base64"), 55)
@@ -3216,12 +3580,6 @@ async function createServer() {
 
     // Step 2: Fast structured scene segmentation + SEO via gemini-helium with thinking_level: "low"
     onProgress?.("Merapikan transkrip & membagi scene otomatis...");
-    const charNote =
-      characterMode === "preset" && characterName
-        ? `Gunakan karakter faceless aktif "${characterName}" dalam arahan visualAction.`
-        : characterMode === "auto"
-          ? "Boleh memakai metafora benda atau figur siluet faceless tanpa wajah."
-          : "Gunakan metafora benda nyata & ilustrasi 2D (tanpa wajah manusia).";
 
     const segmentSystem = [
       "Kamu adalah sutradara storyboard video pendek berbahasa Indonesia untuk Galore Motion.",

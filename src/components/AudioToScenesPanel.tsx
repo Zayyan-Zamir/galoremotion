@@ -19,6 +19,7 @@ import {
   decodeMediaBlobToAudioBuffer,
   encodeAudioBufferToCompactWavBase64,
   findSilenceCutSec,
+  segmentAudioBufferAtPauses,
   sliceAudioBufferToWavDataUrl,
 } from "../engine/audioEngine";
 import {
@@ -56,6 +57,7 @@ interface TranscribeSceneResponse {
 interface TranscribeApiResponse {
   suggestedTitle?: string;
   transcript?: string;
+  syncedPerClip?: boolean;
   seo?: VideoSeoMetadata;
   scenes?: TranscribeSceneResponse[];
 }
@@ -226,13 +228,16 @@ export function AudioToScenesPanel({
     setProgressLabel("Mengompres audio agar proses cepat...");
 
     try {
+      setProgressLabel("Mendeteksi jeda napas di gelombang suara...");
+      const plannedSegments = segmentAudioBufferAtPauses(audioBuffer, trimStart, trimEnd, pace);
+
       // 12kHz mono keeps 100% speech clarity (up to 6kHz) while cutting 3-min upload size ~25%
       const compact = encodeAudioBufferToCompactWavBase64(audioBuffer, trimStart, trimEnd, 12000);
       if (compact.base64.length > 13_500_000) {
         throw new Error("Ukuran audio masih terlalu besar. Persingkat potongan durasi lalu coba lagi.");
       }
 
-      setProgressLabel("Mengunggah audio & memulai transkrip...");
+      setProgressLabel(`Mengunggah audio (${plannedSegments.length} potongan pas jeda napas)...`);
       const startRes = await postJson<{ jobId: string; status: string; progressText?: string }>(
         "/api/gemini/transcribe/start",
         {
@@ -240,6 +245,7 @@ export function AudioToScenesPanel({
           mimeType: compact.mimeType,
           durationSec: compact.durationSec,
           pace,
+          segments: plannedSegments,
           contextNote: contextNote.trim(),
           goal: project.goal || "Motivasi & Refleksi",
           styleName: activeStyle.name,
@@ -303,24 +309,30 @@ export function AudioToScenesPanel({
         throw new Error("Tidak ada scene yang dihasilkan dari audio ini.");
       }
 
-      setProgressLabel("Memotong audio asli pas di jeda napas...");
+      setProgressLabel("Memotong audio asli sesuai naskah yang terkunci...");
 
-      // Compute refined cut points snapped to quiet pauses inside the ORIGINAL full-quality AudioBuffer
+      // Use exact locked boundaries when server transcribed per-clip (zero drift!)
       const absStart = trimStart;
       const absEnd = trimEnd;
       const boundaries: number[] = [absStart];
 
-      for (let i = 0; i < rawScenes.length - 1; i++) {
-        const approxAbs = absStart + rawScenes[i].endSec;
-        const prevCut = boundaries[i];
-        const minAllowed = prevCut + 1.2;
-        const remainingCount = rawScenes.length - 1 - i;
-        const maxAllowed = absEnd - remainingCount * 1.2;
-        if (maxAllowed <= minAllowed) {
-          boundaries.push(Math.min(absEnd, minAllowed));
-        } else {
-          const snapped = findSilenceCutSec(audioBuffer, approxAbs, minAllowed, maxAllowed);
-          boundaries.push(snapped);
+      if (res.syncedPerClip && rawScenes.length === plannedSegments.length) {
+        for (let i = 0; i < plannedSegments.length - 1; i++) {
+          boundaries.push(Math.min(absEnd, absStart + plannedSegments[i].endSec));
+        }
+      } else {
+        for (let i = 0; i < rawScenes.length - 1; i++) {
+          const approxAbs = absStart + rawScenes[i].endSec;
+          const prevCut = boundaries[i];
+          const minAllowed = prevCut + 1.2;
+          const remainingCount = rawScenes.length - 1 - i;
+          const maxAllowed = absEnd - remainingCount * 1.2;
+          if (maxAllowed <= minAllowed) {
+            boundaries.push(Math.min(absEnd, minAllowed));
+          } else {
+            const snapped = findSilenceCutSec(audioBuffer, approxAbs, minAllowed, maxAllowed);
+            boundaries.push(snapped);
+          }
         }
       }
       boundaries.push(absEnd);
@@ -330,6 +342,7 @@ export function AudioToScenesPanel({
         const sc = rawScenes[i];
         const segStart = boundaries[i];
         const segEnd = boundaries[i + 1];
+        const exactDur = Math.max(1.0, Math.round((segEnd - segStart) * 100) / 100);
         const { dataUrl, durationSec } = await sliceAudioBufferToWavDataUrl(
           audioBuffer,
           segStart,
@@ -351,7 +364,7 @@ export function AudioToScenesPanel({
           statLabel: sc.statLabel || "",
           bullets: Array.isArray(sc.bullets) ? sc.bullets : [],
           photoIndex: -1,
-          durationSec: Math.max(1.5, Math.round((segEnd - segStart) * 10) / 10 || durationSec),
+          durationSec: exactDur || durationSec,
           audioDataUrl: dataUrl,
           audioSource: "upload",
         });

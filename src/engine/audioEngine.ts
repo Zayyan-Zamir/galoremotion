@@ -67,6 +67,160 @@ export function findSilenceCutSec(
   return bestSec;
 }
 
+export interface AudioSegmentRange {
+  /** Offset in seconds relative to trimStart (0..selectedDuration) */
+  startSec: number;
+  /** Offset in seconds relative to trimStart (0..selectedDuration) */
+  endSec: number;
+}
+
+/**
+ * Computes exact scene cut boundaries directly from the real audio waveform BEFORE transcription.
+ * Uses a 25ms RMS envelope + dynamic percentile floor so it works on both clean podcasts and
+ * dakwah clips with soft background audio, cutting at real breath pauses rather than mid-word.
+ */
+export function segmentAudioBufferAtPauses(
+  buffer: AudioBuffer,
+  trimStart = 0,
+  trimEnd = buffer.duration,
+  pace: "cepat" | "normal" | "santai" = "santai"
+): AudioSegmentRange[] {
+  const safeStart = Math.max(0, Math.min(buffer.duration - 0.5, trimStart));
+  const safeEnd = Math.max(safeStart + 0.5, Math.min(buffer.duration, trimEnd));
+  const totalDur = safeEnd - safeStart;
+
+  const cfg =
+    pace === "cepat"
+      ? { minDur: 2.6, idealDur: 4.0, maxDur: 5.5 }
+      : pace === "normal"
+        ? { minDur: 3.6, idealDur: 5.4, maxDur: 7.5 }
+        : { minDur: 4.8, idealDur: 7.0, maxDur: 9.8 };
+
+  if (totalDur <= cfg.maxDur) {
+    return [{ startSec: 0, endSec: Math.round(totalDur * 1000) / 1000 }];
+  }
+
+  const sampleRate = Math.max(8000, buffer.sampleRate || 44100);
+  const numCh = Math.max(1, buffer.numberOfChannels || 1);
+  const channels: Float32Array[] = [];
+  for (let c = 0; c < numCh; c++) channels.push(buffer.getChannelData(c));
+
+  const frameSec = 0.025; // 25ms frame resolution
+  const frameSamples = Math.max(1, Math.floor(sampleRate * frameSec));
+  const startSample = Math.floor(safeStart * sampleRate);
+  const endSample = Math.min(buffer.length, Math.ceil(safeEnd * sampleRate));
+  const totalSamples = Math.max(1, endSample - startSample);
+  const numFrames = Math.max(1, Math.floor(totalSamples / frameSamples));
+
+  const rms = new Float32Array(numFrames);
+  for (let f = 0; f < numFrames; f++) {
+    const base = startSample + f * frameSamples;
+    let sumSq = 0;
+    let count = 0;
+    const step = numCh > 1 ? 2 : 1;
+    for (let i = 0; i < frameSamples; i += step) {
+      let s = 0;
+      const idx = base + i;
+      for (let c = 0; c < numCh; c++) s += channels[c][idx] ?? 0;
+      s /= numCh;
+      sumSq += s * s;
+      count++;
+    }
+    rms[f] = count > 0 ? Math.sqrt(sumSq / count) : 0;
+  }
+
+  // Smooth lightly over 3 frames (75ms) to suppress single consonants/clicks
+  const smooth = new Float32Array(numFrames);
+  for (let f = 0; f < numFrames; f++) {
+    const a = rms[Math.max(0, f - 1)];
+    const b = rms[f];
+    const c = rms[Math.min(numFrames - 1, f + 1)];
+    smooth[f] = (a + b + c) / 3;
+  }
+
+  // Dynamic percentile energy reference (works with or without quiet background music)
+  const sampleStride = Math.max(1, Math.floor(numFrames / 400));
+  const sampled: number[] = [];
+  for (let f = 0; f < numFrames; f += sampleStride) sampled.push(smooth[f]);
+  sampled.sort((a, b) => a - b);
+  const p15 = sampled[Math.floor(sampled.length * 0.15)] ?? 0;
+  const p85 = sampled[Math.floor(sampled.length * 0.85)] ?? 0.05;
+  const dynRange = Math.max(0.005, p85 - p15);
+  const pauseThreshold = p15 + dynRange * 0.22;
+
+  const segments: AudioSegmentRange[] = [];
+  let cursor = 0;
+
+  while (totalDur - cursor > cfg.maxDur) {
+    const remaining = totalDur - cursor;
+    // Avoid leaving a tiny leftover stub (< minDur) at the end
+    const searchMin = cursor + cfg.minDur;
+    const searchMax = Math.min(totalDur - cfg.minDur * 0.85, cursor + cfg.maxDur);
+    if (searchMax <= searchMin) break;
+
+    const ideal = Math.min(searchMax, Math.max(searchMin, cursor + cfg.idealDur));
+    const fStart = Math.max(1, Math.floor(searchMin / frameSec));
+    const fEnd = Math.min(numFrames - 2, Math.ceil(searchMax / frameSec));
+
+    let bestFrame = Math.round(ideal / frameSec);
+    let bestScore = Number.NEGATIVE_INFINITY;
+
+    for (let f = fStart; f <= fEnd; f++) {
+      const t = f * frameSec;
+      const energy = smooth[f];
+      const normEnergy = Math.max(0, Math.min(1, (energy - p15) / dynRange));
+
+      // Count how wide this quiet dip is (real breath pauses last >= 100-250ms)
+      let quietWidth = 0;
+      if (energy <= pauseThreshold) {
+        quietWidth = 1;
+        for (let k = f - 1; k >= Math.max(0, f - 10) && smooth[k] <= pauseThreshold * 1.15; k--) {
+          quietWidth++;
+        }
+        for (let k = f + 1; k < Math.min(numFrames, f + 10) && smooth[k] <= pauseThreshold * 1.15; k++) {
+          quietWidth++;
+        }
+      }
+
+      const silenceScore = 1 - normEnergy; // Higher = quieter
+      const pauseBonus = Math.min(0.65, quietWidth * 0.06);
+      const distPenalty = Math.abs(t - ideal) / Math.max(1, cfg.maxDur - cfg.minDur) * 0.42;
+      const score = silenceScore + pauseBonus - distPenalty;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestFrame = f;
+      }
+    }
+
+    // Refine inside the winning quiet pause to its exact minimum
+    let cutFrame = bestFrame;
+    let localMin = smooth[bestFrame];
+    for (let k = Math.max(fStart, bestFrame - 3); k <= Math.min(fEnd, bestFrame + 3); k++) {
+      if (smooth[k] < localMin) {
+        localMin = smooth[k];
+        cutFrame = k;
+      }
+    }
+
+    const cutSec = Math.round(cutFrame * frameSec * 1000) / 1000;
+    if (cutSec <= cursor + 1.0 || remaining - (cutSec - cursor) < 1.0) break;
+
+    segments.push({
+      startSec: Math.round(cursor * 1000) / 1000,
+      endSec: cutSec,
+    });
+    cursor = cutSec;
+  }
+
+  segments.push({
+    startSec: Math.round(cursor * 1000) / 1000,
+    endSec: Math.round(totalDur * 1000) / 1000,
+  });
+
+  return segments;
+}
+
 function writeWavString(view: DataView, offset: number, str: string) {
   for (let i = 0; i < str.length; i++) {
     view.setUint8(offset + i, str.charCodeAt(i));
