@@ -2850,7 +2850,7 @@ async function createServer() {
   const app = express();
   app.use(
     express.json({
-      limit: "10mb",
+      limit: "16mb",
       verify: (req, _res, buf) => {
         (req as Request & { rawBody?: Buffer }).rawBody = buf;
       },
@@ -2935,6 +2935,345 @@ async function createServer() {
           }))
         : [];
       res.json({ ideas });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 1b. Transcribe user-uploaded audio (dakwah, podcast, voiceover) & segment into scenes
+  app.post("/api/gemini/transcribe", async (req: Request, res: Response) => {
+    try {
+      const {
+        audioBase64 = "",
+        mimeType = "audio/wav",
+        durationSec = 0,
+        pace = "normal",
+        contextNote = "",
+        goal = "Motivasi & Refleksi",
+        styleName = "",
+        styleTagline = "",
+        characterMode = "none",
+        characterName = "",
+      } = req.body ?? {};
+
+      const cleanBase64 =
+        typeof audioBase64 === "string"
+          ? audioBase64.replace(/^data:audio\/[a-zA-Z0-9.+-]+;base64,/, "").trim()
+          : "";
+      if (!cleanBase64) {
+        res.status(400).json({ error: "Data audio kosong. Silakan pilih file audio/video terlebih dahulu." });
+        return;
+      }
+      if (cleanBase64.length > 14_000_000) {
+        res.status(413).json({
+          error: "Ukuran audio terlalu besar. Potong durasi audio maksimal 3 menit lalu coba lagi.",
+        });
+        return;
+      }
+
+      const rawMime = typeof mimeType === "string" ? mimeType.toLowerCase().trim() : "audio/wav";
+      const ALLOWED_AUDIO_MIMES = new Set([
+        "audio/wav",
+        "audio/x-wav",
+        "audio/mpeg",
+        "audio/mp3",
+        "audio/mp4",
+        "audio/m4a",
+        "audio/webm",
+        "audio/ogg",
+        "audio/flac",
+      ]);
+      const safeMime = ALLOWED_AUDIO_MIMES.has(rawMime) ? rawMime : "audio/wav";
+
+      const totalDur = Math.max(2, Math.min(240, Number(durationSec) || 30));
+      const safePace = pace === "cepat" || pace === "santai" ? pace : "normal";
+      const paceRule =
+        safePace === "cepat"
+          ? "Potong jadi scene cepat 3-4,5 detik per scene (cocok untuk TikTok/Reels enerjik)."
+          : safePace === "santai"
+            ? "Potong jadi scene tenang 5,5-8 detik per scene (cocok untuk dakwah, kajian, renungan, & podcast mendalam)."
+            : "Potong jadi scene seimbang 4-6 detik per scene mengikuti jeda kalimat alami pembicara.";
+
+      const approxScenes =
+        safePace === "cepat"
+          ? Math.max(2, Math.round(totalDur / 3.8))
+          : safePace === "santai"
+            ? Math.max(2, Math.round(totalDur / 6.5))
+            : Math.max(2, Math.round(totalDur / 4.8));
+
+      const noteLine =
+        typeof contextNote === "string" && contextNote.trim()
+          ? `Konteks tambahan dari kreator: ${contextNote.trim().slice(0, 300)}`
+          : "";
+
+      // Step 1: Verbatim timestamped transcription via gemini-3.5-transcribe (v1beta audioAi/ttsAi client)
+      const transcribePrompt = [
+        "Transkripsikan seluruh isi audio berbahasa Indonesia ini secara akurat kata demi kata (pertahankan istilah Islami/Arab/Inggris dengan ejaan Latin yang benar dan rapi).",
+        "Sertakan tanda waktu perkiraan per kalimat atau jeda napas dengan format [MM:SS - MM:SS] teks.",
+        noteLine,
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      const transcribeInteraction = await ttsAi.interactions.create({
+        model: "gemini-3.5-transcribe",
+        input: [
+          {
+            type: "audio",
+            data: cleanBase64,
+            mime_type: safeMime,
+          },
+          {
+            type: "text",
+            text: transcribePrompt,
+          },
+        ],
+        store: false,
+      });
+
+      const transcript = (transcribeInteraction.output_text || "").trim();
+      if (!transcript) {
+        res.status(422).json({
+          error: "Suara tidak terdeteksi pada audio ini. Pastikan audio mengandung ucapan yang jelas.",
+        });
+        return;
+      }
+
+      // Step 2: Segment transcript into storyboard scenes + SEO via gemini-helium Interactions API
+      const charNote =
+        characterMode === "preset" && characterName
+          ? `Gunakan karakter faceless aktif "${characterName}" dalam arahan visualAction.`
+          : characterMode === "auto"
+            ? "Boleh memakai metafora benda atau figur siluet faceless tanpa wajah."
+            : "Gunakan metafora benda nyata & ilustrasi 2D (tanpa wajah manusia).";
+
+      const segmentSystem = [
+        "Kamu adalah sutradara storyboard video pendek berbahasa Indonesia untuk Galore Motion.",
+        "Tugasmu: memecah transkrip audio asli (dakwah, podcast, kajian, atau voiceover) menjadi daftar scene animasi yang rapi.",
+        "ATURAN WAJIB:",
+        "1. Field `narasi` tiap scene WAJIB menggunakan kalimat ASLI dari transkrip secara berurutan tanpa memotong kata penting, tanpa menambah kalimat baru, dan tanpa menghapus isi audio.",
+        "2. `startSec` dan `endSec` harus monotonik, berurutan rapat mulai dari 0 sampai tepat durasi total audio (" +
+          totalDur.toFixed(2) +
+          " detik), dan selaras dengan tanda waktu serta proporsi jumlah kata di transkrip.",
+        "3. " + paceRule + " Target sekitar " + approxScenes + " scene (boleh ±2 scene agar potongan tepat di akhir kalimat).",
+        "4. `headline` singkat 2-5 kata yang memikat (bukan mengulang seluruh kalimat).",
+        "5. `visualAction` berupa 1 kalimat konkret metafora visual 2D/3D (tanpa mata, hidung, mulut) yang menggambarkan isi ucapan scene tersebut.",
+        "6. `emphasis` adalah 1 kata kunci terpenting dari `narasi` scene tersebut.",
+        "7. " + charNote,
+      ].join("\n");
+
+      const segmentPrompt = [
+        `Total durasi audio: ${totalDur.toFixed(2)} detik`,
+        `Tujuan/kategori: ${typeof goal === "string" ? goal : "Motivasi & Refleksi"}`,
+        styleName ? `Gaya visual: ${styleName} (${styleTagline || ""})` : "",
+        noteLine,
+        "",
+        "TRANSKRIP AUDIO (dengan tanda waktu):",
+        transcript,
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      const segmentInteraction = await ai.interactions.create({
+        model: "gemini-helium",
+        system_instruction: segmentSystem,
+        input: segmentPrompt,
+        store: false,
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: {
+            type: "object",
+            properties: {
+              suggestedTitle: { type: "string" },
+              seo: {
+                type: "object",
+                properties: {
+                  title: { type: "string" },
+                  description: { type: "string" },
+                  short: { type: "string" },
+                  tags: { type: "array", items: { type: "string" } },
+                  hashtags: { type: "array", items: { type: "string" } },
+                },
+                required: ["title", "description", "short", "tags", "hashtags"],
+              },
+              scenes: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    startSec: { type: "number" },
+                    endSec: { type: "number" },
+                    headline: { type: "string" },
+                    narasi: { type: "string" },
+                    emphasis: { type: "string" },
+                    visualAction: { type: "string" },
+                    camera: {
+                      type: "string",
+                      enum: ["push", "pull", "pan-left", "pan-right", "tilt-up", "tilt-down", "orbit", "crash", "handheld"],
+                    },
+                    motionPreset: {
+                      type: "string",
+                      enum: ["kinetic_type", "flowchart", "stat_counter", "split_compare", "checklist", "quote_callout", "chat_bubble"],
+                    },
+                    illustration2d: {
+                      type: "string",
+                      enum: [
+                        "auto",
+                        "none",
+                        "cat_box",
+                        "cozy_bed",
+                        "note_question",
+                        "stress_corner",
+                        "shield_wall",
+                        "heat_warm",
+                        "laptop_tabs",
+                        "clock_timer",
+                        "coffee_steam",
+                        "chart_growth",
+                        "lightbulb_idea",
+                        "brain_focus",
+                        "phone_viral",
+                        "money_save",
+                        "rocket_boost",
+                        "science_flask",
+                        "megaphone_cta",
+                        "heart_care",
+                        "book_story",
+                      ],
+                    },
+                    sceneMood: { type: "string", enum: ["paper", "dusk", "night"] },
+                    statValue: { type: "string" },
+                    statLabel: { type: "string" },
+                    bullets: { type: "array", items: { type: "string" } },
+                  },
+                  required: [
+                    "startSec",
+                    "endSec",
+                    "headline",
+                    "narasi",
+                    "emphasis",
+                    "visualAction",
+                    "camera",
+                    "motionPreset",
+                    "illustration2d",
+                    "sceneMood",
+                  ],
+                },
+              },
+            },
+            required: ["suggestedTitle", "seo", "scenes"],
+          },
+        },
+      });
+
+      const parsed = safeParseModelJson<{
+        suggestedTitle?: string;
+        seo?: {
+          title?: string;
+          description?: string;
+          short?: string;
+          tags?: string[];
+          hashtags?: string[];
+        };
+        scenes?: Array<Record<string, unknown>>;
+      }>(segmentInteraction.output_text || "{}");
+
+      const rawScenes = Array.isArray(parsed.scenes) ? parsed.scenes : [];
+      if (rawScenes.length === 0) {
+        res.status(422).json({
+          error: "Transkrip berhasil dibuat, tetapi gagal membagi menjadi scene. Coba ulangi proses.",
+        });
+        return;
+      }
+
+      // Normalize monotonic boundaries covering [0, totalDur]
+      const cleaned = rawScenes.slice(0, 60).map((item, idx) => ({
+        rawStart: Number(item?.startSec),
+        rawEnd: Number(item?.endSec),
+        headline: String(item?.headline || `Scene ${idx + 1}`).trim().slice(0, 80),
+        narasi: String(item?.narasi || "").trim(),
+        emphasis: String(item?.emphasis || "").trim().slice(0, 32),
+        visualAction: String(item?.visualAction || "").trim(),
+        camera: String(item?.camera || "push"),
+        motionPreset: String(item?.motionPreset || "kinetic_type"),
+        illustration2d: String(item?.illustration2d || "auto"),
+        sceneMood:
+          item?.sceneMood === "paper" || item?.sceneMood === "dusk" || item?.sceneMood === "night"
+            ? item.sceneMood
+            : "paper",
+        statValue: String(item?.statValue || "").trim().slice(0, 20),
+        statLabel: String(item?.statLabel || "").trim().slice(0, 48),
+        bullets: Array.isArray(item?.bullets)
+          ? item.bullets.map((b) => String(b).trim()).filter(Boolean).slice(0, 4)
+          : [],
+      }));
+
+      const weights = cleaned.map((sc) =>
+        Math.max(3, sc.narasi.split(/\s+/).filter(Boolean).length)
+      );
+      const totalWeight = weights.reduce((a, b) => a + b, 0) || cleaned.length;
+      const hasValidTimestamps = cleaned.every(
+        (sc, idx) =>
+          Number.isFinite(sc.rawStart) &&
+          Number.isFinite(sc.rawEnd) &&
+          sc.rawEnd > sc.rawStart + 0.3 &&
+          (idx === 0 || sc.rawStart >= cleaned[idx - 1].rawStart - 0.1)
+      );
+
+      let cursor = 0;
+      const normalizedScenes = cleaned.map((sc, idx) => {
+        const isLast = idx === cleaned.length - 1;
+        let startSec = cursor;
+        let endSec: number;
+
+        if (hasValidTimestamps) {
+          const modelEnd = sc.rawEnd;
+          const remainingCount = cleaned.length - 1 - idx;
+          const maxAllowedEnd = totalDur - remainingCount * 1.2;
+          endSec = isLast
+            ? totalDur
+            : Math.max(startSec + 1.2, Math.min(maxAllowedEnd, modelEnd));
+        } else {
+          const share = (weights[idx] / totalWeight) * totalDur;
+          endSec = isLast ? totalDur : Math.min(totalDur, startSec + share);
+        }
+
+        cursor = endSec;
+        return {
+          startSec: Math.round(startSec * 100) / 100,
+          endSec: Math.round(endSec * 100) / 100,
+          headline: sc.headline,
+          narasi: sc.narasi,
+          emphasis: sc.emphasis,
+          visualAction: sc.visualAction,
+          camera: sc.camera,
+          motionPreset: sc.motionPreset,
+          illustration2d: sc.illustration2d,
+          sceneMood: sc.sceneMood,
+          statValue: sc.statValue,
+          statLabel: sc.statLabel,
+          bullets: sc.bullets,
+        };
+      });
+
+      res.json({
+        suggestedTitle: String(parsed.suggestedTitle || "").trim().slice(0, 64),
+        transcript,
+        seo: {
+          title: String(parsed.seo?.title || "").trim().slice(0, 75),
+          description: String(parsed.seo?.description || "").trim(),
+          short: String(parsed.seo?.short || "").trim().slice(0, 160),
+          tags: Array.isArray(parsed.seo?.tags)
+            ? parsed.seo.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12)
+            : [],
+          hashtags: Array.isArray(parsed.seo?.hashtags)
+            ? parsed.seo.hashtags.map((t) => String(t).trim()).filter(Boolean).slice(0, 10)
+            : [],
+        },
+        scenes: normalizedScenes,
+      });
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });

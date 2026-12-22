@@ -136,6 +136,87 @@ export function sliceAudioBufferToWavDataUrl(
 }
 
 /**
+ * Downsamples a slice of an AudioBuffer to 16kHz mono 16-bit PCM WAV base64
+ * (~32KB/sec) so uploaded dakwah/podcast clips stay compact for transcription.
+ */
+export function encodeAudioBufferToCompactWavBase64(
+  buffer: AudioBuffer,
+  startSec = 0,
+  endSec = buffer.duration,
+  targetSampleRate = 16000
+): { base64: string; mimeType: string; durationSec: number; byteSize: number } {
+  const safeStart = Math.max(0, Math.min(buffer.duration, startSec));
+  const safeEnd = Math.max(safeStart + 0.25, Math.min(buffer.duration, endSec));
+  const durationSec = safeEnd - safeStart;
+
+  const srcRate = buffer.sampleRate;
+  const srcStart = Math.floor(safeStart * srcRate);
+  const srcEnd = Math.min(buffer.length, Math.ceil(safeEnd * srcRate));
+  const srcLen = Math.max(1, srcEnd - srcStart);
+
+  const outRate = Math.min(targetSampleRate, srcRate);
+  const outLen = Math.max(1, Math.floor((srcLen * outRate) / srcRate));
+  const ratio = srcLen / outLen;
+
+  const numChannels = Math.max(1, buffer.numberOfChannels || 1);
+  const channels: Float32Array[] = [];
+  for (let c = 0; c < numChannels; c++) {
+    channels.push(buffer.getChannelData(c));
+  }
+
+  const dataSize = outLen * 2;
+  const wavBuffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(wavBuffer);
+
+  writeWavString(view, 0, "RIFF");
+  view.setUint32(4, 36 + dataSize, true);
+  writeWavString(view, 8, "WAVE");
+  writeWavString(view, 12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // Mono
+  view.setUint32(24, outRate, true);
+  view.setUint32(28, outRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeWavString(view, 36, "data");
+  view.setUint32(40, dataSize, true);
+
+  let offset = 44;
+  for (let i = 0; i < outLen; i++) {
+    const pos = srcStart + i * ratio;
+    const idx0 = Math.min(srcEnd - 1, Math.floor(pos));
+    const idx1 = Math.min(srcEnd - 1, idx0 + 1);
+    const frac = pos - idx0;
+
+    let sample = 0;
+    for (let c = 0; c < numChannels; c++) {
+      const ch = channels[c];
+      const v0 = ch[idx0] ?? 0;
+      const v1 = ch[idx1] ?? v0;
+      sample += v0 + (v1 - v0) * frac;
+    }
+    sample = Math.max(-1, Math.min(1, sample / numChannels));
+    view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+    offset += 2;
+  }
+
+  const bytes = new Uint8Array(wavBuffer);
+  const chunkSize = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+
+  return {
+    base64: btoa(binary),
+    mimeType: "audio/wav",
+    durationSec: Math.round(durationSec * 100) / 100,
+    byteSize: bytes.length,
+  };
+}
+
+/**
  * Optimizes an uploaded or recorded voice sample specifically for Chatterbox voice cloning:
  * - Downmixes stereo/multi-channel uploads to mono
  * - Auto-trims leading silence so voice encoder hears speech immediately

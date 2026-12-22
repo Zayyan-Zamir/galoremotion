@@ -1,6 +1,7 @@
 import { ChangeEvent, useMemo, useState } from "react";
 import {
   ArrowRight,
+  AudioLines,
   Check,
   ChevronDown,
   ChevronRight,
@@ -34,6 +35,7 @@ import { buildIdeasPrompt, parseIdeasResponse } from "../utils/aiRelay";
 import { GALORE_GOALS } from "../utils/ideaPromptRules";
 import { postJson } from "../utils/apiClient";
 import { AiRelayPanel } from "./AiRelayPanel";
+import { AudioToScenesPanel } from "./AudioToScenesPanel";
 import { CharacterPickerModal, CharacterThumbCanvas } from "./CharacterPickerModal";
 import { MotionPreviewPlayer } from "./MotionPreviewPlayer";
 import { StylePickerModal } from "./StylePickerModal";
@@ -121,7 +123,7 @@ export function StepTopicIdeas({
   onGenerateScriptFromIdea,
   isGeneratingScript,
 }: StepTopicIdeasProps) {
-  const [subTab, setSubTab] = useState<"atur" | "pilih">(() =>
+  const [subTab, setSubTab] = useState<"atur" | "pilih" | "audio">(() =>
     project.ideas.length > 0 ? "pilih" : "atur"
   );
   const [showRelay, setShowRelay] = useState(false);
@@ -309,6 +311,18 @@ export function StepTopicIdeas({
               Mulai Tulis Topik
             </button>
 
+            <button
+              type="button"
+              onClick={() => {
+                setSubTab("audio");
+                scrollToWorkspace();
+              }}
+              className="galore-btn inline-flex items-center gap-2 rounded-2xl border-[#22ff88]/55 bg-[#0b231b] px-4 py-2.5 text-xs font-extrabold text-[#22ff88] hover:bg-[#22ff88] hover:text-[#060913] whitespace-nowrap shrink-0 sm:px-5 sm:py-3 sm:text-sm"
+            >
+              <AudioLines className="h-4 w-4" />
+              Dari Audio Sendiri
+            </button>
+
             {project.scenes.length > 0 && (
               <button
                 type="button"
@@ -374,13 +388,13 @@ export function StepTopicIdeas({
 
       {/* Main Step 1 Studio Card with Atur | Pilih Ide Tabs */}
       <section id="studio-topic-card" className="galore-card min-w-0 overflow-hidden p-4 sm:p-7">
-        {/* Segmented Tab Switch: Atur | Pilih ide */}
+        {/* Segmented Tab Switch: Atur | Pilih ide | Dari Audio */}
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4 sm:mb-6 sm:gap-4 sm:pb-5">
-          <div className="grid w-full max-w-sm grid-cols-2 rounded-2xl border border-white/15 bg-[#070912] p-1">
+          <div className="grid w-full max-w-md grid-cols-3 rounded-2xl border border-white/15 bg-[#070912] p-1">
             <button
               type="button"
               onClick={() => setSubTab("atur")}
-              className={`rounded-xl py-2 font-[var(--font-display)] text-sm font-extrabold transition ${
+              className={`rounded-xl py-2 font-[var(--font-display)] text-xs font-extrabold transition sm:text-sm ${
                 subTab === "atur"
                   ? "bg-[#00f0ff] text-[#060913] shadow-[0_0_16px_rgba(0,240,255,0.4)]"
                   : "text-[#94a3b8] hover:text-[#f1f5f9]"
@@ -391,13 +405,24 @@ export function StepTopicIdeas({
             <button
               type="button"
               onClick={() => setSubTab("pilih")}
-              className={`rounded-xl py-2 font-[var(--font-display)] text-sm font-extrabold transition ${
+              className={`rounded-xl py-2 font-[var(--font-display)] text-xs font-extrabold transition sm:text-sm ${
                 subTab === "pilih"
                   ? "bg-[#00f0ff] text-[#060913] shadow-[0_0_16px_rgba(0,240,255,0.4)]"
                   : "text-[#94a3b8] hover:text-[#f1f5f9]"
               }`}
             >
               Pilih ide ({project.ideas.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab("audio")}
+              className={`rounded-xl py-2 font-[var(--font-display)] text-xs font-extrabold transition sm:text-sm ${
+                subTab === "audio"
+                  ? "bg-[#22ff88] text-[#060913] shadow-[0_0_16px_rgba(34,255,136,0.4)]"
+                  : "text-[#94a3b8] hover:text-[#22ff88]"
+              }`}
+            >
+              Dari Audio
             </button>
           </div>
 
@@ -1221,6 +1246,19 @@ export function StepTopicIdeas({
               </>
             )}
           </div>
+        )}
+
+        {subTab === "audio" && (
+          <AudioToScenesPanel
+            project={project}
+            activeStyle={activeStyle}
+            resolvedCharacter={resolvedCharacter}
+            onUpdateProject={onUpdateProject}
+            onOpenStylePicker={() => setStylePickerOpen(true)}
+            onOpenCharacterPicker={() => setCharacterPickerOpen(true)}
+            onGoScript={onGoNext}
+            onJumpAnimation={onJumpPreview}
+          />
         )}
       </section>
 
