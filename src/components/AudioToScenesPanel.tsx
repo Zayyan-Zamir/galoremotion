@@ -32,7 +32,7 @@ import {
   VideoSeoMetadata,
   VisualStyle,
 } from "../types/motion";
-import { postJson } from "../utils/apiClient";
+import { getJson, postJson } from "../utils/apiClient";
 import { CharacterThumbCanvas } from "./CharacterPickerModal";
 
 type CutPace = "cepat" | "normal" | "santai";
@@ -226,24 +226,77 @@ export function AudioToScenesPanel({
     setProgressLabel("Mengompres audio agar proses cepat...");
 
     try {
-      const compact = encodeAudioBufferToCompactWavBase64(audioBuffer, trimStart, trimEnd, 16000);
+      // 12kHz mono keeps 100% speech clarity (up to 6kHz) while cutting 3-min upload size ~25%
+      const compact = encodeAudioBufferToCompactWavBase64(audioBuffer, trimStart, trimEnd, 12000);
       if (compact.base64.length > 13_500_000) {
         throw new Error("Ukuran audio masih terlalu besar. Persingkat potongan durasi lalu coba lagi.");
       }
 
-      setProgressLabel("Mentranskrip suara & membagi scene otomatis...");
-      const res = await postJson<TranscribeApiResponse>("/api/gemini/transcribe", {
-        audioBase64: compact.base64,
-        mimeType: compact.mimeType,
-        durationSec: compact.durationSec,
-        pace,
-        contextNote: contextNote.trim(),
-        goal: project.goal || "Motivasi & Refleksi",
-        styleName: activeStyle.name,
-        styleTagline: activeStyle.tagline,
-        characterMode: resolvedCharacter.mode,
-        characterName: resolvedCharacter.name,
-      });
+      setProgressLabel("Mengunggah audio & memulai transkrip...");
+      const startRes = await postJson<{ jobId: string; status: string; progressText?: string }>(
+        "/api/gemini/transcribe/start",
+        {
+          audioBase64: compact.base64,
+          mimeType: compact.mimeType,
+          durationSec: compact.durationSec,
+          pace,
+          contextNote: contextNote.trim(),
+          goal: project.goal || "Motivasi & Refleksi",
+          styleName: activeStyle.name,
+          styleTagline: activeStyle.tagline,
+          characterMode: resolvedCharacter.mode,
+          characterName: resolvedCharacter.name,
+        }
+      );
+
+      if (!startRes.jobId) {
+        throw new Error("Server gagal memulai proses transkrip.");
+      }
+
+      const pollStartMs = Date.now();
+      const MAX_POLL_MS = 5 * 60 * 1000;
+      let res: TranscribeApiResponse | null = null;
+      let transientPollErrors = 0;
+
+      while (Date.now() - pollStartMs < MAX_POLL_MS) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const elapsedSec = Math.round((Date.now() - pollStartMs) / 1000);
+        try {
+          const poll = await getJson<{
+            status: "running" | "done" | "error";
+            progressText?: string;
+            result?: TranscribeApiResponse;
+            error?: string;
+          }>(`/api/gemini/transcribe-job/${encodeURIComponent(startRes.jobId)}`);
+          transientPollErrors = 0;
+
+          if (poll.status === "done" && poll.result) {
+            res = poll.result;
+            break;
+          }
+          if (poll.status === "error") {
+            throw new Error(poll.error || "Gagal mentranskrip audio.");
+          }
+          setProgressLabel(`${poll.progressText || "Memproses audio..."} (${formatClock(elapsedSec)})`);
+        } catch (pollErr) {
+          const msg = pollErr instanceof Error ? pollErr.message : String(pollErr);
+          const isTransient =
+            msg.includes("Gagal terhubung ke server") ||
+            msg.includes("timeout gateway") ||
+            msg.includes("status 502") ||
+            msg.includes("status 503");
+          if (isTransient && transientPollErrors < 4) {
+            transientPollErrors++;
+            setProgressLabel(`Menghubungkan ulang ke server... (${formatClock(elapsedSec)})`);
+            continue;
+          }
+          throw pollErr;
+        }
+      }
+
+      if (!res) {
+        throw new Error("Proses transkrip melebihi 5 menit. Coba potong durasi lebih pendek (1–2 menit).");
+      }
 
       const rawScenes = Array.isArray(res.scenes) ? res.scenes : [];
       if (rawScenes.length === 0) {

@@ -2942,72 +2942,244 @@ async function createServer() {
   });
 
   // 1b. Transcribe user-uploaded audio (dakwah, podcast, voiceover) & segment into scenes
-  app.post("/api/gemini/transcribe", async (req: Request, res: Response) => {
-    try {
-      const {
-        audioBase64 = "",
-        mimeType = "audio/wav",
-        durationSec = 0,
-        pace = "normal",
-        contextNote = "",
-        goal = "Motivasi & Refleksi",
-        styleName = "",
-        styleTagline = "",
-        characterMode = "none",
-        characterName = "",
-      } = req.body ?? {};
+  // Uses async job + polling (same pattern as draw-batch) + parallel 55s chunk transcription so 3-min audio never hits 524 timeout.
+  interface TranscribeJobState {
+    id: string;
+    status: "running" | "done" | "error";
+    progressText: string;
+    result?: Record<string, unknown>;
+    error?: string;
+    errorStatus?: number;
+    createdAt: number;
+  }
 
-      const cleanBase64 =
-        typeof audioBase64 === "string"
-          ? audioBase64.replace(/^data:audio\/[a-zA-Z0-9.+-]+;base64,/, "").trim()
-          : "";
-      if (!cleanBase64) {
-        res.status(400).json({ error: "Data audio kosong. Silakan pilih file audio/video terlebih dahulu." });
-        return;
+  const transcribeJobs = new Map<string, TranscribeJobState>();
+
+  function pruneOldTranscribeJobs() {
+    const cutoff = Date.now() - 15 * 60 * 1000;
+    for (const [id, job] of transcribeJobs.entries()) {
+      if (job.createdAt < cutoff) transcribeJobs.delete(id);
+    }
+  }
+
+  function buildPcm16MonoWav(pcmBytes: Buffer, sampleRate: number): Buffer {
+    const header = Buffer.alloc(44);
+    header.write("RIFF", 0, "ascii");
+    header.writeUInt32LE(36 + pcmBytes.length, 4);
+    header.write("WAVE", 8, "ascii");
+    header.write("fmt ", 12, "ascii");
+    header.writeUInt32LE(16, 16);
+    header.writeUInt16LE(1, 20); // PCM
+    header.writeUInt16LE(1, 22); // Mono
+    header.writeUInt32LE(sampleRate, 24);
+    header.writeUInt32LE(sampleRate * 2, 28);
+    header.writeUInt16LE(2, 32);
+    header.writeUInt16LE(16, 34);
+    header.write("data", 36, "ascii");
+    header.writeUInt32LE(pcmBytes.length, 40);
+    return Buffer.concat([header, pcmBytes]);
+  }
+
+  function sliceMonoPcmWavIntoChunks(
+    wavBuf: Buffer,
+    maxChunkSec = 55
+  ): Array<{ base64: string; startSec: number; endSec: number }> | null {
+    if (wavBuf.length < 46) return null;
+    if (wavBuf.toString("ascii", 0, 4) !== "RIFF" || wavBuf.toString("ascii", 8, 12) !== "WAVE") {
+      return null;
+    }
+    const audioFormat = wavBuf.readUInt16LE(20);
+    const numChannels = wavBuf.readUInt16LE(22);
+    const sampleRate = wavBuf.readUInt32LE(24);
+    const bitsPerSample = wavBuf.readUInt16LE(34);
+    if (audioFormat !== 1 || numChannels !== 1 || bitsPerSample !== 16 || sampleRate < 4000) {
+      return null;
+    }
+    // Locate "data" chunk cleanly
+    let offset = 12;
+    let dataOffset = -1;
+    let dataSize = 0;
+    while (offset + 8 <= wavBuf.length) {
+      const chunkId = wavBuf.toString("ascii", offset, offset + 4);
+      const chunkSize = wavBuf.readUInt32LE(offset + 4);
+      if (chunkId === "data") {
+        dataOffset = offset + 8;
+        dataSize = Math.min(chunkSize, wavBuf.length - dataOffset);
+        break;
       }
-      if (cleanBase64.length > 14_000_000) {
-        res.status(413).json({
-          error: "Ukuran audio terlalu besar. Potong durasi audio maksimal 3 menit lalu coba lagi.",
-        });
-        return;
-      }
+      offset += 8 + chunkSize + (chunkSize % 2);
+    }
+    if (dataOffset < 0 || dataSize <= 0) return null;
 
-      const rawMime = typeof mimeType === "string" ? mimeType.toLowerCase().trim() : "audio/wav";
-      const ALLOWED_AUDIO_MIMES = new Set([
-        "audio/wav",
-        "audio/x-wav",
-        "audio/mpeg",
-        "audio/mp3",
-        "audio/mp4",
-        "audio/m4a",
-        "audio/webm",
-        "audio/ogg",
-        "audio/flac",
-      ]);
-      const safeMime = ALLOWED_AUDIO_MIMES.has(rawMime) ? rawMime : "audio/wav";
+    const bytesPerSec = sampleRate * 2;
+    const totalSec = dataSize / bytesPerSec;
+    if (totalSec <= maxChunkSec + 8) return null; // Single call is fast enough
 
-      const totalDur = Math.max(2, Math.min(240, Number(durationSec) || 30));
-      const safePace = pace === "cepat" || pace === "santai" ? pace : "normal";
-      const paceRule =
-        safePace === "cepat"
-          ? "Potong jadi scene cepat 3-4,5 detik per scene (cocok untuk TikTok/Reels enerjik)."
-          : safePace === "santai"
-            ? "Potong jadi scene tenang 5,5-8 detik per scene (cocok untuk dakwah, kajian, renungan, & podcast mendalam)."
-            : "Potong jadi scene seimbang 4-6 detik per scene mengikuti jeda kalimat alami pembicara.";
+    const chunkCount = Math.ceil(totalSec / maxChunkSec);
+    const chunkSec = totalSec / chunkCount;
+    const chunks: Array<{ base64: string; startSec: number; endSec: number }> = [];
 
-      const approxScenes =
-        safePace === "cepat"
-          ? Math.max(2, Math.round(totalDur / 3.8))
-          : safePace === "santai"
-            ? Math.max(2, Math.round(totalDur / 6.5))
-            : Math.max(2, Math.round(totalDur / 4.8));
+    for (let i = 0; i < chunkCount; i++) {
+      const startSec = i * chunkSec;
+      const endSec = i === chunkCount - 1 ? totalSec : (i + 1) * chunkSec;
+      const startSample = Math.floor(startSec * sampleRate);
+      const endSample = Math.min(Math.floor(dataSize / 2), Math.ceil(endSec * sampleRate));
+      const byteStart = dataOffset + startSample * 2;
+      const byteEnd = Math.min(dataOffset + dataSize, dataOffset + endSample * 2);
+      if (byteEnd <= byteStart) continue;
+      const chunkWav = buildPcm16MonoWav(wavBuf.subarray(byteStart, byteEnd), sampleRate);
+      chunks.push({
+        base64: chunkWav.toString("base64"),
+        startSec: Math.round(startSec * 100) / 100,
+        endSec: Math.round(endSec * 100) / 100,
+      });
+    }
+    return chunks.length > 1 ? chunks : null;
+  }
 
-      const noteLine =
-        typeof contextNote === "string" && contextNote.trim()
-          ? `Konteks tambahan dari kreator: ${contextNote.trim().slice(0, 300)}`
-          : "";
+  function formatMmSs(sec: number): string {
+    const s = Math.max(0, Math.floor(sec));
+    const m = Math.floor(s / 60);
+    return `${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  }
 
-      // Step 1: Verbatim timestamped transcription via gemini-3.5-transcribe (v1beta audioAi/ttsAi client)
+  function validateTranscribeRequest(req: Request, res: Response) {
+    const {
+      audioBase64 = "",
+      mimeType = "audio/wav",
+      durationSec = 0,
+      pace = "normal",
+      contextNote = "",
+      goal = "Motivasi & Refleksi",
+      styleName = "",
+      styleTagline = "",
+      characterMode = "none",
+      characterName = "",
+    } = req.body ?? {};
+
+    const cleanBase64 =
+      typeof audioBase64 === "string"
+        ? audioBase64.replace(/^data:audio\/[a-zA-Z0-9.+-]+;base64,/, "").trim()
+        : "";
+    if (!cleanBase64) {
+      res.status(400).json({ error: "Data audio kosong. Silakan pilih file audio/video terlebih dahulu." });
+      return null;
+    }
+    if (cleanBase64.length > 14_000_000) {
+      res.status(413).json({
+        error: "Ukuran audio terlalu besar. Potong durasi audio maksimal 3 menit lalu coba lagi.",
+      });
+      return null;
+    }
+
+    const rawMime = typeof mimeType === "string" ? mimeType.toLowerCase().trim() : "audio/wav";
+    const ALLOWED_AUDIO_MIMES = new Set([
+      "audio/wav",
+      "audio/x-wav",
+      "audio/mpeg",
+      "audio/mp3",
+      "audio/mp4",
+      "audio/m4a",
+      "audio/webm",
+      "audio/ogg",
+      "audio/flac",
+    ]);
+    const safeMime = ALLOWED_AUDIO_MIMES.has(rawMime) ? rawMime : "audio/wav";
+
+    return {
+      cleanBase64,
+      safeMime,
+      totalDur: Math.max(2, Math.min(240, Number(durationSec) || 30)),
+      safePace: pace === "cepat" || pace === "santai" ? (pace as "cepat" | "santai") : ("normal" as const),
+      contextNote: typeof contextNote === "string" ? contextNote.trim().slice(0, 300) : "",
+      goal: typeof goal === "string" ? goal : "Motivasi & Refleksi",
+      styleName: typeof styleName === "string" ? styleName : "",
+      styleTagline: typeof styleTagline === "string" ? styleTagline : "",
+      characterMode: characterMode === "preset" || characterMode === "auto" ? characterMode : "none",
+      characterName: typeof characterName === "string" ? characterName : "",
+    };
+  }
+
+  async function runTranscribeAudioExecution(
+    input: NonNullable<ReturnType<typeof validateTranscribeRequest>>,
+    onProgress?: (label: string) => void
+  ): Promise<Record<string, unknown>> {
+    const {
+      cleanBase64,
+      safeMime,
+      totalDur,
+      safePace,
+      contextNote,
+      goal,
+      styleName,
+      styleTagline,
+      characterMode,
+      characterName,
+    } = input;
+
+    const paceRule =
+      safePace === "cepat"
+        ? "Potong jadi scene cepat 3-4,5 detik per scene (cocok untuk TikTok/Reels enerjik)."
+        : safePace === "santai"
+          ? "Potong jadi scene tenang 5,5-8 detik per scene (cocok untuk dakwah, kajian, renungan, & podcast mendalam)."
+          : "Potong jadi scene seimbang 4-6 detik per scene mengikuti jeda kalimat alami pembicara.";
+
+    const approxScenes =
+      safePace === "cepat"
+        ? Math.max(2, Math.round(totalDur / 3.8))
+        : safePace === "santai"
+          ? Math.max(2, Math.round(totalDur / 6.5))
+          : Math.max(2, Math.round(totalDur / 4.8));
+
+    const noteLine = contextNote ? `Konteks tambahan dari kreator: ${contextNote}` : "";
+
+    // Step 1: Parallel chunked transcription via gemini-3.5-transcribe (cuts 3-min audio latency ~3x!)
+    const wavChunks =
+      safeMime === "audio/wav" || safeMime === "audio/x-wav"
+        ? sliceMonoPcmWavIntoChunks(Buffer.from(cleanBase64, "base64"), 55)
+        : null;
+
+    let transcript = "";
+    if (wavChunks && wavChunks.length > 1) {
+      onProgress?.(`Mentranskrip ${wavChunks.length} bagian audio secara paralel...`);
+      let doneCount = 0;
+      const chunkResults = await Promise.all(
+        wavChunks.map(async (chunk, idx) => {
+          const chunkPrompt = [
+            `Ini adalah bagian ${idx + 1}/${wavChunks.length} dari audio berbahasa Indonesia (rentang waktu asli ${formatMmSs(chunk.startSec)} sampai ${formatMmSs(chunk.endSec)}).`,
+            "Transkripsikan seluruh ucapan di bagian ini secara akurat kata demi kata (pertahankan istilah Islami/Arab/Inggris dengan ejaan Latin rapi).",
+            "Berikan tanda waktu per kalimat relatif ke audio penuh jika memungkinkan dalam format [MM:SS] teks.",
+            noteLine,
+          ]
+            .filter(Boolean)
+            .join("\n");
+
+          const inter = await ttsAi.interactions.create({
+            model: "gemini-3.5-transcribe",
+            input: [
+              {
+                type: "audio",
+                data: chunk.base64,
+                mime_type: "audio/wav",
+              },
+              {
+                type: "text",
+                text: chunkPrompt,
+              },
+            ],
+            store: false,
+          });
+          doneCount += 1;
+          onProgress?.(`Transkrip selesai ${doneCount}/${wavChunks.length} bagian...`);
+          const text = (inter.output_text || "").trim();
+          return text
+            ? `[BAGIAN ${idx + 1}: ${chunk.startSec.toFixed(1)}s - ${chunk.endSec.toFixed(1)}s]\n${text}`
+            : "";
+        })
+      );
+      transcript = chunkResults.filter(Boolean).join("\n\n").trim();
+    } else {
+      onProgress?.("Mentranskrip suara dari audio...");
       const transcribePrompt = [
         "Transkripsikan seluruh isi audio berbahasa Indonesia ini secara akurat kata demi kata (pertahankan istilah Islami/Arab/Inggris dengan ejaan Latin yang benar dan rapi).",
         "Sertakan tanda waktu perkiraan per kalimat atau jeda napas dengan format [MM:SS - MM:SS] teks.",
@@ -3031,252 +3203,320 @@ async function createServer() {
         ],
         store: false,
       });
+      transcript = (transcribeInteraction.output_text || "").trim();
+    }
 
-      const transcript = (transcribeInteraction.output_text || "").trim();
-      if (!transcript) {
-        res.status(422).json({
-          error: "Suara tidak terdeteksi pada audio ini. Pastikan audio mengandung ucapan yang jelas.",
-        });
-        return;
-      }
+    if (!transcript) {
+      const err = new Error(
+        "Suara tidak terdeteksi pada audio ini. Pastikan audio mengandung ucapan yang jelas."
+      ) as Error & { statusCode?: number };
+      err.statusCode = 422;
+      throw err;
+    }
 
-      // Step 2: Segment transcript into storyboard scenes + SEO via gemini-helium Interactions API
-      const charNote =
-        characterMode === "preset" && characterName
-          ? `Gunakan karakter faceless aktif "${characterName}" dalam arahan visualAction.`
-          : characterMode === "auto"
-            ? "Boleh memakai metafora benda atau figur siluet faceless tanpa wajah."
-            : "Gunakan metafora benda nyata & ilustrasi 2D (tanpa wajah manusia).";
+    // Step 2: Fast structured scene segmentation + SEO via gemini-helium with thinking_level: "low"
+    onProgress?.("Merapikan transkrip & membagi scene otomatis...");
+    const charNote =
+      characterMode === "preset" && characterName
+        ? `Gunakan karakter faceless aktif "${characterName}" dalam arahan visualAction.`
+        : characterMode === "auto"
+          ? "Boleh memakai metafora benda atau figur siluet faceless tanpa wajah."
+          : "Gunakan metafora benda nyata & ilustrasi 2D (tanpa wajah manusia).";
 
-      const segmentSystem = [
-        "Kamu adalah sutradara storyboard video pendek berbahasa Indonesia untuk Galore Motion.",
-        "Tugasmu: memecah transkrip audio asli (dakwah, podcast, kajian, atau voiceover) menjadi daftar scene animasi yang rapi.",
-        "ATURAN WAJIB:",
-        "1. Field `narasi` tiap scene WAJIB menggunakan kalimat ASLI dari transkrip secara berurutan tanpa memotong kata penting, tanpa menambah kalimat baru, dan tanpa menghapus isi audio.",
-        "2. `startSec` dan `endSec` harus monotonik, berurutan rapat mulai dari 0 sampai tepat durasi total audio (" +
-          totalDur.toFixed(2) +
-          " detik), dan selaras dengan tanda waktu serta proporsi jumlah kata di transkrip.",
-        "3. " + paceRule + " Target sekitar " + approxScenes + " scene (boleh ±2 scene agar potongan tepat di akhir kalimat).",
-        "4. `headline` singkat 2-5 kata yang memikat (bukan mengulang seluruh kalimat).",
-        "5. `visualAction` berupa 1 kalimat konkret metafora visual 2D/3D (tanpa mata, hidung, mulut) yang menggambarkan isi ucapan scene tersebut.",
-        "6. `emphasis` adalah 1 kata kunci terpenting dari `narasi` scene tersebut.",
-        "7. " + charNote,
-      ].join("\n");
+    const segmentSystem = [
+      "Kamu adalah sutradara storyboard video pendek berbahasa Indonesia untuk Galore Motion.",
+      "Tugasmu: memecah transkrip audio asli (dakwah, podcast, kajian, atau voiceover) menjadi daftar scene animasi yang rapi.",
+      "ATURAN WAJIB:",
+      "1. Field `narasi` tiap scene WAJIB menggunakan kalimat ASLI dari transkrip secara berurutan tanpa memotong kata penting, tanpa menambah kalimat baru, dan tanpa menghapus isi audio.",
+      "2. `startSec` dan `endSec` harus monotonik, berurutan rapat mulai dari 0 sampai tepat durasi total audio (" +
+        totalDur.toFixed(2) +
+        " detik), dan selaras dengan tanda waktu serta proporsi jumlah kata di transkrip.",
+      "3. " + paceRule + " Target sekitar " + approxScenes + " scene (boleh ±2 scene agar potongan tepat di akhir kalimat).",
+      "4. `headline` singkat 2-5 kata yang memikat.",
+      "5. `visualAction` berupa 1 kalimat ringkas konkret metafora visual 2D/3D (tanpa mata, hidung, mulut).",
+      "6. `emphasis` adalah 1 kata kunci terpenting dari `narasi` scene tersebut.",
+      "7. " + charNote,
+    ].join("\n");
 
-      const segmentPrompt = [
-        `Total durasi audio: ${totalDur.toFixed(2)} detik`,
-        `Tujuan/kategori: ${typeof goal === "string" ? goal : "Motivasi & Refleksi"}`,
-        styleName ? `Gaya visual: ${styleName} (${styleTagline || ""})` : "",
-        noteLine,
-        "",
-        "TRANSKRIP AUDIO (dengan tanda waktu):",
-        transcript,
-      ]
-        .filter(Boolean)
-        .join("\n");
+    const segmentPrompt = [
+      `Total durasi audio: ${totalDur.toFixed(2)} detik`,
+      `Tujuan/kategori: ${goal}`,
+      styleName ? `Gaya visual: ${styleName} (${styleTagline || ""})` : "",
+      noteLine,
+      "",
+      "TRANSKRIP AUDIO (dengan tanda waktu):",
+      transcript,
+    ]
+      .filter(Boolean)
+      .join("\n");
 
-      const segmentInteraction = await ai.interactions.create({
-        model: "gemini-helium",
-        system_instruction: segmentSystem,
-        input: segmentPrompt,
-        store: false,
-        response_format: {
-          type: "text",
-          mime_type: "application/json",
-          schema: {
-            type: "object",
-            properties: {
-              suggestedTitle: { type: "string" },
-              seo: {
+    const segmentInteraction = await ai.interactions.create({
+      model: "gemini-helium",
+      system_instruction: segmentSystem,
+      input: segmentPrompt,
+      generation_config: { thinking_level: "low" },
+      store: false,
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: {
+          type: "object",
+          properties: {
+            suggestedTitle: { type: "string" },
+            seo: {
+              type: "object",
+              properties: {
+                title: { type: "string" },
+                description: { type: "string" },
+                short: { type: "string" },
+                tags: { type: "array", items: { type: "string" } },
+                hashtags: { type: "array", items: { type: "string" } },
+              },
+              required: ["title", "description", "short", "tags", "hashtags"],
+            },
+            scenes: {
+              type: "array",
+              items: {
                 type: "object",
                 properties: {
-                  title: { type: "string" },
-                  description: { type: "string" },
-                  short: { type: "string" },
-                  tags: { type: "array", items: { type: "string" } },
-                  hashtags: { type: "array", items: { type: "string" } },
-                },
-                required: ["title", "description", "short", "tags", "hashtags"],
-              },
-              scenes: {
-                type: "array",
-                items: {
-                  type: "object",
-                  properties: {
-                    startSec: { type: "number" },
-                    endSec: { type: "number" },
-                    headline: { type: "string" },
-                    narasi: { type: "string" },
-                    emphasis: { type: "string" },
-                    visualAction: { type: "string" },
-                    camera: {
-                      type: "string",
-                      enum: ["push", "pull", "pan-left", "pan-right", "tilt-up", "tilt-down", "orbit", "crash", "handheld"],
-                    },
-                    motionPreset: {
-                      type: "string",
-                      enum: ["kinetic_type", "flowchart", "stat_counter", "split_compare", "checklist", "quote_callout", "chat_bubble"],
-                    },
-                    illustration2d: {
-                      type: "string",
-                      enum: [
-                        "auto",
-                        "none",
-                        "cat_box",
-                        "cozy_bed",
-                        "note_question",
-                        "stress_corner",
-                        "shield_wall",
-                        "heat_warm",
-                        "laptop_tabs",
-                        "clock_timer",
-                        "coffee_steam",
-                        "chart_growth",
-                        "lightbulb_idea",
-                        "brain_focus",
-                        "phone_viral",
-                        "money_save",
-                        "rocket_boost",
-                        "science_flask",
-                        "megaphone_cta",
-                        "heart_care",
-                        "book_story",
-                      ],
-                    },
-                    sceneMood: { type: "string", enum: ["paper", "dusk", "night"] },
-                    statValue: { type: "string" },
-                    statLabel: { type: "string" },
-                    bullets: { type: "array", items: { type: "string" } },
+                  startSec: { type: "number" },
+                  endSec: { type: "number" },
+                  headline: { type: "string" },
+                  narasi: { type: "string" },
+                  emphasis: { type: "string" },
+                  visualAction: { type: "string" },
+                  camera: {
+                    type: "string",
+                    enum: ["push", "pull", "pan-left", "pan-right", "tilt-up", "tilt-down", "orbit", "crash", "handheld"],
                   },
-                  required: [
-                    "startSec",
-                    "endSec",
-                    "headline",
-                    "narasi",
-                    "emphasis",
-                    "visualAction",
-                    "camera",
-                    "motionPreset",
-                    "illustration2d",
-                    "sceneMood",
-                  ],
+                  motionPreset: {
+                    type: "string",
+                    enum: ["kinetic_type", "flowchart", "stat_counter", "split_compare", "checklist", "quote_callout", "chat_bubble"],
+                  },
+                  illustration2d: {
+                    type: "string",
+                    enum: [
+                      "auto",
+                      "none",
+                      "cat_box",
+                      "cozy_bed",
+                      "note_question",
+                      "stress_corner",
+                      "shield_wall",
+                      "heat_warm",
+                      "laptop_tabs",
+                      "clock_timer",
+                      "coffee_steam",
+                      "chart_growth",
+                      "lightbulb_idea",
+                      "brain_focus",
+                      "phone_viral",
+                      "money_save",
+                      "rocket_boost",
+                      "science_flask",
+                      "megaphone_cta",
+                      "heart_care",
+                      "book_story",
+                    ],
+                  },
+                  sceneMood: { type: "string", enum: ["paper", "dusk", "night"] },
+                  statValue: { type: "string" },
+                  statLabel: { type: "string" },
+                  bullets: { type: "array", items: { type: "string" } },
                 },
+                required: [
+                  "startSec",
+                  "endSec",
+                  "headline",
+                  "narasi",
+                  "emphasis",
+                  "visualAction",
+                  "camera",
+                  "motionPreset",
+                  "illustration2d",
+                  "sceneMood",
+                ],
               },
             },
-            required: ["suggestedTitle", "seo", "scenes"],
           },
+          required: ["suggestedTitle", "seo", "scenes"],
         },
-      });
+      },
+    });
 
-      const parsed = safeParseModelJson<{
-        suggestedTitle?: string;
-        seo?: {
-          title?: string;
-          description?: string;
-          short?: string;
-          tags?: string[];
-          hashtags?: string[];
-        };
-        scenes?: Array<Record<string, unknown>>;
-      }>(segmentInteraction.output_text || "{}");
+    const parsed = safeParseModelJson<{
+      suggestedTitle?: string;
+      seo?: {
+        title?: string;
+        description?: string;
+        short?: string;
+        tags?: string[];
+        hashtags?: string[];
+      };
+      scenes?: Array<Record<string, unknown>>;
+    }>(segmentInteraction.output_text || "{}");
 
-      const rawScenes = Array.isArray(parsed.scenes) ? parsed.scenes : [];
-      if (rawScenes.length === 0) {
-        res.status(422).json({
-          error: "Transkrip berhasil dibuat, tetapi gagal membagi menjadi scene. Coba ulangi proses.",
-        });
-        return;
+    const rawScenes = Array.isArray(parsed.scenes) ? parsed.scenes : [];
+    if (rawScenes.length === 0) {
+      const err = new Error(
+        "Transkrip berhasil dibuat, tetapi gagal membagi menjadi scene. Coba ulangi proses."
+      ) as Error & { statusCode?: number };
+      err.statusCode = 422;
+      throw err;
+    }
+
+    const cleaned = rawScenes.slice(0, 60).map((item, idx) => ({
+      rawStart: Number(item?.startSec),
+      rawEnd: Number(item?.endSec),
+      headline: String(item?.headline || `Scene ${idx + 1}`).trim().slice(0, 80),
+      narasi: String(item?.narasi || "").trim(),
+      emphasis: String(item?.emphasis || "").trim().slice(0, 32),
+      visualAction: String(item?.visualAction || "").trim(),
+      camera: String(item?.camera || "push"),
+      motionPreset: String(item?.motionPreset || "kinetic_type"),
+      illustration2d: String(item?.illustration2d || "auto"),
+      sceneMood:
+        item?.sceneMood === "paper" || item?.sceneMood === "dusk" || item?.sceneMood === "night"
+          ? item.sceneMood
+          : "paper",
+      statValue: String(item?.statValue || "").trim().slice(0, 20),
+      statLabel: String(item?.statLabel || "").trim().slice(0, 48),
+      bullets: Array.isArray(item?.bullets)
+        ? item.bullets.map((b) => String(b).trim()).filter(Boolean).slice(0, 4)
+        : [],
+    }));
+
+    const weights = cleaned.map((sc) =>
+      Math.max(3, sc.narasi.split(/\s+/).filter(Boolean).length)
+    );
+    const totalWeight = weights.reduce((a, b) => a + b, 0) || cleaned.length;
+    const hasValidTimestamps = cleaned.every(
+      (sc, idx) =>
+        Number.isFinite(sc.rawStart) &&
+        Number.isFinite(sc.rawEnd) &&
+        sc.rawEnd > sc.rawStart + 0.3 &&
+        (idx === 0 || sc.rawStart >= cleaned[idx - 1].rawStart - 0.1)
+    );
+
+    let cursor = 0;
+    const normalizedScenes = cleaned.map((sc, idx) => {
+      const isLast = idx === cleaned.length - 1;
+      const startSec = cursor;
+      let endSec: number;
+
+      if (hasValidTimestamps) {
+        const remainingCount = cleaned.length - 1 - idx;
+        const maxAllowedEnd = totalDur - remainingCount * 1.2;
+        endSec = isLast
+          ? totalDur
+          : Math.max(startSec + 1.2, Math.min(maxAllowedEnd, sc.rawEnd));
+      } else {
+        const share = (weights[idx] / totalWeight) * totalDur;
+        endSec = isLast ? totalDur : Math.min(totalDur, startSec + share);
       }
 
-      // Normalize monotonic boundaries covering [0, totalDur]
-      const cleaned = rawScenes.slice(0, 60).map((item, idx) => ({
-        rawStart: Number(item?.startSec),
-        rawEnd: Number(item?.endSec),
-        headline: String(item?.headline || `Scene ${idx + 1}`).trim().slice(0, 80),
-        narasi: String(item?.narasi || "").trim(),
-        emphasis: String(item?.emphasis || "").trim().slice(0, 32),
-        visualAction: String(item?.visualAction || "").trim(),
-        camera: String(item?.camera || "push"),
-        motionPreset: String(item?.motionPreset || "kinetic_type"),
-        illustration2d: String(item?.illustration2d || "auto"),
-        sceneMood:
-          item?.sceneMood === "paper" || item?.sceneMood === "dusk" || item?.sceneMood === "night"
-            ? item.sceneMood
-            : "paper",
-        statValue: String(item?.statValue || "").trim().slice(0, 20),
-        statLabel: String(item?.statLabel || "").trim().slice(0, 48),
-        bullets: Array.isArray(item?.bullets)
-          ? item.bullets.map((b) => String(b).trim()).filter(Boolean).slice(0, 4)
+      cursor = endSec;
+      return {
+        startSec: Math.round(startSec * 100) / 100,
+        endSec: Math.round(endSec * 100) / 100,
+        headline: sc.headline,
+        narasi: sc.narasi,
+        emphasis: sc.emphasis,
+        visualAction: sc.visualAction,
+        camera: sc.camera,
+        motionPreset: sc.motionPreset,
+        illustration2d: sc.illustration2d,
+        sceneMood: sc.sceneMood,
+        statValue: sc.statValue,
+        statLabel: sc.statLabel,
+        bullets: sc.bullets,
+      };
+    });
+
+    return {
+      suggestedTitle: String(parsed.suggestedTitle || "").trim().slice(0, 64),
+      transcript,
+      seo: {
+        title: String(parsed.seo?.title || "").trim().slice(0, 75),
+        description: String(parsed.seo?.description || "").trim(),
+        short: String(parsed.seo?.short || "").trim().slice(0, 160),
+        tags: Array.isArray(parsed.seo?.tags)
+          ? parsed.seo.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12)
           : [],
-      }));
+        hashtags: Array.isArray(parsed.seo?.hashtags)
+          ? parsed.seo.hashtags.map((t) => String(t).trim()).filter(Boolean).slice(0, 10)
+          : [],
+      },
+      scenes: normalizedScenes,
+    };
+  }
 
-      const weights = cleaned.map((sc) =>
-        Math.max(3, sc.narasi.split(/\s+/).filter(Boolean).length)
-      );
-      const totalWeight = weights.reduce((a, b) => a + b, 0) || cleaned.length;
-      const hasValidTimestamps = cleaned.every(
-        (sc, idx) =>
-          Number.isFinite(sc.rawStart) &&
-          Number.isFinite(sc.rawEnd) &&
-          sc.rawEnd > sc.rawStart + 0.3 &&
-          (idx === 0 || sc.rawStart >= cleaned[idx - 1].rawStart - 0.1)
-      );
+  app.post("/api/gemini/transcribe/start", (req: Request, res: Response) => {
+    try {
+      const validated = validateTranscribeRequest(req, res);
+      if (!validated) return;
 
-      let cursor = 0;
-      const normalizedScenes = cleaned.map((sc, idx) => {
-        const isLast = idx === cleaned.length - 1;
-        let startSec = cursor;
-        let endSec: number;
+      pruneOldTranscribeJobs();
+      const jobId = `tr-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
+      const job: TranscribeJobState = {
+        id: jobId,
+        status: "running",
+        progressText: "Menyiapkan transkrip audio...",
+        createdAt: Date.now(),
+      };
+      transcribeJobs.set(jobId, job);
 
-        if (hasValidTimestamps) {
-          const modelEnd = sc.rawEnd;
-          const remainingCount = cleaned.length - 1 - idx;
-          const maxAllowedEnd = totalDur - remainingCount * 1.2;
-          endSec = isLast
-            ? totalDur
-            : Math.max(startSec + 1.2, Math.min(maxAllowedEnd, modelEnd));
-        } else {
-          const share = (weights[idx] / totalWeight) * totalDur;
-          endSec = isLast ? totalDur : Math.min(totalDur, startSec + share);
-        }
+      void runTranscribeAudioExecution(validated, (label) => {
+        job.progressText = label;
+      })
+        .then((result) => {
+          job.status = "done";
+          job.progressText = "Selesai";
+          job.result = result;
+        })
+        .catch((err) => {
+          const customStatus = (err as Error & { statusCode?: number })?.statusCode;
+          const formatted = formatGeminiError(err);
+          job.status = "error";
+          job.error = formatted.message;
+          job.errorStatus = customStatus || formatted.status;
+        });
 
-        cursor = endSec;
-        return {
-          startSec: Math.round(startSec * 100) / 100,
-          endSec: Math.round(endSec * 100) / 100,
-          headline: sc.headline,
-          narasi: sc.narasi,
-          emphasis: sc.emphasis,
-          visualAction: sc.visualAction,
-          camera: sc.camera,
-          motionPreset: sc.motionPreset,
-          illustration2d: sc.illustration2d,
-          sceneMood: sc.sceneMood,
-          statValue: sc.statValue,
-          statLabel: sc.statLabel,
-          bullets: sc.bullets,
-        };
-      });
-
-      res.json({
-        suggestedTitle: String(parsed.suggestedTitle || "").trim().slice(0, 64),
-        transcript,
-        seo: {
-          title: String(parsed.seo?.title || "").trim().slice(0, 75),
-          description: String(parsed.seo?.description || "").trim(),
-          short: String(parsed.seo?.short || "").trim().slice(0, 160),
-          tags: Array.isArray(parsed.seo?.tags)
-            ? parsed.seo.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12)
-            : [],
-          hashtags: Array.isArray(parsed.seo?.hashtags)
-            ? parsed.seo.hashtags.map((t) => String(t).trim()).filter(Boolean).slice(0, 10)
-            : [],
-        },
-        scenes: normalizedScenes,
-      });
+      res.json({ jobId, status: "running", progressText: job.progressText });
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.get("/api/gemini/transcribe-job/:jobId", (req: Request, res: Response) => {
+    const jobId = String(req.params.jobId || "").trim();
+    const job = transcribeJobs.get(jobId);
+    if (!job) {
+      res.status(404).json({ error: "Proses transkrip tidak ditemukan atau sudah kedaluwarsa. Silakan ulangi." });
+      return;
+    }
+    res.json({
+      id: job.id,
+      status: job.status,
+      progressText: job.progressText,
+      ...(job.status === "done" && job.result ? { result: job.result } : {}),
+      ...(job.status === "error"
+        ? { error: job.error || "Gagal mentranskrip audio.", errorStatus: job.errorStatus }
+        : {}),
+    });
+  });
+
+  app.post("/api/gemini/transcribe", async (req: Request, res: Response) => {
+    try {
+      const validated = validateTranscribeRequest(req, res);
+      if (!validated) return;
+      const result = await runTranscribeAudioExecution(validated);
+      res.json(result);
+    } catch (err) {
+      const customStatus = (err as Error & { statusCode?: number })?.statusCode;
+      const formatted = formatGeminiError(err);
+      res.status(customStatus || formatted.status).json({ error: formatted.message });
     }
   });
 

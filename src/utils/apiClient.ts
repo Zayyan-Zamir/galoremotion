@@ -9,7 +9,7 @@ async function parseJsonResponse<T>(res: Response): Promise<T> {
   if (trimmed.startsWith("<")) {
     if (res.status === 502 || res.status === 503 || res.status === 504 || res.status === 524) {
       throw new Error(
-        "Server membutuhkan waktu terlalu lama (timeout gateway 524). Coba ubah 'Scene per kirim' menjadi 1 atau 2 scene lalu ulangi lagi."
+        `Server membutuhkan waktu terlalu lama (timeout gateway ${res.status}). Coba perkecil ukuran/durasi permintaan lalu ulangi lagi.`
       );
     }
     throw new Error(
