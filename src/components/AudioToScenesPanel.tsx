@@ -4,6 +4,7 @@ import {
   AudioLines,
   Check,
   FileAudio,
+  FileText,
   Loader2,
   Palette,
   Pause,
@@ -34,9 +35,17 @@ import {
   VisualStyle,
 } from "../types/motion";
 import { getJson, postJson } from "../utils/apiClient";
+import {
+  buildOfflineSceneMetaFromNarasi,
+  buildScenesFromSrtCues,
+  parseSrtOrVtt,
+  SrtCue,
+} from "../utils/srtParser";
 import { CharacterThumbCanvas } from "./CharacterPickerModal";
 
 type CutPace = "cepat" | "normal" | "santai";
+type ScriptSourceMode = "srt" | "ai";
+type SrtSliceMode = "pace" | "exact";
 
 interface TranscribeSceneResponse {
   startSec: number;
@@ -73,7 +82,8 @@ interface AudioToScenesPanelProps {
   onJumpAnimation: () => void;
 }
 
-const MAX_CLIP_SEC = 180;
+const MAX_AI_CLIP_SEC = 180;
+const MAX_SRT_CLIP_SEC = 300;
 
 const PACE_OPTIONS: { id: CutPace; label: string; desc: string }[] = [
   { id: "cepat", label: "Cepat", desc: "3–4 dtk · Reels/TikTok" },
@@ -99,6 +109,7 @@ export function AudioToScenesPanel({
   onJumpAnimation,
 }: AudioToScenesPanelProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const srtInputRef = useRef<HTMLInputElement | null>(null);
   const sceneAudioRef = useRef<HTMLAudioElement | null>(null);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -107,6 +118,7 @@ export function AudioToScenesPanel({
   const [isProcessing, setIsProcessing] = useState(false);
   const [progressLabel, setProgressLabel] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const [fileName, setFileName] = useState("");
   const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null);
@@ -114,6 +126,14 @@ export function AudioToScenesPanel({
   const [previewPlaying, setPreviewPlaying] = useState(false);
   const [trimStart, setTrimStart] = useState(0);
   const [trimEnd, setTrimEnd] = useState(0);
+
+  const [scriptSource, setScriptSource] = useState<ScriptSourceMode>("srt");
+  const [srtFileName, setSrtFileName] = useState("");
+  const [srtRawText, setSrtRawText] = useState("");
+  const [srtCues, setSrtCues] = useState<SrtCue[]>([]);
+  const [srtSliceMode, setSrtSliceMode] = useState<SrtSliceMode>("pace");
+  const [showSrtPaste, setShowSrtPaste] = useState(false);
+  const [useAiPolishForSrt, setUseAiPolishForSrt] = useState(false);
 
   const [pace, setPace] = useState<CutPace>("santai");
   const [contextNote, setContextNote] = useState("");
@@ -154,7 +174,7 @@ export function AudioToScenesPanel({
       setAudioBuffer(buffer);
       setFileName(file.name);
       setTrimStart(0);
-      setTrimEnd(Math.min(buffer.duration, MAX_CLIP_SEC));
+      setTrimEnd(Math.min(buffer.duration, scriptSource === "srt" ? MAX_SRT_CLIP_SEC : MAX_AI_CLIP_SEC));
     } catch (err) {
       setAudioBuffer(null);
       setFileName("");
@@ -208,8 +228,187 @@ export function AudioToScenesPanel({
     }
   };
 
+  const maxClipSec = scriptSource === "srt" ? MAX_SRT_CLIP_SEC : MAX_AI_CLIP_SEC;
   const selectedDur = Math.max(0, trimEnd - trimStart);
-  const clipTooLong = selectedDur > MAX_CLIP_SEC + 0.5;
+  const clipTooLong = selectedDur > maxClipSec + 0.5;
+
+  const previewSrtSegments =
+    srtCues.length > 0
+      ? buildScenesFromSrtCues(srtCues, trimStart, trimEnd, srtSliceMode, pace)
+      : [];
+
+  const applySrtText = (raw: string, label: string) => {
+    setError(null);
+    setNotice(null);
+    setSrtRawText(raw);
+    const parsed = parseSrtOrVtt(raw);
+    setSrtCues(parsed);
+    setSrtFileName(label);
+    if (parsed.length === 0 && raw.trim().length > 0) {
+      setError("Format .SRT/.VTT tidak terbaca. Pastikan ada timestamp seperti 00:00:01,000 --> 00:00:04,500.");
+    }
+  };
+
+  const handleSrtFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      applySrtText(text, file.name);
+      setShowSrtPaste(false);
+    } catch {
+      setError("Gagal membaca file subtitle .SRT/.VTT.");
+    }
+  };
+
+  const handleBuildFromSrt = async () => {
+    if (!audioBuffer) return;
+    if (srtCues.length === 0) {
+      setError("Upload file .SRT/.VTT atau tempel teks subtitle terlebih dahulu.");
+      return;
+    }
+    if (selectedDur < 2) {
+      setError("Pilih potongan audio minimal 2 detik.");
+      return;
+    }
+    if (clipTooLong) {
+      setError(`Maksimal ${maxClipSec / 60} menit per proses. Geser slider potong agar lebih pendek.`);
+      return;
+    }
+
+    const segments = buildScenesFromSrtCues(srtCues, trimStart, trimEnd, srtSliceMode, pace);
+    if (segments.length === 0) {
+      setError("Tidak ada baris .SRT yang masuk dalam rentang waktu audio yang dipilih.");
+      return;
+    }
+
+    stopAllAudio();
+    setError(null);
+    setNotice(null);
+    setIsProcessing(true);
+    setProgressLabel(`Memotong audio asli menjadi ${segments.length} scene sesuai .SRT...`);
+
+    try {
+      const builtScenes: SceneItem[] = [];
+      for (let i = 0; i < segments.length; i++) {
+        const seg = segments[i];
+        const absStart = trimStart + seg.startSec;
+        const absEnd = trimStart + seg.endSec;
+        const exactDur = Math.max(0.8, Math.round((absEnd - absStart) * 100) / 100);
+        const { dataUrl, durationSec } = await sliceAudioBufferToWavDataUrl(
+          audioBuffer,
+          absStart,
+          absEnd
+        );
+        const offlineMeta = buildOfflineSceneMetaFromNarasi(seg.narasi, i);
+
+        builtScenes.push({
+          id: `sc-srt-${Date.now()}-${i}`,
+          headline: offlineMeta.headline,
+          narasi: seg.narasi,
+          visualCue: "",
+          visualAction: offlineMeta.visualAction,
+          emphasis: offlineMeta.emphasis,
+          camera: offlineMeta.camera,
+          motionPreset: offlineMeta.motionPreset,
+          illustration2d: offlineMeta.illustration2d,
+          sceneMood: offlineMeta.sceneMood,
+          statValue: "",
+          statLabel: "",
+          bullets: [],
+          photoIndex: -1,
+          durationSec: exactDur || durationSec,
+          audioDataUrl: dataUrl,
+          audioSource: "upload",
+        });
+      }
+
+      let suggestedTitle =
+        fileName.replace(/\.[^/.]+$/, "").slice(0, 48) ||
+        srtFileName.replace(/\.[^/.]+$/, "").slice(0, 48) ||
+        project.title;
+      let seoPatch: VideoSeoMetadata | undefined;
+
+      if (useAiPolishForSrt) {
+        setProgressLabel("Merapikan judul, arahan visual & SEO dengan AI (1× request)...");
+        try {
+          const dirRes = await postJson<{
+            suggestedTitle?: string;
+            seo?: VideoSeoMetadata;
+            scenes?: Array<Record<string, unknown>>;
+          }>("/api/gemini/direct-srt", {
+            scenes: builtScenes.map((s) => ({
+              durationSec: s.durationSec,
+              narasi: s.narasi,
+            })),
+            totalDur: selectedDur,
+            goal: project.goal || "Motivasi & Refleksi",
+            styleName: activeStyle.name,
+            styleTagline: activeStyle.tagline,
+            characterMode: resolvedCharacter.mode,
+            characterName: resolvedCharacter.name,
+            contextNote: contextNote.trim(),
+          });
+
+          if (dirRes.suggestedTitle?.trim()) {
+            suggestedTitle = dirRes.suggestedTitle.trim().slice(0, 64);
+          }
+          if (dirRes.seo) seoPatch = dirRes.seo;
+
+          if (Array.isArray(dirRes.scenes) && dirRes.scenes.length > 0) {
+            const byNum = new Map<number, Record<string, unknown>>();
+            dirRes.scenes.forEach((sc, idx) => {
+              const n = Number(sc?.sceneNumber);
+              byNum.set(Number.isFinite(n) && n >= 1 ? Math.round(n) : idx + 1, sc);
+            });
+            for (let i = 0; i < builtScenes.length; i++) {
+              const meta = byNum.get(i + 1) || dirRes.scenes[i];
+              if (!meta) continue;
+              builtScenes[i] = {
+                ...builtScenes[i],
+                headline: String(meta.headline || builtScenes[i].headline).trim().slice(0, 80),
+                emphasis: String(meta.emphasis || builtScenes[i].emphasis).trim().slice(0, 32),
+                visualAction: String(meta.visualAction || builtScenes[i].visualAction).trim(),
+                camera: (meta.camera as CameraMotion) || builtScenes[i].camera,
+                motionPreset: (meta.motionPreset as MotionPreset) || builtScenes[i].motionPreset,
+                illustration2d:
+                  (meta.illustration2d as Illustration2dId) || builtScenes[i].illustration2d,
+                sceneMood:
+                  meta.sceneMood === "paper" || meta.sceneMood === "dusk" || meta.sceneMood === "night"
+                    ? meta.sceneMood
+                    : builtScenes[i].sceneMood,
+                statValue: String(meta.statValue || "").trim().slice(0, 20),
+                statLabel: String(meta.statLabel || "").trim().slice(0, 48),
+                bullets: Array.isArray(meta.bullets)
+                  ? meta.bullets.map((b) => String(b).trim()).filter(Boolean).slice(0, 4)
+                  : builtScenes[i].bullets,
+              };
+            }
+          }
+        } catch {
+          setNotice(
+            "Scene .SRT tetap berhasil dibuat & sinkron penuh! (Arahan visual AI dilewati karena batas kuota/server sementara sibuk.)"
+          );
+        }
+      }
+
+      onUpdateProject({
+        title: suggestedTitle,
+        topic: contextNote.trim() || suggestedTitle,
+        scenes: builtScenes,
+        sceneCount: builtScenes.length,
+        durationPreset: formatDurationLabel(Math.round(selectedDur)),
+        ...(seoPatch ? { seo: seoPatch } : {}),
+      });
+      setGeneratedScenes(builtScenes);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal memotong audio dari file .SRT.");
+    } finally {
+      setIsProcessing(false);
+      setProgressLabel("");
+    }
+  };
 
   const handleTranscribeAndBuild = async () => {
     if (!audioBuffer) return;
@@ -218,12 +417,13 @@ export function AudioToScenesPanel({
       return;
     }
     if (clipTooLong) {
-      setError(`Maksimal ${MAX_CLIP_SEC / 60} menit per proses. Geser slider potong agar lebih pendek.`);
+      setError(`Maksimal ${maxClipSec / 60} menit per proses. Geser slider potong agar lebih pendek.`);
       return;
     }
 
     stopAllAudio();
     setError(null);
+    setNotice(null);
     setIsProcessing(true);
     setProgressLabel("Mengompres audio agar proses cepat...");
 
@@ -566,7 +766,7 @@ export function AudioToScenesPanel({
                     const v = Number(e.target.value);
                     setTrimStart(v);
                     if (trimEnd < v + 2) setTrimEnd(Math.min(audioBuffer.duration, v + 2));
-                    if (trimEnd - v > MAX_CLIP_SEC) setTrimEnd(Math.min(audioBuffer.duration, v + MAX_CLIP_SEC));
+                    if (trimEnd - v > maxClipSec) setTrimEnd(Math.min(audioBuffer.duration, v + maxClipSec));
                   }}
                   className="w-full accent-[#00f0ff]"
                 />
@@ -574,7 +774,7 @@ export function AudioToScenesPanel({
 
               <label className="space-y-1">
                 <div className="flex items-center justify-between text-[11px] font-bold text-[#94a3b8]">
-                  <span>Akhir (maks 3 menit/proses)</span>
+                  <span>Akhir (maks {maxClipSec / 60} menit/proses)</span>
                   <span className="font-mono text-[#22ff88] tabular-nums">{formatClock(trimEnd)}</span>
                 </div>
                 <input
@@ -586,7 +786,7 @@ export function AudioToScenesPanel({
                   onChange={(e) => {
                     const v = Number(e.target.value);
                     setTrimEnd(v);
-                    if (v - trimStart > MAX_CLIP_SEC) setTrimStart(Math.max(0, v - MAX_CLIP_SEC));
+                    if (v - trimStart > maxClipSec) setTrimStart(Math.max(0, v - maxClipSec));
                   }}
                   className="w-full accent-[#22ff88]"
                 />
@@ -594,33 +794,194 @@ export function AudioToScenesPanel({
             </div>
           </div>
 
+          {/* Script Source Switcher: Upload .SRT (0 quota!) vs AI Transcribe */}
+          <div className="grid grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-[#070912] p-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setScriptSource("srt");
+                setError(null);
+                setNotice(null);
+              }}
+              className={`flex flex-col items-start rounded-xl px-3 py-2 text-left transition ${
+                scriptSource === "srt"
+                  ? "border border-[#22ff88]/60 bg-[#22ff88]/15 text-[#22ff88]"
+                  : "border border-transparent text-[#94a3b8] hover:bg-white/5 hover:text-[#f1f5f9]"
+              }`}
+            >
+              <span className="flex items-center gap-1.5 text-xs font-extrabold">
+                <FileText className="h-3.5 w-3.5" />
+                Upload .SRT (Gratis)
+              </span>
+              <span className="mt-0.5 text-[10px] opacity-80">
+                Tanpa limit API · maks 5 menit
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setScriptSource("ai");
+                setError(null);
+                setNotice(null);
+                if (trimEnd - trimStart > MAX_AI_CLIP_SEC) {
+                  setTrimEnd(Math.min(audioBuffer.duration, trimStart + MAX_AI_CLIP_SEC));
+                }
+              }}
+              className={`flex flex-col items-start rounded-xl px-3 py-2 text-left transition ${
+                scriptSource === "ai"
+                  ? "border border-[#00f0ff]/60 bg-[#00f0ff]/15 text-[#00f0ff]"
+                  : "border border-transparent text-[#94a3b8] hover:bg-white/5 hover:text-[#f1f5f9]"
+              }`}
+            >
+              <span className="flex items-center gap-1.5 text-xs font-extrabold">
+                <Sparkles className="h-3.5 w-3.5" />
+                Transkrip AI Otomatis
+              </span>
+              <span className="mt-0.5 text-[10px] opacity-80">
+                Pakai kuota Gemini · maks 3 menit
+              </span>
+            </button>
+          </div>
+
+          {/* SRT Upload / Paste Card */}
+          {scriptSource === "srt" && (
+            <div className="space-y-3 rounded-2xl border border-[#22ff88]/30 bg-[#070912] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-extrabold text-[#f1f5f9]">
+                    File Subtitle .SRT / .VTT
+                  </p>
+                  <p className="text-[11px] text-[#94a3b8]">
+                    Bisa pakai hasil export dari CapCut, Whisper, atau YouTube Studio.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowSrtPaste((v) => !v)}
+                    className="rounded-lg border border-white/15 bg-[#141c31] px-2.5 py-1.5 text-[11px] font-bold text-[#cbd5e1] transition hover:border-[#00f0ff] hover:text-[#00f0ff]"
+                  >
+                    {showSrtPaste ? "Tutup Paste" : "Paste Teks"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => srtInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#22ff88] px-3 py-1.5 text-[11px] font-extrabold text-[#060913] transition hover:brightness-110"
+                  >
+                    <Upload className="h-3 w-3" />
+                    {srtCues.length > 0 ? "Ganti .SRT" : "Pilih .SRT"}
+                  </button>
+                  <input
+                    ref={srtInputRef}
+                    type="file"
+                    accept=".srt,.vtt,text/plain"
+                    onChange={(e) => void handleSrtFileChange(e)}
+                    className="hidden"
+                  />
+                </div>
+              </div>
+
+              {srtCues.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#22ff88]/35 bg-[#0b1919] px-3 py-2 text-[11px]">
+                  <span className="font-bold text-[#22ff88]">
+                    ✓ {srtFileName || "Subtitle dimuat"} · {srtCues.length} baris cue (
+                    {formatClock(srtCues[0].startSec)}–{formatClock(srtCues[srtCues.length - 1].endSec)})
+                  </span>
+                  <span className="font-mono font-bold text-[#cbd5e1] tabular-nums">
+                    → {previewSrtSegments.length} scene
+                  </span>
+                </div>
+              )}
+
+              {showSrtPaste && (
+                <textarea
+                  rows={5}
+                  value={srtRawText}
+                  onChange={(e) => applySrtText(e.target.value, "Teks .SRT tempel")}
+                  placeholder={`Contoh format .SRT:\n1\n00:00:00,000 --> 00:00:04,200\nAssalamualaikum, kadang kita lupa bersyukur.\n\n2\n00:00:04,300 --> 00:00:08,500\nPadahal nikmat kecil itu justru menenangkan hati.`}
+                  className="w-full rounded-xl border border-white/15 bg-[#0c1120] p-3 font-mono text-[11px] leading-relaxed text-[#cbd5e1] placeholder:text-[#475569] focus:border-[#22ff88] focus:outline-none"
+                />
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSrtSliceMode("pace")}
+                  className={`rounded-xl border px-3 py-2 text-left transition ${
+                    srtSliceMode === "pace"
+                      ? "border-[#00f0ff] bg-[#00f0ff]/12 text-[#00f0ff]"
+                      : "border-white/10 bg-[#0c1120] text-[#94a3b8] hover:border-white/25"
+                  }`}
+                >
+                  <p className="text-[11px] font-extrabold">Gabung sesuai Ritme</p>
+                  <p className="text-[10px] opacity-80">Baris pendek digabung rapi</p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSrtSliceMode("exact")}
+                  className={`rounded-xl border px-3 py-2 text-left transition ${
+                    srtSliceMode === "exact"
+                      ? "border-[#00f0ff] bg-[#00f0ff]/12 text-[#00f0ff]"
+                      : "border-white/10 bg-[#0c1120] text-[#94a3b8] hover:border-white/25"
+                  }`}
+                >
+                  <p className="text-[11px] font-extrabold">Persis per Cue .SRT</p>
+                  <p className="text-[10px] opacity-80">1 blok timestamp = 1 scene</p>
+                </button>
+              </div>
+
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-white/10 bg-[#0c1120] px-3 py-2.5">
+                <input
+                  type="checkbox"
+                  checked={useAiPolishForSrt}
+                  onChange={(e) => setUseAiPolishForSrt(e.target.checked)}
+                  className="mt-0.5 h-3.5 w-3.5 accent-[#00f0ff]"
+                />
+                <div className="text-[11px] leading-snug">
+                  <p className="font-bold text-[#f1f5f9]">
+                    Rapikan judul, arahan visual & SEO dengan AI <span className="text-[#00f0ff]">(opsional · 1× request)</span>
+                  </p>
+                  <p className="text-[#94a3b8]">
+                    Kalau dimatikan: <strong>0 kuota Gemini</strong> & langsung selesai instan di browser.
+                  </p>
+                </div>
+              </label>
+            </div>
+          )}
+
           {/* Pace + Context */}
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <p className="text-xs font-extrabold text-[#cbd5e1]">Ritme Potongan Scene</p>
-              <div className="grid grid-cols-3 gap-2">
-                {PACE_OPTIONS.map((opt) => {
-                  const active = pace === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setPace(opt.id)}
-                      className={`rounded-xl border px-2 py-2 text-left transition ${
-                        active
-                          ? "border-[#00f0ff] bg-[#00f0ff]/15 text-[#00f0ff]"
-                          : "border-white/15 bg-[#070912] text-[#94a3b8] hover:border-white/30 hover:text-[#f1f5f9]"
-                      }`}
-                    >
-                      <p className="text-xs font-extrabold">{opt.label}</p>
-                      <p className="mt-0.5 text-[10px] opacity-80">{opt.desc}</p>
-                    </button>
-                  );
-                })}
+            {(scriptSource === "ai" || srtSliceMode === "pace") && (
+              <div className="space-y-2">
+                <p className="text-xs font-extrabold text-[#cbd5e1]">Ritme Potongan Scene</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {PACE_OPTIONS.map((opt) => {
+                    const active = pace === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setPace(opt.id)}
+                        className={`rounded-xl border px-2 py-2 text-left transition ${
+                          active
+                            ? "border-[#00f0ff] bg-[#00f0ff]/15 text-[#00f0ff]"
+                            : "border-white/15 bg-[#070912] text-[#94a3b8] hover:border-white/30 hover:text-[#f1f5f9]"
+                        }`}
+                      >
+                        <p className="text-xs font-extrabold">{opt.label}</p>
+                        <p className="mt-0.5 text-[10px] opacity-80">{opt.desc}</p>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
 
-            <label className="space-y-2">
+            <label
+              className={`space-y-2 ${
+                scriptSource === "srt" && srtSliceMode === "exact" ? "sm:col-span-2" : ""
+              }`}
+            >
               <span className="block text-xs font-extrabold text-[#cbd5e1]">
                 Konteks Singkat <span className="font-semibold text-[#64748b]">(opsional)</span>
               </span>
@@ -704,17 +1065,34 @@ export function AudioToScenesPanel({
             </div>
           )}
 
+          {notice && (
+            <div className="rounded-xl border border-[#facc15]/45 bg-[#241f0b] px-3.5 py-2.5 text-xs font-bold text-[#fde68a]">
+              {notice}
+            </div>
+          )}
+
           {/* Action button */}
           <button
             type="button"
-            disabled={isProcessing || clipTooLong}
-            onClick={() => void handleTranscribeAndBuild()}
+            disabled={isProcessing || clipTooLong || (scriptSource === "srt" && srtCues.length === 0)}
+            onClick={() =>
+              void (scriptSource === "srt" ? handleBuildFromSrt() : handleTranscribeAndBuild())
+            }
             className="galore-btn flex w-full items-center justify-center gap-2 rounded-2xl border-[#22ff88]/70 bg-[#22ff88] px-5 py-3.5 text-sm font-extrabold text-[#060913] shadow-[0_0_24px_rgba(34,255,136,0.3)] disabled:opacity-60"
           >
             {isProcessing ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
                 {progressLabel || "Memproses audio..."}
+              </>
+            ) : scriptSource === "srt" ? (
+              <>
+                <FileText className="h-4 w-4" />
+                {srtCues.length === 0
+                  ? "Pilih / Paste File .SRT Dulu"
+                  : generatedScenes.length > 0
+                    ? `Potong Ulang dari .SRT (${previewSrtSegments.length} Scene)`
+                    : `Potong Audio & Buat ${previewSrtSegments.length} Scene dari .SRT`}
               </>
             ) : (
               <>

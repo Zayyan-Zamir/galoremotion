@@ -3878,6 +3878,196 @@ async function createServer() {
     }
   });
 
+  // 1c. Lightweight 1-call visual direction & SEO for user-uploaded .SRT/.VTT scenes (no audio upload, no transcription quota!)
+  app.post("/api/gemini/direct-srt", async (req: Request, res: Response) => {
+    try {
+      const {
+        scenes: rawScenes,
+        totalDur = 30,
+        goal = "Motivasi & Refleksi",
+        styleName = "",
+        styleTagline = "",
+        characterMode = "none",
+        characterName = "",
+        contextNote = "",
+      } = req.body ?? {};
+
+      if (!Array.isArray(rawScenes) || rawScenes.length === 0 || rawScenes.length > 100) {
+        res.status(400).json({ error: "Daftar scene .SRT tidak valid (maksimal 100 scene)." });
+        return;
+      }
+
+      const items = rawScenes.map((s: Record<string, unknown>, i: number) => ({
+        idx: i + 1,
+        dur: Math.max(0.5, Number(s?.durationSec) || 4),
+        narasi: String(s?.narasi || "").trim().slice(0, 400),
+      }));
+
+      const charNote =
+        characterMode === "preset" && characterName
+          ? `Gunakan karakter faceless aktif "${characterName}" dalam arahan visualAction.`
+          : characterMode === "auto"
+            ? "Boleh memakai metafora benda atau figur siluet faceless tanpa wajah."
+            : "Gunakan metafora benda nyata & ilustrasi 2D (tanpa wajah manusia).";
+
+      const noteLine =
+        typeof contextNote === "string" && contextNote.trim()
+          ? `Konteks tambahan dari kreator: ${contextNote.trim().slice(0, 280)}`
+          : "";
+
+      const lockedSummary = items
+        .map((it) => `#${it.idx} (${it.dur.toFixed(1)}s): ${it.narasi || "(jeda)"}`)
+        .join("\n");
+
+      const dirSystem = [
+        "Kamu adalah sutradara storyboard video pendek berbahasa Indonesia untuk Galore Motion.",
+        `Pengguna sudah mengunggah audio + file subtitle .SRT yang sudah dibagi menjadi tepat ${items.length} scene.`,
+        `Tugasmu: buatkan headline, emphasis, arahan visualAction, pilihan kamera/preset/ilustrasi, dan SEO untuk SETIAP scene (#1 sampai #${items.length}).`,
+        "ATURAN WAJIB:",
+        `1. Kembalikan TEPAT ${items.length} item di array scenes sesuai sceneNumber 1..${items.length}.`,
+        "2. `headline` singkat 2-5 kata yang memikat.",
+        "3. `visualAction` berupa 1 kalimat ringkas konkret metafora visual 2D/3D (tanpa mata, hidung, mulut).",
+        "4. `emphasis` adalah 1 kata kunci terpenting dari teks scene tersebut.",
+        "5. " + charNote,
+      ].join("\n");
+
+      const dirPrompt = [
+        `Total durasi audio: ${Number(totalDur || 30).toFixed(1)} detik`,
+        `Tujuan/kategori: ${String(goal || "Motivasi & Refleksi")}`,
+        styleName ? `Gaya visual: ${String(styleName)} (${String(styleTagline || "")})` : "",
+        noteLine,
+        "",
+        "DAFTAR SCENE .SRT (TEKS SUDAH TERKUNCI, JANGAN DIUBAH):",
+        lockedSummary,
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      const dirInteraction = await ai.interactions.create({
+        model: "gemini-helium",
+        system_instruction: dirSystem,
+        input: dirPrompt,
+        generation_config: { thinking_level: "low" },
+        store: false,
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: {
+            type: "object",
+            properties: {
+              suggestedTitle: { type: "string" },
+              seo: {
+                type: "object",
+                properties: {
+                  title: { type: "string" },
+                  description: { type: "string" },
+                  short: { type: "string" },
+                  tags: { type: "array", items: { type: "string" } },
+                  hashtags: { type: "array", items: { type: "string" } },
+                },
+                required: ["title", "description", "short", "tags", "hashtags"],
+              },
+              scenes: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    sceneNumber: { type: "integer" },
+                    headline: { type: "string" },
+                    emphasis: { type: "string" },
+                    visualAction: { type: "string" },
+                    camera: {
+                      type: "string",
+                      enum: ["push", "pull", "pan-left", "pan-right", "tilt-up", "tilt-down", "orbit", "crash", "handheld"],
+                    },
+                    motionPreset: {
+                      type: "string",
+                      enum: ["kinetic_type", "flowchart", "stat_counter", "split_compare", "checklist", "quote_callout", "chat_bubble"],
+                    },
+                    illustration2d: {
+                      type: "string",
+                      enum: [
+                        "auto",
+                        "none",
+                        "cat_box",
+                        "cozy_bed",
+                        "note_question",
+                        "stress_corner",
+                        "shield_wall",
+                        "heat_warm",
+                        "laptop_tabs",
+                        "clock_timer",
+                        "coffee_steam",
+                        "chart_growth",
+                        "lightbulb_idea",
+                        "brain_focus",
+                        "phone_viral",
+                        "money_save",
+                        "rocket_boost",
+                        "science_flask",
+                        "megaphone_cta",
+                        "heart_care",
+                        "book_story",
+                      ],
+                    },
+                    sceneMood: { type: "string", enum: ["paper", "dusk", "night"] },
+                    statValue: { type: "string" },
+                    statLabel: { type: "string" },
+                    bullets: { type: "array", items: { type: "string" } },
+                  },
+                  required: [
+                    "sceneNumber",
+                    "headline",
+                    "emphasis",
+                    "visualAction",
+                    "camera",
+                    "motionPreset",
+                    "illustration2d",
+                    "sceneMood",
+                  ],
+                },
+              },
+            },
+            required: ["suggestedTitle", "seo", "scenes"],
+          },
+        },
+      });
+
+      const parsed = safeParseModelJson<{
+        suggestedTitle?: string;
+        seo?: {
+          title?: string;
+          description?: string;
+          short?: string;
+          tags?: string[];
+          hashtags?: string[];
+        };
+        scenes?: Array<Record<string, unknown>>;
+      }>(dirInteraction.output_text || "{}");
+
+      res.json({
+        suggestedTitle: String(parsed.suggestedTitle || "").trim().slice(0, 64),
+        seo: parsed.seo
+          ? {
+              title: String(parsed.seo.title || "").trim().slice(0, 75),
+              description: String(parsed.seo.description || "").trim(),
+              short: String(parsed.seo.short || "").trim().slice(0, 160),
+              tags: Array.isArray(parsed.seo.tags)
+                ? parsed.seo.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12)
+                : [],
+              hashtags: Array.isArray(parsed.seo.hashtags)
+                ? parsed.seo.hashtags.map((t) => String(t).trim()).filter(Boolean).slice(0, 10)
+                : [],
+            }
+          : undefined,
+        scenes: Array.isArray(parsed.scenes) ? parsed.scenes : [],
+      });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
   // 2. Generate category-aware scene-by-scene conversational script & SEO metadata
   app.post("/api/gemini/script", async (req: Request, res: Response) => {
     try {
