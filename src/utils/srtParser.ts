@@ -101,10 +101,22 @@ export function parseSrtOrVtt(rawContent: string): SrtCue[] {
   return cues.map((c, idx) => ({ ...c, index: idx + 1 }));
 }
 
+const ARABIC_CHAR_GLOBAL_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/g;
+const LATIN_CHAR_GLOBAL_RE = /[A-Za-zÀ-ÖØ-öø-ÿ]/g;
+
+function isDominantArabic(text: string): boolean {
+  const arMatches = text.match(ARABIC_CHAR_GLOBAL_RE);
+  if (!arMatches || arMatches.length === 0) return false;
+  const latMatches = text.match(LATIN_CHAR_GLOBAL_RE);
+  const latCount = latMatches ? latMatches.length : 0;
+  return arMatches.length >= latCount;
+}
+
 /**
  * Filters cues inside [trimStart, trimEnd], shifts them relative to trimStart,
  * optionally groups short cues to match the chosen scene pace, and computes
  * gap-free continuous audio boundaries so zero audio is lost between scenes.
+ * Never merges Latin/Indonesian cues with Arabic cues so RTL/LTR rendering stays clean.
  */
 export function buildScenesFromSrtCues(
   cues: SrtCue[],
@@ -163,8 +175,10 @@ export function buildScenesFromSrtCues(
       const prevText = current.texts[current.texts.length - 1] || "";
       const endsSentence = /[.!?…]["'”’)]*$/.test(prevText);
       const gap = cue.startSec - current.endSec;
+      const scriptChanged = isDominantArabic(prevText) !== isDominantArabic(cue.text);
 
       const shouldSplit =
+        scriptChanged ||
         mergedDur > cfg.maxDur ||
         (curDur >= cfg.minDur && (endsSentence || gap >= 0.75)) ||
         curDur >= cfg.idealDur;

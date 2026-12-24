@@ -42,9 +42,25 @@ export interface RenderContextData {
 }
 
 const ARABIC_RTL_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+const ARABIC_RTL_GLOBAL_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/g;
+const LATIN_LTR_GLOBAL_RE = /[A-Za-zÀ-ÖØ-öø-ÿ]/g;
 
 function isRtlText(text: string | undefined | null): boolean {
-  return Boolean(text && ARABIC_RTL_RE.test(text));
+  if (!text) return false;
+  const arMatches = text.match(ARABIC_RTL_GLOBAL_RE);
+  if (!arMatches || arMatches.length === 0) return false;
+  const latMatches = text.match(LATIN_LTR_GLOBAL_RE);
+  const latCount = latMatches ? latMatches.length : 0;
+  return arMatches.length >= latCount;
+}
+
+function getWordScript(word: string): "rtl" | "ltr" | "neutral" {
+  const hasAr = ARABIC_RTL_RE.test(word);
+  const hasLat = /[A-Za-zÀ-ÖØ-öø-ÿ]/.test(word);
+  if (hasAr && !hasLat) return "rtl";
+  if (hasLat && !hasAr) return "ltr";
+  if (hasAr && hasLat) return isRtlText(word) ? "rtl" : "ltr";
+  return "neutral";
 }
 
 function applyArabicFontFallback(fontSpec: string, preferSerif = false): string {
@@ -1430,17 +1446,46 @@ function renderSubtitleBody(
 
   const words = narasi.split(/\s+/).filter(Boolean);
   const chunkSize = w < h ? 5 : 8;
-  const chunks: string[] = [];
-  for (let i = 0; i < words.length; i += chunkSize) {
-    chunks.push(words.slice(i, i + chunkSize).join(" "));
+  // Split into script-homogeneous chunks so Latin (LTR) and Arabic (RTL) never collide on one line
+  const chunks: { words: string[]; script: "rtl" | "ltr" }[] = [];
+  let currentWords: string[] = [];
+  let currentScript: "rtl" | "ltr" | null = null;
+  for (const word of words) {
+    const ws = getWordScript(word);
+    const shouldBreakForScript =
+      ws !== "neutral" && currentScript !== null && ws !== currentScript && currentWords.length > 0;
+    if (shouldBreakForScript || currentWords.length >= chunkSize) {
+      chunks.push({ words: currentWords, script: currentScript || "ltr" });
+      currentWords = [];
+      currentScript = null;
+    }
+    currentWords.push(word);
+    if (ws !== "neutral" && currentScript === null) {
+      currentScript = ws;
+    }
+  }
+  if (currentWords.length > 0) {
+    chunks.push({ words: currentWords, script: currentScript || "ltr" });
   }
   if (chunks.length === 0) return null;
 
   const safeProgress = clamp01(Number.isFinite(data.progress) ? data.progress : 0);
-  const scaledProgress = safeProgress * chunks.length;
-  const activeIdx = Math.max(0, Math.min(chunks.length - 1, Math.floor(scaledProgress)));
-  const chunkProgress = clamp01(scaledProgress - activeIdx);
-  const activeText = chunks[activeIdx] || "";
+  const totalWordCount = Math.max(1, words.length);
+  const targetWordPos = Math.min(totalWordCount - 0.0001, safeProgress * totalWordCount);
+  let runningWords = 0;
+  let activeIdx = 0;
+  let chunkProgress = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    const len = chunks[i].words.length;
+    if (targetWordPos < runningWords + len || i === chunks.length - 1) {
+      activeIdx = i;
+      chunkProgress = clamp01((targetWordPos - runningWords) / Math.max(1, len));
+      break;
+    }
+    runningWords += len;
+  }
+  const activeChunk = chunks[activeIdx];
+  const activeText = activeChunk ? activeChunk.words.join(" ") : "";
 
   const minDim = Math.min(w, h);
   const maxW = w * 0.84;
@@ -1454,7 +1499,7 @@ function renderSubtitleBody(
   const isRight = pos.endsWith("_right");
 
   ctx.save();
-  const isRtl = isRtlText(activeText) || isRtlText(narasi);
+  const isRtl = activeChunk ? activeChunk.script === "rtl" : isRtlText(activeText);
   ctx.direction = isRtl ? "rtl" : "ltr";
 
   const subScale = Math.max(0.7, Math.min(1.4, data.subtitleScale ?? 1));
