@@ -1,6 +1,7 @@
 export type DraftCutPace = "cepat" | "normal" | "santai";
 export type DraftScriptSource = "srt" | "ai";
 export type DraftSrtSliceMode = "pace" | "exact";
+export type Step1SubTab = "atur" | "pilih" | "audio";
 
 export interface AudioDraftMeta {
   fileName: string;
@@ -19,22 +20,45 @@ export interface AudioDraftMeta {
 }
 
 export interface MemoryAudioDraft extends AudioDraftMeta {
+  audioBytes: ArrayBuffer | null;
   audioBlob: Blob | null;
   audioBuffer: AudioBuffer | null;
   previewUrl: string | null;
 }
 
-interface StoredAudioDraft extends AudioDraftMeta {
+export interface StoredAudioDraft extends AudioDraftMeta {
   projectId: string;
-  audioBlob: Blob | null;
+  audioBytes?: ArrayBuffer | null;
+  audioBlob?: Blob | null;
 }
 
 const DB_NAME = "galoremotion_audio_drafts";
 const DB_VERSION = 1;
 const STORE_NAME = "drafts";
+const SUBTAB_KEY_PREFIX = "galore_motion_step1_subtab_v1_";
 
 // Instant synchronous cache keyed by project.id so tab switching is 0ms with zero re-decode
 const memoryCache = new Map<string, MemoryAudioDraft>();
+
+export function saveStep1SubTab(projectId: string, tab: Step1SubTab): void {
+  if (!projectId) return;
+  try {
+    localStorage.setItem(`${SUBTAB_KEY_PREFIX}${projectId}`, tab);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadStep1SubTab(projectId: string): Step1SubTab | null {
+  if (!projectId) return null;
+  try {
+    const val = localStorage.getItem(`${SUBTAB_KEY_PREFIX}${projectId}`);
+    if (val === "atur" || val === "pilih" || val === "audio") return val;
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
 
 function openDraftDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === "undefined") return Promise.resolve(null);
@@ -85,30 +109,53 @@ export function setMemoryAudioDraft(
 export async function saveAudioDraftToIdb(
   projectId: string,
   draft: Omit<StoredAudioDraft, "projectId">
-): Promise<void> {
-  if (!projectId) return;
+): Promise<boolean> {
+  if (!projectId) return false;
   const db = await openDraftDb();
-  if (!db) return;
+  if (!db) return false;
+
+  // Store an independent ArrayBuffer copy so Android Chrome / Safari never lose OS File handles
+  let safeBytes: ArrayBuffer | null = null;
+  if (draft.audioBytes && draft.audioBytes.byteLength > 0) {
+    safeBytes = draft.audioBytes.slice(0);
+  } else if (draft.audioBlob) {
+    try {
+      safeBytes = await draft.audioBlob.arrayBuffer();
+    } catch {
+      safeBytes = null;
+    }
+  }
+
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(STORE_NAME, "readwrite");
       const store = tx.objectStore(STORE_NAME);
-      store.put({ ...draft, projectId } satisfies StoredAudioDraft);
+      const record: StoredAudioDraft = {
+        ...draft,
+        projectId,
+        audioBytes: safeBytes,
+        // Avoid storing fragile File handles alongside bytes
+        audioBlob: null,
+      };
+      store.put(record);
       tx.oncomplete = () => {
         db.close();
-        resolve();
+        resolve(true);
       };
       tx.onerror = () => {
+        console.warn("[audioDraftStore] IndexedDB save error:", tx.error);
         db.close();
-        resolve();
+        resolve(false);
       };
       tx.onabort = () => {
+        console.warn("[audioDraftStore] IndexedDB save aborted:", tx.error);
         db.close();
-        resolve();
+        resolve(false);
       };
-    } catch {
+    } catch (err) {
+      console.warn("[audioDraftStore] Failed to write draft:", err);
       db.close();
-      resolve();
+      resolve(false);
     }
   });
 }

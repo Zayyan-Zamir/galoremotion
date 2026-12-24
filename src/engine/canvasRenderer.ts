@@ -33,6 +33,7 @@ export interface RenderContextData {
   character?: CharacterPreset;
   watermarkText?: string;
   watermarkPosition?: WatermarkPosition;
+  speakerLabel?: string;
   hideChrome?: boolean;
   loadedImages: Map<string, HTMLImageElement>;
   loadedVideos?: Map<string, HTMLVideoElement>;
@@ -1316,18 +1317,116 @@ function getContrastOnHex(hexColor: string): string {
   return luma > 0.62 ? "#060913" : "#FFFFFF";
 }
 
+function drawSpeakerBadge(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  data: RenderContextData,
+  subBottomY: number | null
+) {
+  if (data.hideChrome) return;
+  const label = typeof data.speakerLabel === "string" ? data.speakerLabel.trim() : "";
+  if (!label) return;
+
+  const minDim = Math.min(w, h);
+  const fontSize = Math.max(11, Math.round(minDim * 0.025));
+  const isRtl = isRtlText(label);
+
+  ctx.save();
+  ctx.direction = isRtl ? "rtl" : "ltr";
+  const baseFont = `700 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+  ctx.font = isRtl ? applyArabicFontFallback(baseFont, false) : baseFont;
+  ctx.textBaseline = "middle";
+
+  const maxBadgeTextW = w * 0.72;
+  let displayText = label;
+  if (ctx.measureText(displayText).width > maxBadgeTextW) {
+    while (displayText.length > 4 && ctx.measureText(`${displayText}…`).width > maxBadgeTextW) {
+      displayText = displayText.slice(0, -1).trimEnd();
+    }
+    displayText = `${displayText}…`;
+  }
+
+  const textW = ctx.measureText(displayText).width;
+  const padX = Math.max(11, Math.round(fontSize * 0.85));
+  const padY = Math.max(5, Math.round(fontSize * 0.42));
+  const iconR = Math.max(3, fontSize * 0.24);
+  const iconGap = Math.max(6, fontSize * 0.48);
+  const pillW = textW + padX * 2 + iconR * 2 + iconGap;
+  const pillH = fontSize + padY * 2 + (isRtl ? 4 : 0);
+
+  const safeBottomMargin = Math.max(12, Math.round(minDim * 0.024));
+  const defaultY = h - safeBottomMargin - pillH / 2;
+  let centerY = defaultY;
+  if (subBottomY !== null) {
+    const gapBelowSub = Math.max(8, Math.round(minDim * 0.016));
+    const preferredY = subBottomY + gapBelowSub + pillH / 2;
+    centerY = Math.min(defaultY, preferredY);
+    // If subtitle is near top/center, still keep speaker watermark elegantly near bottom
+    if (subBottomY < h * 0.6) {
+      centerY = defaultY;
+    }
+  }
+
+  const pillX = w / 2 - pillW / 2;
+  const pillY = centerY - pillH / 2;
+
+  ctx.fillStyle = "rgba(6, 9, 19, 0.76)";
+  drawRoundedRect(ctx, pillX, pillY, pillW, pillH, pillH / 2);
+  ctx.fill();
+
+  ctx.strokeStyle = `${data.accentColor || "#00f0ff"}66`;
+  ctx.lineWidth = 1.25;
+  ctx.stroke();
+
+  // Tiny microphone / broadcast emblem circle
+  const iconCenterX = isRtl
+    ? pillX + pillW - padX - iconR
+    : pillX + padX + iconR;
+  ctx.fillStyle = data.accentColor || "#00f0ff";
+  ctx.beginPath();
+  ctx.arc(iconCenterX, centerY, iconR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Subtle concentric mic ring
+  ctx.strokeStyle = `${data.accentColor || "#00f0ff"}55`;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(iconCenterX, centerY, iconR + 2.5, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = "rgba(248, 250, 252, 0.94)";
+  ctx.textAlign = isRtl ? "right" : "left";
+  const textX = isRtl
+    ? iconCenterX - iconR - iconGap
+    : iconCenterX + iconR + iconGap;
+  ctx.fillText(displayText, textX, centerY + 0.5);
+
+  ctx.restore();
+}
+
 function drawSubtitles(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
   data: RenderContextData
 ) {
+  const subBottomY = renderSubtitleBody(ctx, w, h, data);
+  drawSpeakerBadge(ctx, w, h, data, subBottomY);
+}
+
+function renderSubtitleBody(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  data: RenderContextData
+): number | null {
   const rawNarasi = typeof data.scene?.narasi === "string" ? data.scene.narasi.trim() : "";
   const narasi = rawNarasi
     .replace(/\((?:mendesah|tertawa|berbisik|sedih|batuk|marah|ngos-ngosan|jeda)\)/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
-  if (data.hideChrome || data.subtitleStyle === "off" || !narasi) return;
+  if (data.hideChrome || data.subtitleStyle === "off" || !narasi) return null;
 
   const words = narasi.split(/\s+/).filter(Boolean);
   const chunkSize = w < h ? 5 : 8;
@@ -1335,7 +1434,7 @@ function drawSubtitles(
   for (let i = 0; i < words.length; i += chunkSize) {
     chunks.push(words.slice(i, i + chunkSize).join(" "));
   }
-  if (chunks.length === 0) return;
+  if (chunks.length === 0) return null;
 
   const safeProgress = clamp01(Number.isFinite(data.progress) ? data.progress : 0);
   const scaledProgress = safeProgress * chunks.length;
@@ -1346,10 +1445,11 @@ function drawSubtitles(
   const minDim = Math.min(w, h);
   const maxW = w * 0.84;
 
+  const hasSpeaker = Boolean(typeof data.speakerLabel === "string" && data.speakerLabel.trim());
   const pos = data.subtitlePosition || "bottom";
   const isTop = pos.startsWith("top");
   const isCenterY = pos.startsWith("center");
-  const centerY = isTop ? h * 0.14 : isCenterY ? h * 0.5 : h * 0.875;
+  const centerY = isTop ? h * 0.14 : isCenterY ? h * 0.5 : hasSpeaker ? h * 0.822 : h * 0.875;
   const isLeft = pos.endsWith("_left");
   const isRight = pos.endsWith("_right");
 
@@ -1455,7 +1555,7 @@ function drawSubtitles(
         });
       });
       ctx.restore();
-      return;
+      return centerY + boxH / 2;
     }
 
     if (isFloatingCapsule) {
@@ -1509,7 +1609,7 @@ function drawSubtitles(
         });
       });
       ctx.restore();
-      return;
+      return centerY + (linesOfWords.length * lineH) / 2 + fontSize * (isRtl ? 0.3 : 0.2);
     }
 
     ctx.fillStyle = "rgba(8, 11, 20, 0.84)";
@@ -1542,7 +1642,7 @@ function drawSubtitles(
       });
     });
     ctx.restore();
-    return;
+    return centerY + boxH / 2;
   }
 
   const baseFontSize =
@@ -1657,7 +1757,7 @@ function drawSubtitles(
       ctx.fillText(line, centerX, ly);
     });
     ctx.restore();
-    return;
+    return centerY + (lines.length * lineH) / 2 + fontSize * (isRtl ? 0.18 : 0.1);
   } else {
     ctx.fillStyle = data.style.inkColor;
   }
@@ -1667,6 +1767,7 @@ function drawSubtitles(
     ctx.fillText(line, centerX, ly);
   });
   ctx.restore();
+  return centerY + boxH / 2;
 }
 
 const CAMERA_CYCLE: Exclude<CameraMotion, "auto">[] = [

@@ -1586,6 +1586,21 @@ export function StepPreviewExport({
                       </div>
                     </div>
                   </div>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-[11px] font-bold text-[#94a3b8]">
+                        Info Podcaster / Penceramah <span className="font-normal text-[#64748b]">(opsional · muncul di bawah subtitle tiap scene)</span>
+                      </label>
+                      <input
+                        type="text"
+                        dir="auto"
+                        value={project.speakerLabel ?? ""}
+                        onChange={(e) => onUpdateProject({ speakerLabel: e.target.value })}
+                        placeholder="Mis. Ust. Khalid Basalamah · Kajian Subuh"
+                        className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-1.5 text-xs font-semibold text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>

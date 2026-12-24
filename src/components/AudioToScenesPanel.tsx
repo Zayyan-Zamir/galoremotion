@@ -119,11 +119,35 @@ export function AudioToScenesPanel({
   const srtInputRef = useRef<HTMLInputElement | null>(null);
   const sceneAudioRef = useRef<HTMLAudioElement | null>(null);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const audioBytesRef = useRef<ArrayBuffer | null>(null);
   const audioBlobRef = useRef<Blob | null>(null);
   const audioMimeRef = useRef<string>("audio/mpeg");
   const hydratedProjectIdRef = useRef<string | null>(null);
+  const latestDraftRef = useRef<{
+    projectId: string;
+    meta: {
+      fileName: string;
+      mimeType: string;
+      trimStart: number;
+      trimEnd: number;
+      scriptSource: ScriptSourceMode;
+      srtFileName: string;
+      srtRawText: string;
+      srtSliceMode: SrtSliceMode;
+      showSrtPaste: boolean;
+      useAiPolishForSrt: boolean;
+      pace: CutPace;
+      contextNote: string;
+      updatedAt: number;
+    };
+    audioBytes: ArrayBuffer | null;
+    audioBlob: Blob | null;
+    audioBuffer: AudioBuffer | null;
+    previewUrl: string | null;
+  } | null>(null);
 
   const initialDraft = getMemoryAudioDraft(project.id);
+  audioBytesRef.current = initialDraft?.audioBytes ?? null;
   audioBlobRef.current = initialDraft?.audioBlob ?? null;
   audioMimeRef.current = initialDraft?.mimeType || "audio/mpeg";
 
@@ -167,6 +191,7 @@ export function AudioToScenesPanel({
 
     const cached = getMemoryAudioDraft(pid);
     if (cached) {
+      audioBytesRef.current = cached.audioBytes;
       audioBlobRef.current = cached.audioBlob;
       audioMimeRef.current = cached.mimeType || "audio/mpeg";
       setFileName(cached.fileName);
@@ -193,6 +218,7 @@ export function AudioToScenesPanel({
       .then(async (saved) => {
         if (cancelled) return;
         if (!saved) {
+          audioBytesRef.current = null;
           audioBlobRef.current = null;
           setFileName("");
           setAudioBuffer(null);
@@ -207,16 +233,34 @@ export function AudioToScenesPanel({
           return;
         }
 
+        const safeMime = saved.mimeType || "audio/mpeg";
+        let restoredBytes: ArrayBuffer | null = null;
+        if (saved.audioBytes && saved.audioBytes.byteLength > 0) {
+          restoredBytes = saved.audioBytes.slice(0);
+        } else if (saved.audioBlob) {
+          try {
+            restoredBytes = await saved.audioBlob.arrayBuffer();
+          } catch {
+            restoredBytes = null;
+          }
+        }
+        if (cancelled) return;
+
+        let restoredBlob: Blob | null = null;
         let decoded: AudioBuffer | null = null;
         let nextUrl: string | null = null;
-        if (saved.audioBlob) {
+        if (restoredBytes && restoredBytes.byteLength > 0) {
           try {
-            decoded = await decodeMediaBlobToAudioBuffer(saved.audioBlob);
+            restoredBlob = new Blob([restoredBytes.slice(0)], { type: safeMime });
+            decoded = await decodeMediaBlobToAudioBuffer(
+              new Blob([restoredBytes.slice(0)], { type: safeMime })
+            );
             if (cancelled) return;
-            nextUrl = URL.createObjectURL(saved.audioBlob);
+            nextUrl = URL.createObjectURL(restoredBlob);
           } catch {
             decoded = null;
             nextUrl = null;
+            // Preserve raw bytes in refs so autosave does not wipe the saved draft on transient errors
           }
         }
 
@@ -234,9 +278,10 @@ export function AudioToScenesPanel({
           ? Math.max(0, Math.min(Math.max(0, safeTrimEnd - 2), saved.trimStart || 0))
           : 0;
 
-        audioBlobRef.current = decoded ? saved.audioBlob : null;
-        audioMimeRef.current = saved.mimeType || "audio/mpeg";
-        setFileName(decoded ? saved.fileName : "");
+        audioBytesRef.current = restoredBytes;
+        audioBlobRef.current = restoredBlob;
+        audioMimeRef.current = safeMime;
+        setFileName(saved.fileName || "");
         setAudioBuffer(decoded);
         setPreviewUrl(nextUrl);
         setTrimStart(safeTrimStart);
@@ -253,11 +298,12 @@ export function AudioToScenesPanel({
         setGeneratedScenes(project.scenes.filter((s) => s.audioSource === "upload"));
 
         setMemoryAudioDraft(pid, {
-          audioBlob: decoded ? saved.audioBlob : null,
+          audioBytes: restoredBytes,
+          audioBlob: restoredBlob,
           audioBuffer: decoded,
           previewUrl: nextUrl,
-          fileName: decoded ? saved.fileName : "",
-          mimeType: saved.mimeType || "audio/mpeg",
+          fileName: saved.fileName || "",
+          mimeType: safeMime,
           trimStart: safeTrimStart,
           trimEnd: safeTrimEnd,
           scriptSource: saved.scriptSource || "srt",
@@ -284,17 +330,49 @@ export function AudioToScenesPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project.id]);
 
-  // Pause audio on unmount, but DO NOT revoke cached previewUrl so switching back is instant
+  // Flush pending draft changes immediately when switching tab/hiding/reloading/unmounting
   useEffect(() => {
+    const flushDraft = () => {
+      const snap = latestDraftRef.current;
+      if (!snap || hydratedProjectIdRef.current !== snap.projectId) return;
+      if (!snap.audioBytes && !snap.audioBuffer && !snap.meta.srtRawText.trim() && !snap.meta.contextNote.trim()) {
+        return;
+      }
+      setMemoryAudioDraft(snap.projectId, {
+        ...snap.meta,
+        audioBytes: snap.audioBytes,
+        audioBlob: snap.audioBlob,
+        audioBuffer: snap.audioBuffer,
+        previewUrl: snap.previewUrl,
+      });
+      void saveAudioDraftToIdb(snap.projectId, {
+        ...snap.meta,
+        audioBytes: snap.audioBytes,
+        audioBlob: null,
+      });
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flushDraft();
+    };
+    window.addEventListener("pagehide", flushDraft);
+    window.addEventListener("beforeunload", flushDraft);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      window.removeEventListener("pagehide", flushDraft);
+      window.removeEventListener("beforeunload", flushDraft);
+      document.removeEventListener("visibilitychange", onVisibility);
       sceneAudioRef.current?.pause();
+      flushDraft();
     };
   }, []);
 
   // Auto-save draft changes to instant memory cache + debounced IndexedDB
   useEffect(() => {
     if (hydratedProjectIdRef.current !== project.id) return;
-    if (!audioBuffer && !srtRawText.trim() && !contextNote.trim()) return;
+    if (!audioBytesRef.current && !audioBuffer && !srtRawText.trim() && !contextNote.trim()) {
+      latestDraftRef.current = null;
+      return;
+    }
 
     const draftMeta = {
       fileName,
@@ -312,8 +390,18 @@ export function AudioToScenesPanel({
       updatedAt: Date.now(),
     };
 
+    latestDraftRef.current = {
+      projectId: project.id,
+      meta: draftMeta,
+      audioBytes: audioBytesRef.current,
+      audioBlob: audioBlobRef.current,
+      audioBuffer,
+      previewUrl,
+    };
+
     setMemoryAudioDraft(project.id, {
       ...draftMeta,
+      audioBytes: audioBytesRef.current,
       audioBlob: audioBlobRef.current,
       audioBuffer,
       previewUrl,
@@ -322,9 +410,10 @@ export function AudioToScenesPanel({
     const timer = window.setTimeout(() => {
       void saveAudioDraftToIdb(project.id, {
         ...draftMeta,
-        audioBlob: audioBlobRef.current,
+        audioBytes: audioBytesRef.current,
+        audioBlob: null,
       });
-    }, 350);
+    }, 250);
 
     return () => window.clearTimeout(timer);
   }, [
@@ -362,18 +451,24 @@ export function AudioToScenesPanel({
     setGeneratedScenes([]);
     setIsDecoding(true);
     try {
-      const buffer = await decodeMediaBlobToAudioBuffer(file);
+      const safeMime = file.type || "audio/mpeg";
+      const rawBytes = await file.arrayBuffer();
+      const storedBlob = new Blob([rawBytes.slice(0)], { type: safeMime });
+      const buffer = await decodeMediaBlobToAudioBuffer(
+        new Blob([rawBytes.slice(0)], { type: safeMime })
+      );
       if (buffer.duration < 2) {
         throw new Error("Durasi audio terlalu pendek (minimal 2 detik).");
       }
-      const nextUrl = URL.createObjectURL(file);
+      const nextUrl = URL.createObjectURL(storedBlob);
       const nextTrimEnd = Math.min(
         buffer.duration,
         scriptSource === "srt" ? MAX_SRT_CLIP_SEC : MAX_AI_CLIP_SEC
       );
 
-      audioBlobRef.current = file;
-      audioMimeRef.current = file.type || "audio/mpeg";
+      audioBytesRef.current = rawBytes;
+      audioBlobRef.current = storedBlob;
+      audioMimeRef.current = safeMime;
       setPreviewUrl(nextUrl);
       setAudioBuffer(buffer);
       setFileName(file.name);
@@ -382,7 +477,7 @@ export function AudioToScenesPanel({
 
       const draftData = {
         fileName: file.name,
-        mimeType: file.type || "audio/mpeg",
+        mimeType: safeMime,
         trimStart: 0,
         trimEnd: nextTrimEnd,
         scriptSource,
@@ -395,21 +490,34 @@ export function AudioToScenesPanel({
         contextNote,
         updatedAt: Date.now(),
       };
+      latestDraftRef.current = {
+        projectId: project.id,
+        meta: draftData,
+        audioBytes: rawBytes,
+        audioBlob: storedBlob,
+        audioBuffer: buffer,
+        previewUrl: nextUrl,
+      };
       setMemoryAudioDraft(
         project.id,
         {
           ...draftData,
-          audioBlob: file,
+          audioBytes: rawBytes,
+          audioBlob: storedBlob,
           audioBuffer: buffer,
           previewUrl: nextUrl,
         },
         { revokePreviousUrl: true }
       );
       hydratedProjectIdRef.current = project.id;
-      void saveAudioDraftToIdb(project.id, {
+      const savedOk = await saveAudioDraftToIdb(project.id, {
         ...draftData,
-        audioBlob: file,
+        audioBytes: rawBytes,
+        audioBlob: null,
       });
+      if (!savedOk) {
+        setNotice("Audio siap dipakai, tapi browser membatasi penyimpanan otomatis (tetap aman selama tab belum ditutup).");
+      }
     } catch (err) {
       setAudioBuffer(null);
       setFileName("");
@@ -869,7 +977,9 @@ export function AudioToScenesPanel({
             type="button"
             onClick={() => {
               stopAllAudio();
+              audioBytesRef.current = null;
               audioBlobRef.current = null;
+              latestDraftRef.current = null;
               setAudioBuffer(null);
               setPreviewUrl(null);
               setFileName("");
@@ -1233,6 +1343,23 @@ export function AudioToScenesPanel({
                 value={contextNote}
                 onChange={(e) => setContextNote(e.target.value)}
                 placeholder="Mis. potongan kajian sabar, podcast bisnis, dll."
+                className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-xs text-[#f1f5f9] placeholder:text-[#475569] focus:border-[#00f0ff] focus:outline-none sm:text-sm"
+              />
+            </label>
+
+            <label className="space-y-2 sm:col-span-2">
+              <span className="block text-xs font-extrabold text-[#cbd5e1]">
+                Info Podcaster / Penceramah{" "}
+                <span className="font-semibold text-[#64748b]">
+                  (opsional · tampil seperti watermark di bawah subtitle setiap scene)
+                </span>
+              </span>
+              <input
+                type="text"
+                dir="auto"
+                value={project.speakerLabel ?? ""}
+                onChange={(e) => onUpdateProject({ speakerLabel: e.target.value })}
+                placeholder="Mis. Ust. Khalid Basalamah · Kajian Subuh"
                 className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-xs text-[#f1f5f9] placeholder:text-[#475569] focus:border-[#00f0ff] focus:outline-none sm:text-sm"
               />
             </label>

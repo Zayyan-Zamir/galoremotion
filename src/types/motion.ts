@@ -350,6 +350,7 @@ export interface MotionProject {
   subtitlePosition?: SubtitlePosition;
   watermarkText?: string;
   watermarkPosition?: WatermarkPosition;
+  speakerLabel?: string;
   playbackSpeed?: number;
   seriesTitle?: string;
   episodeNumber?: number;

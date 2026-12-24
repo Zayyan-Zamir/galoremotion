@@ -1,4 +1,4 @@
-import { ChangeEvent, useMemo, useState } from "react";
+import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   AudioLines,
@@ -34,6 +34,7 @@ import { AspectRatio, CharacterPreset, MotionProject, VideoIdea, VisualStyle } f
 import { buildIdeasPrompt, parseIdeasResponse } from "../utils/aiRelay";
 import { GALORE_GOALS } from "../utils/ideaPromptRules";
 import { postJson } from "../utils/apiClient";
+import { loadStep1SubTab, saveStep1SubTab, Step1SubTab } from "../utils/audioDraftStore";
 import { AiRelayPanel } from "./AiRelayPanel";
 import { AudioToScenesPanel } from "./AudioToScenesPanel";
 import { CharacterPickerModal, CharacterThumbCanvas } from "./CharacterPickerModal";
@@ -123,9 +124,25 @@ export function StepTopicIdeas({
   onGenerateScriptFromIdea,
   isGeneratingScript,
 }: StepTopicIdeasProps) {
-  const [subTab, setSubTab] = useState<"atur" | "pilih" | "audio">(() =>
-    project.ideas.length > 0 ? "pilih" : "atur"
-  );
+  const [subTab, setSubTabState] = useState<Step1SubTab>(() => {
+    const saved = loadStep1SubTab(project.id);
+    if (saved) return saved;
+    return project.ideas.length > 0 ? "pilih" : "atur";
+  });
+  const setSubTab = (tab: Step1SubTab) => {
+    setSubTabState(tab);
+    saveStep1SubTab(project.id, tab);
+  };
+  useEffect(() => {
+    const saved = loadStep1SubTab(project.id);
+    if (saved) {
+      setSubTabState(saved);
+    } else {
+      setSubTabState(project.ideas.length > 0 ? "pilih" : "atur");
+    }
+    // Only sync when switching project IDs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.id]);
   const [showRelay, setShowRelay] = useState(false);
   const [stylePickerOpen, setStylePickerOpen] = useState(false);
   const [characterPickerOpen, setCharacterPickerOpen] = useState(false);
