@@ -270,6 +270,7 @@ export type SubtitleStyle =
   | "glass_blur"
   | "typewriter"
   | "kapsul_melayang"
+  | "kinetic_slam"
   | "minimal"
   | "off";
 

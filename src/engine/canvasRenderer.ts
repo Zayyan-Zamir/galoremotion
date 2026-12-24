@@ -1506,6 +1506,277 @@ function renderSubtitleBody(
   const effectiveSubStyle: SubtitleStyle =
     data.subtitleStyle === "ai_default" ? "kapsul_melayang" : data.subtitleStyle;
 
+  if (effectiveSubStyle === "kinetic_slam") {
+    const chunkWords = activeText.split(/\s+/).filter(Boolean);
+    const wordFloat = chunkProgress * chunkWords.length;
+    const activeWordIdx = Math.max(0, Math.min(chunkWords.length - 1, Math.floor(wordFloat)));
+    const wordPhase = clamp01(wordFloat - activeWordIdx);
+    const accent = data.accentColor || "#00f0ff";
+    const accentInk = getContrastOnHex(accent);
+    const shadowCol = data.style.isDark ? "rgba(0, 0, 0, 0.72)" : "rgba(15, 23, 42, 0.45)";
+    const baseInk = data.style.isDark ? "#F8FAFC" : "#0F172A";
+    const chunkIntro = clamp01(chunkProgress * Math.max(2.2, chunkWords.length * 1.15));
+    const tiltSwing = Math.sin(chunkIntro * Math.PI) * (isRtl ? 0.032 : -0.032) * (1 - chunkIntro * 0.5);
+
+    const drawExtrudedText = (
+      txt: string,
+      x: number,
+      y: number,
+      fillCol: string,
+      strokeCol: string,
+      sz: number,
+      steps: number,
+      align: CanvasTextAlign = "center"
+    ) => {
+      ctx.textAlign = align;
+      ctx.lineJoin = "round";
+      ctx.miterLimit = 2;
+      const dx = isRtl ? -1 : 1;
+      for (let s = steps; s >= 1; s--) {
+        ctx.fillStyle = shadowCol;
+        ctx.fillText(txt, x + dx * s * 1.45, y + s * 1.45);
+      }
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = Math.max(3, sz * 0.13);
+      ctx.strokeText(txt, x, y);
+      ctx.fillStyle = fillCol;
+      ctx.fillText(txt, x, y);
+    };
+
+    // Center-stage kinetic hero mode: first word rotates 90° into vertical anchor column while next words slam stacked beside it
+    if (isCenterY && chunkWords.length >= 2) {
+      const heroRaw = chunkWords[0];
+      const heroText = isRtl ? heroRaw : heroRaw.toUpperCase();
+      const restWords = chunkWords.slice(1);
+      const rotProgress = easeOutCubic(clamp01((wordFloat - 0.55) * 1.35));
+      const heroSlam = 1 + (1 - easeOutBack(clamp01(wordFloat * 2.2))) * 0.58;
+      const heroSizeBase = Math.max(22, Math.round(minDim * 0.095 * subScale));
+      const stackSizeBase = Math.max(18, Math.round(minDim * 0.068 * subScale));
+
+      const makeFont = (sz: number) => {
+        const f = `900 ${Math.round(sz)}px "Plus Jakarta Sans", "Baloo 2", sans-serif`;
+        return isRtl ? applyArabicFontFallback(f, false) : f;
+      };
+
+      let heroFontSize = heroSizeBase;
+      ctx.font = makeFont(heroFontSize);
+      const heroMeasured = Math.max(24, ctx.measureText(heroText).width);
+      const maxHeroSpan = Math.min(w * 0.72, h * 0.44);
+      if (heroMeasured > maxHeroSpan) {
+        heroFontSize = Math.max(18, Math.floor((heroFontSize * maxHeroSpan) / heroMeasured));
+        ctx.font = makeFont(heroFontSize);
+      }
+      const heroW = ctx.measureText(heroText).width;
+
+      let centerX = w / 2;
+      if (isLeft) centerX = Math.max(minDim * 0.24, w * 0.34);
+      else if (isRight) centerX = Math.min(w - minDim * 0.24, w * 0.66);
+
+      ctx.save();
+      ctx.translate(centerX, centerY);
+      ctx.rotate(tiltSwing);
+
+      // Subtle expanding kinetic ring wipe behind the slam
+      const ringT = easeOutCubic(clamp01(chunkProgress * 2.6));
+      if (ringT < 0.98) {
+        ctx.save();
+        ctx.globalAlpha = (1 - ringT) * 0.5;
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = Math.max(2, (1 - ringT) * 10);
+        ctx.beginPath();
+        ctx.arc(0, 0, minDim * (0.06 + ringT * 0.28), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Sweeping diagonal accent slash bar on chunk entry
+      const slashT = easeOutCubic(clamp01(wordFloat * 1.4));
+      if (slashT > 0.02) {
+        ctx.save();
+        const barH = Math.max(5, Math.round(minDim * 0.014));
+        const barW = Math.min(w * 0.64, (heroW + minDim * 0.22) * slashT);
+        ctx.rotate(-0.08 * (isRtl ? -1 : 1));
+        ctx.fillStyle = accent;
+        ctx.globalAlpha = 0.88;
+        ctx.fillRect(-barW / 2, minDim * 0.145, barW, barH);
+        ctx.restore();
+      }
+
+      // Vertical anchor hero word (swings from horizontal center to side column)
+      const sideSign = isRtl ? 1 : -1;
+      const anchorOffsetX = sideSign * Math.min(w * 0.28, heroFontSize * 1.15 + minDim * 0.09) * rotProgress;
+      const anchorRot = sideSign * (Math.PI / 2) * rotProgress;
+      const heroScale = (1 - 0.24 * rotProgress) * heroSlam;
+      const strokeOutline = data.style.isDark ? "#060913" : "#FFFFFF";
+
+      ctx.save();
+      ctx.translate(anchorOffsetX, 0);
+      ctx.rotate(anchorRot);
+      ctx.scale(heroScale, heroScale);
+      ctx.font = makeFont(heroFontSize);
+      ctx.textBaseline = "middle";
+      drawExtrudedText(heroText, 0, 0, accent, "#060913", heroFontSize, 6, "center");
+      ctx.restore();
+
+      // Horizontal stacked words slamming beside the vertical hero word
+      const maxStackW = Math.max(120, w * 0.56);
+      const lineStep = stackSizeBase * (isRtl ? 1.42 : 1.08);
+      const stackOriginX = -sideSign * (heroFontSize * 0.32 * rotProgress);
+      const startY = -((restWords.length - 1) * lineStep) / 2;
+
+      restWords.forEach((rawWord, rIdx) => {
+        const wIdx = rIdx + 1;
+        if (wordFloat < wIdx - 0.15) return;
+        const localP = clamp01((wordFloat - (wIdx - 0.15)) / 0.55);
+        const pop = easeOutBack(localP);
+        const isCurrent = wIdx === activeWordIdx;
+        const txt = isRtl ? rawWord : rawWord.toUpperCase();
+
+        let wFontSize = stackSizeBase * (isCurrent ? 1.08 : 0.96);
+        ctx.font = makeFont(wFontSize);
+        const tw = ctx.measureText(txt).width;
+        if (tw > maxStackW) {
+          wFontSize = Math.max(14, Math.floor((wFontSize * maxStackW) / tw));
+          ctx.font = makeFont(wFontSize);
+        }
+        const finalW = ctx.measureText(txt).width;
+        const ly = startY + rIdx * lineStep;
+        const slideX = (1 - easeOutCubic(localP)) * (-sideSign * minDim * 0.14);
+
+        ctx.save();
+        ctx.translate(stackOriginX + slideX, ly);
+        ctx.scale(0.65 + 0.35 * pop, 0.65 + 0.35 * pop);
+        ctx.globalAlpha = Math.min(1, localP * 2.2);
+        ctx.textBaseline = "middle";
+
+        if (isCurrent) {
+          const padX = Math.max(8, wFontSize * 0.22);
+          const padY = Math.max(4, wFontSize * (isRtl ? 0.54 : 0.44));
+          ctx.fillStyle = accent;
+          const bx = isRtl ? -finalW - padX : -padX;
+          drawRoundedRect(ctx, bx, -padY, finalW + padX * 2, padY * 2, 6);
+          ctx.fill();
+          drawExtrudedText(txt, 0, 1, accentInk, "rgba(6,9,19,0.22)", wFontSize, 2, isRtl ? "right" : "left");
+        } else {
+          drawExtrudedText(txt, 0, 0, baseInk, strokeOutline, wFontSize, 4, isRtl ? "right" : "left");
+        }
+        ctx.restore();
+      });
+
+      ctx.restore();
+      ctx.restore();
+      return centerY + Math.max(heroW * 0.46, restWords.length * lineStep * 0.52) + minDim * 0.04;
+    }
+
+    // Standard bottom/top kinetic slam subtitle bar (works on any scene without blocking the character)
+    const fontSize = Math.max(18, Math.round(minDim * 0.052 * subScale));
+    const baseKineticFont = `900 ${fontSize}px "Plus Jakarta Sans", "Baloo 2", sans-serif`;
+    ctx.font = isRtl ? applyArabicFontFallback(baseKineticFont, false) : baseKineticFont;
+    ctx.textBaseline = "middle";
+
+    const displayWords = chunkWords.map((w) => (isRtl ? w : w.toUpperCase()));
+    const spaceW = ctx.measureText(" ").width + (isRtl ? 8 : 6);
+    const wordWidths = displayWords.map((w) => ctx.measureText(w).width);
+    const maxLineW = maxW - 32;
+
+    const linesOfWords: { word: string; idx: number; width: number }[][] = [];
+    let currentLine: { word: string; idx: number; width: number }[] = [];
+    let currentLineW = 0;
+
+    displayWords.forEach((word, idx) => {
+      const ww = wordWidths[idx];
+      if (currentLine.length > 0 && currentLineW + spaceW + ww > maxLineW) {
+        linesOfWords.push(currentLine);
+        currentLine = [{ word, idx, width: ww }];
+        currentLineW = ww;
+      } else {
+        if (currentLine.length > 0) currentLineW += spaceW;
+        currentLineW += ww;
+        currentLine.push({ word, idx, width: ww });
+      }
+    });
+    if (currentLine.length > 0) linesOfWords.push(currentLine);
+
+    const lineH = fontSize * (isRtl ? 1.66 : 1.32);
+    const widest = Math.max(
+      140,
+      ...linesOfWords.map((ln) => ln.reduce((s, item, i) => s + item.width + (i > 0 ? spaceW : 0), 0))
+    );
+    const boxW = Math.min(maxW, widest + 40);
+    const boxH = linesOfWords.length * lineH + (isRtl ? 20 : 14);
+
+    let centerX = w / 2;
+    if (isLeft) centerX = Math.max(boxW / 2 + 24, w * 0.28);
+    else if (isRight) centerX = Math.min(w - (boxW / 2 + 24), w * 0.72);
+
+    ctx.translate(centerX, centerY);
+    ctx.rotate(tiltSwing * 0.55);
+
+    // Sweeping accent base rule
+    const ruleW = Math.min(boxW * 0.96, boxW * (0.28 + 0.72 * easeOutCubic(chunkProgress * 1.6)));
+    ctx.fillStyle = accent;
+    ctx.fillRect(-ruleW / 2, boxH / 2 - 3, ruleW, Math.max(3, Math.round(fontSize * 0.1)));
+
+    linesOfWords.forEach((ln, lineIdx) => {
+      const ly = -((linesOfWords.length - 1) * lineH) / 2 + lineIdx * lineH;
+      const lnW = ln.reduce((s, item, i) => s + item.width + (i > 0 ? spaceW : 0), 0);
+      let cursorX = isRtl ? lnW / 2 : -lnW / 2;
+
+      ln.forEach((item) => {
+        const isPast = item.idx < activeWordIdx;
+        const isCurrent = item.idx === activeWordIdx;
+        const wordCenterX = isRtl ? cursorX - item.width / 2 : cursorX + item.width / 2;
+
+        if (isCurrent) {
+          const slamT = easeOutBack(clamp01(wordPhase * 2.4));
+          const popScale = 1.46 - 0.34 * slamT; // slams from 1.46 -> 1.12 with punch overshoot
+          const wordRot = (isRtl ? 0.045 : -0.045) * (1 - clamp01(wordPhase * 1.8));
+          const padX = Math.max(8, Math.round(fontSize * 0.24));
+          const padY = fontSize * (isRtl ? 0.68 : 0.56);
+
+          ctx.save();
+          ctx.translate(wordCenterX, ly);
+          ctx.rotate(wordRot);
+          ctx.scale(popScale, popScale);
+
+          // Offset 3D extruded shadow block behind the active accent slab
+          ctx.fillStyle = "#060913";
+          drawRoundedRect(ctx, -(item.width / 2 + padX) + (isRtl ? -4 : 4), -padY + 4, item.width + padX * 2, padY * 2, 6);
+          ctx.fill();
+
+          ctx.fillStyle = accent;
+          drawRoundedRect(ctx, -(item.width / 2 + padX), -padY, item.width + padX * 2, padY * 2, 6);
+          ctx.fill();
+
+          ctx.textAlign = "center";
+          ctx.fillStyle = accentInk;
+          ctx.fillText(item.word, 0, 1);
+          ctx.restore();
+        } else {
+          ctx.save();
+          ctx.globalAlpha = isPast ? 0.96 : 0.42;
+          const slideY = isPast ? 0 : (1 - clamp01(wordPhase * 1.6)) * 4;
+          drawExtrudedText(
+            item.word,
+            wordCenterX,
+            ly + slideY,
+            isPast ? "#FFFFFF" : "rgba(226, 232, 240, 0.9)",
+            "#060913",
+            fontSize,
+            3,
+            "center"
+          );
+          ctx.restore();
+        }
+
+        cursorX += (isRtl ? -1 : 1) * (item.width + spaceW);
+      });
+    });
+
+    ctx.restore();
+    return centerY + boxH / 2 + Math.max(6, fontSize * 0.16);
+  }
+
   if (
     effectiveSubStyle === "karaoke_pop" ||
     effectiveSubStyle === "stiker_kertas" ||
