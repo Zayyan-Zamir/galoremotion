@@ -76,7 +76,7 @@ const ACCENT_SWATCHES = [
 
 const SUBTITLE_OPTIONS: { id: SubtitleStyle; label: string }[] = [
   { id: "kapsul_melayang", label: "Kapsul Melayang — Teks Bersih + Pil Kata Aktif" },
-  { id: "kinetic_slam", label: "Kinetic Typography — Hentak Kata, Rotasi & Bayangan 3D" },
+  { id: "kinetic_slam", label: "Kinetic Typography — Font Komik, Rotasi & Swoosh" },
   { id: "stiker_kertas", label: "Stiker Kertas — Kotak Tempel Sobekan" },
   { id: "karaoke_pop", label: "Karaoke Sorot Kata — Kotak Gelap TikTok & Reels" },
   { id: "handwritten", label: "Tulis Tangan — Hangat & Organik" },

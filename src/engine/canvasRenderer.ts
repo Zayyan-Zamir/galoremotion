@@ -1511,173 +1511,385 @@ function renderSubtitleBody(
     const wordFloat = chunkProgress * chunkWords.length;
     const activeWordIdx = Math.max(0, Math.min(chunkWords.length - 1, Math.floor(wordFloat)));
     const wordPhase = clamp01(wordFloat - activeWordIdx);
-    const accent = data.accentColor || "#00f0ff";
-    const accentInk = getContrastOnHex(accent);
-    const shadowCol = data.style.isDark ? "rgba(0, 0, 0, 0.72)" : "rgba(15, 23, 42, 0.45)";
-    const baseInk = data.style.isDark ? "#F8FAFC" : "#0F172A";
-    const chunkIntro = clamp01(chunkProgress * Math.max(2.2, chunkWords.length * 1.15));
-    const tiltSwing = Math.sin(chunkIntro * Math.PI) * (isRtl ? 0.032 : -0.032) * (1 - chunkIntro * 0.5);
+    const accent = data.accentColor || "#FACC15";
+    const secondaryPop =
+      data.style.isDark
+        ? (accent.toLowerCase() === "#facc15" || accent.toLowerCase() === "#fde047" ? "#38BDF8" : "#FACC15")
+        : "#0F172A";
+    const cleanWhite = "#FFFFFF";
+    const softOutline = data.style.isDark ? "rgba(6, 9, 19, 0.58)" : "rgba(15, 23, 42, 0.35)";
 
-    const drawExtrudedText = (
+    const comicFont = (sz: number) => {
+      const f = `400 ${Math.round(sz)}px "Luckiest Guy", "Baloo 2", "Plus Jakarta Sans", sans-serif`;
+      return isRtl ? applyArabicFontFallback(`800 ${Math.round(sz)}px "Cairo", "Amiri", sans-serif`, false) : f;
+    };
+
+    const formatComicWord = (raw: string) => {
+      if (isRtl) return raw;
+      if (raw === "I" || raw === "i") return "i";
+      return raw.toUpperCase();
+    };
+
+    const hashSeed = (str: string) => {
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return Math.abs(h);
+    };
+
+    // Organic hand-drawn tapered brush swoosh arc + trailing paint dots (matching video transitions)
+    const drawBrushSwoosh = (
+      cx: number,
+      cy: number,
+      radius: number,
+      startAngle: number,
+      sweepAngle: number,
+      color: string,
+      tRaw: number,
+      maxThick: number
+    ) => {
+      const t = clamp01(tRaw);
+      if (t <= 0.02 || t >= 0.995) return;
+      const head = Math.min(1, t * 1.18);
+      const tail = Math.max(0, (t - 0.16) * 1.15);
+      const segs = 18;
+
+      ctx.save();
+      ctx.fillStyle = color;
+      ctx.strokeStyle = color;
+      ctx.lineCap = "round";
+
+      for (let i = 0; i < segs; i++) {
+        const f0 = i / segs;
+        const f1 = (i + 1) / segs;
+        const u0 = tail + (head - tail) * f0;
+        const u1 = tail + (head - tail) * f1;
+        const a0 = startAngle + sweepAngle * u0;
+        const a1 = startAngle + sweepAngle * u1;
+        // Taper tail -> plump belly near head -> rounded tip
+        const taper = Math.sin(Math.pow(f0, 0.72) * Math.PI);
+        const lw = Math.max(1.4, maxThick * taper * (1 - t * 0.28));
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, a0, a1, sweepAngle < 0);
+        ctx.stroke();
+      }
+
+      // 2 playful detached paint droplet ticks trailing behind the arc
+      for (let d = 1; d <= 2; d++) {
+        const uDot = tail - d * 0.095;
+        if (uDot > -0.05 && uDot < 1) {
+          const ad = startAngle + sweepAngle * uDot;
+          const dx = cx + Math.cos(ad) * radius;
+          const dy = cy + Math.sin(ad) * radius;
+          const dr = Math.max(1.5, maxThick * (0.34 - d * 0.1) * (1 - t * 0.35));
+          ctx.beginPath();
+          ctx.arc(dx, dy, dr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    };
+
+    // Draw flat bold cutout word with per-letter playful bounce & tilt (Arabic keeps full connected word)
+    const drawCutoutWord = (
       txt: string,
       x: number,
       y: number,
-      fillCol: string,
-      strokeCol: string,
       sz: number,
-      steps: number,
-      align: CanvasTextAlign = "center"
+      fillCol: string,
+      align: CanvasTextAlign = "center",
+      seedKey = txt,
+      outlineAlpha = 1
     ) => {
-      ctx.textAlign = align;
+      ctx.font = comicFont(sz);
+      ctx.textBaseline = "middle";
+      const strokeW = Math.max(1.5, sz * 0.055);
+      const useOutline = outlineAlpha > 0.01;
+
+      if (isRtl) {
+        ctx.textAlign = align;
+        ctx.lineJoin = "round";
+        ctx.miterLimit = 2;
+        if (useOutline) {
+          ctx.save();
+          ctx.globalAlpha *= outlineAlpha;
+          ctx.strokeStyle = softOutline;
+          ctx.lineWidth = strokeW * 2.1;
+          ctx.strokeText(txt, x, y);
+          ctx.restore();
+        }
+        ctx.fillStyle = fillCol;
+        ctx.fillText(txt, x, y);
+        return;
+      }
+
+      const chars = Array.from(txt);
+      const baseW = ctx.measureText(txt).width;
+      let cursor =
+        align === "center" ? x - baseW / 2 : align === "right" ? x - baseW : x;
+      const seed = hashSeed(seedKey);
+
+      ctx.textAlign = "center";
       ctx.lineJoin = "round";
       ctx.miterLimit = 2;
-      const dx = isRtl ? -1 : 1;
-      for (let s = steps; s >= 1; s--) {
-        ctx.fillStyle = shadowCol;
-        ctx.fillText(txt, x + dx * s * 1.45, y + s * 1.45);
-      }
-      ctx.strokeStyle = strokeCol;
-      ctx.lineWidth = Math.max(3, sz * 0.13);
-      ctx.strokeText(txt, x, y);
-      ctx.fillStyle = fillCol;
-      ctx.fillText(txt, x, y);
+
+      chars.forEach((ch, ci) => {
+        const cw = ctx.measureText(ch).width;
+        const cx = cursor + cw / 2;
+        if (ch !== " ") {
+          const s = (seed + ci * 97) % 100;
+          const rot = ((s % 13) - 6) * 0.01; // playful ±3.4° hand-cut jitter
+          const dy = (((s * 3) % 9) - 4) * sz * 0.012;
+          const scY = 0.95 + ((s % 7) * 0.017);
+          const scX = 0.96 + (((s * 5) % 6) * 0.014);
+
+          ctx.save();
+          ctx.translate(cx, y + dy);
+          ctx.rotate(rot);
+          ctx.scale(scX, scY);
+          if (useOutline) {
+            ctx.save();
+            ctx.globalAlpha *= outlineAlpha;
+            ctx.strokeStyle = softOutline;
+            ctx.lineWidth = strokeW * 2.05;
+            ctx.strokeText(ch, 0, 0);
+            ctx.restore();
+          }
+          ctx.fillStyle = fillCol;
+          ctx.fillText(ch, 0, 0);
+          ctx.restore();
+        }
+        cursor += cw;
+      });
     };
 
-    // Center-stage kinetic hero mode: first word rotates 90° into vertical anchor column while next words slam stacked beside it
-    if (isCenterY && chunkWords.length >= 2) {
-      const heroRaw = chunkWords[0];
-      const heroText = isRtl ? heroRaw : heroRaw.toUpperCase();
-      const restWords = chunkWords.slice(1);
-      const rotProgress = easeOutCubic(clamp01((wordFloat - 0.55) * 1.35));
-      const heroSlam = 1 + (1 - easeOutBack(clamp01(wordFloat * 2.2))) * 0.58;
-      const heroSizeBase = Math.max(22, Math.round(minDim * 0.095 * subScale));
-      const stackSizeBase = Math.max(18, Math.round(minDim * 0.068 * subScale));
-
-      const makeFont = (sz: number) => {
-        const f = `900 ${Math.round(sz)}px "Plus Jakarta Sans", "Baloo 2", sans-serif`;
-        return isRtl ? applyArabicFontFallback(f, false) : f;
-      };
-
-      let heroFontSize = heroSizeBase;
-      ctx.font = makeFont(heroFontSize);
-      const heroMeasured = Math.max(24, ctx.measureText(heroText).width);
-      const maxHeroSpan = Math.min(w * 0.72, h * 0.44);
-      if (heroMeasured > maxHeroSpan) {
-        heroFontSize = Math.max(18, Math.floor((heroFontSize * maxHeroSpan) / heroMeasured));
-        ctx.font = makeFont(heroFontSize);
+    const fitComicSize = (txt: string, desired: number, maxWLimit: number) => {
+      let sz = Math.round(desired);
+      ctx.font = comicFont(sz);
+      const measured = ctx.measureText(txt).width;
+      if (measured > maxWLimit && measured > 0) {
+        sz = Math.max(16, Math.floor((sz * maxWLimit) / measured));
       }
-      const heroW = ctx.measureText(heroText).width;
+      return sz;
+    };
 
+    // Subtle zoom-out zip at end of chunk matching reference transitions
+    const exitP = clamp01((chunkProgress - 0.88) / 0.12);
+    const exitScale = 1 - exitP * 0.1;
+    const exitAlpha = 1 - exitP * 0.88;
+
+    // CENTER MODE: 4 dynamic choreographies matching the reference video frames
+    if (isCenterY && chunkWords.length >= 2) {
+      const mode = activeIdx % 4;
+      const sideSign = isRtl ? 1 : -1;
       let centerX = w / 2;
       if (isLeft) centerX = Math.max(minDim * 0.24, w * 0.34);
       else if (isRight) centerX = Math.min(w - minDim * 0.24, w * 0.66);
 
+      const primaryLineCol = data.style.isDark ? cleanWhite : "#0F172A";
+      const accentLineCol = accent;
+      const contrastLineCol = data.style.isDark ? secondaryPop : accent;
+      const swooshCol = data.style.isDark ? cleanWhite : accent;
+
       ctx.save();
       ctx.translate(centerX, centerY);
-      ctx.rotate(tiltSwing);
+      ctx.scale(exitScale, exitScale);
+      ctx.globalAlpha = exitAlpha;
 
-      // Subtle expanding kinetic ring wipe behind the slam
-      const ringT = easeOutCubic(clamp01(chunkProgress * 2.6));
-      if (ringT < 0.98) {
-        ctx.save();
-        ctx.globalAlpha = (1 - ringT) * 0.5;
-        ctx.strokeStyle = accent;
-        ctx.lineWidth = Math.max(2, (1 - ringT) * 10);
-        ctx.beginPath();
-        ctx.arc(0, 0, minDim * (0.06 + ringT * 0.28), 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
+      const splitAt = Math.max(1, Math.min(chunkWords.length - 1, Math.ceil(chunkWords.length * 0.52)));
+      const firstHalf = chunkWords.slice(0, splitAt).map(formatComicWord).join(" ");
+      const secondWords = chunkWords.slice(splitAt);
+      const secondHalf = secondWords.map(formatComicWord).join(" ");
 
-      // Sweeping diagonal accent slash bar on chunk entry
-      const slashT = easeOutCubic(clamp01(wordFloat * 1.4));
-      if (slashT > 0.02) {
-        ctx.save();
-        const barH = Math.max(5, Math.round(minDim * 0.014));
-        const barW = Math.min(w * 0.64, (heroW + minDim * 0.22) * slashT);
-        ctx.rotate(-0.08 * (isRtl ? -1 : 1));
-        ctx.fillStyle = accent;
-        ctx.globalAlpha = 0.88;
-        ctx.fillRect(-barW / 2, minDim * 0.145, barW, barH);
-        ctx.restore();
-      }
+      let returnedBottom = centerY + minDim * 0.2;
 
-      // Vertical anchor hero word (swings from horizontal center to side column)
-      const sideSign = isRtl ? 1 : -1;
-      const anchorOffsetX = sideSign * Math.min(w * 0.28, heroFontSize * 1.15 + minDim * 0.09) * rotProgress;
-      const anchorRot = sideSign * (Math.PI / 2) * rotProgress;
-      const heroScale = (1 - 0.24 * rotProgress) * heroSlam;
-      const strokeOutline = data.style.isDark ? "#060913" : "#FFFFFF";
+      if (mode === 0 || mode === 1) {
+        // Choreography 0 & 1 (frames 00:00–00:06 & 00:15–00:17):
+        // First phrase pops horizontally, rotates 90° smoothly into left vertical anchor column (right for RTL),
+        // then remaining words stack boldly beside it with sweeping white comet swoosh!
+        const pIntro = easeOutBack(clamp01(chunkProgress * 3.4));
+        const pRot = easeOutCubic(clamp01((chunkProgress - 0.22) / 0.26));
+        const maxAnchorSpan = Math.min(h * 0.44, minDim * 0.64);
+        const anchorBaseSz = fitComicSize(firstHalf, minDim * 0.105 * subScale, maxAnchorSpan);
+        const anchorSz = anchorBaseSz * (1 - 0.14 * pRot);
+        const anchorX = sideSign * Math.min(w * 0.28, minDim * 0.23) * pRot;
+        const anchorAngle = sideSign * (Math.PI / 2) * pRot;
 
-      ctx.save();
-      ctx.translate(anchorOffsetX, 0);
-      ctx.rotate(anchorRot);
-      ctx.scale(heroScale, heroScale);
-      ctx.font = makeFont(heroFontSize);
-      ctx.textBaseline = "middle";
-      drawExtrudedText(heroText, 0, 0, accent, "#060913", heroFontSize, 6, "center");
-      ctx.restore();
+        // Curved comet swoosh during rotation
+        drawBrushSwoosh(
+          0,
+          0,
+          minDim * (mode === 0 ? 0.2 : 0.24),
+          mode === 0 ? Math.PI * 0.2 : -Math.PI * 0.6,
+          (mode === 0 ? -1 : 1) * sideSign * Math.PI * 1.15,
+          swooshCol,
+          clamp01((chunkProgress - 0.18) / 0.5),
+          Math.max(5, minDim * 0.022)
+        );
 
-      // Horizontal stacked words slamming beside the vertical hero word
-      const maxStackW = Math.max(120, w * 0.56);
-      const lineStep = stackSizeBase * (isRtl ? 1.42 : 1.08);
-      const stackOriginX = -sideSign * (heroFontSize * 0.32 * rotProgress);
-      const startY = -((restWords.length - 1) * lineStep) / 2;
-
-      restWords.forEach((rawWord, rIdx) => {
-        const wIdx = rIdx + 1;
-        if (wordFloat < wIdx - 0.15) return;
-        const localP = clamp01((wordFloat - (wIdx - 0.15)) / 0.55);
-        const pop = easeOutBack(localP);
-        const isCurrent = wIdx === activeWordIdx;
-        const txt = isRtl ? rawWord : rawWord.toUpperCase();
-
-        let wFontSize = stackSizeBase * (isCurrent ? 1.08 : 0.96);
-        ctx.font = makeFont(wFontSize);
-        const tw = ctx.measureText(txt).width;
-        if (tw > maxStackW) {
-          wFontSize = Math.max(14, Math.floor((wFontSize * maxStackW) / tw));
-          ctx.font = makeFont(wFontSize);
+        // Second curved brush tail near bottom right when final word lands
+        if (chunkProgress > 0.52) {
+          drawBrushSwoosh(
+            -sideSign * minDim * 0.08,
+            minDim * 0.09,
+            minDim * 0.15,
+            Math.PI * 0.72,
+            Math.PI * 0.85 * sideSign,
+            accentLineCol,
+            clamp01((chunkProgress - 0.52) / 0.4),
+            Math.max(4, minDim * 0.017)
+          );
         }
-        const finalW = ctx.measureText(txt).width;
-        const ly = startY + rIdx * lineStep;
-        const slideX = (1 - easeOutCubic(localP)) * (-sideSign * minDim * 0.14);
 
+        // Rotating vertical anchor phrase
         ctx.save();
-        ctx.translate(stackOriginX + slideX, ly);
-        ctx.scale(0.65 + 0.35 * pop, 0.65 + 0.35 * pop);
-        ctx.globalAlpha = Math.min(1, localP * 2.2);
-        ctx.textBaseline = "middle";
+        ctx.translate(anchorX, 0);
+        ctx.rotate(anchorAngle);
+        ctx.scale(0.68 + 0.32 * pIntro, 0.68 + 0.32 * pIntro);
+        drawCutoutWord(
+          firstHalf,
+          0,
+          0,
+          anchorSz,
+          mode === 0 ? primaryLineCol : accentLineCol,
+          "center",
+          `anc-${activeIdx}`,
+          0.55
+        );
+        ctx.restore();
 
-        if (isCurrent) {
-          const padX = Math.max(8, wFontSize * 0.22);
-          const padY = Math.max(4, wFontSize * (isRtl ? 0.54 : 0.44));
-          ctx.fillStyle = accent;
-          const bx = isRtl ? -finalW - padX : -padX;
-          drawRoundedRect(ctx, bx, -padY, finalW + padX * 2, padY * 2, 6);
-          ctx.fill();
-          drawExtrudedText(txt, 0, 1, accentInk, "rgba(6,9,19,0.22)", wFontSize, 2, isRtl ? "right" : "left");
+        // Right-side stacked rows (mode 0: 1 word per row; mode 1: grouped tight)
+        const stackedLines: string[] = [];
+        if (mode === 0 && secondWords.length <= 3) {
+          secondWords.forEach((sw) => stackedLines.push(formatComicWord(sw)));
+        } else if (secondWords.length >= 3) {
+          const mid = Math.ceil(secondWords.length / 2);
+          stackedLines.push(secondWords.slice(0, mid).map(formatComicWord).join(" "));
+          stackedLines.push(secondWords.slice(mid).map(formatComicWord).join(" "));
         } else {
-          drawExtrudedText(txt, 0, 0, baseInk, strokeOutline, wFontSize, 4, isRtl ? "right" : "left");
+          stackedLines.push(secondHalf);
         }
+
+        const maxStackW = Math.max(120, w * 0.52);
+        const rowStep = minDim * (isRtl ? 0.132 : 0.102) * subScale;
+        const startY = -((stackedLines.length - 1) * rowStep) / 2;
+        const stackX = -sideSign * (minDim * 0.045 * pRot);
+
+        stackedLines.forEach((lineTxt, rIdx) => {
+          const appearAt = 0.34 + rIdx * 0.15;
+          const lp = clamp01((chunkProgress - appearAt) / 0.2);
+          if (lp <= 0.01) return;
+          const pop = easeOutBack(lp);
+          const lSz = fitComicSize(lineTxt, minDim * (rIdx === 1 ? 0.098 : 0.088) * subScale, maxStackW);
+          const ly = startY + rIdx * rowStep;
+          const slideX = (1 - easeOutCubic(lp)) * (-sideSign * minDim * 0.16);
+          const rowColor =
+            rIdx % 2 === 0 ? contrastLineCol : mode === 0 ? accentLineCol : primaryLineCol;
+
+          ctx.save();
+          ctx.translate(stackX + slideX, ly);
+          ctx.scale(0.62 + 0.38 * pop, 0.62 + 0.38 * pop);
+          ctx.globalAlpha *= Math.min(1, lp * 2.5);
+          drawCutoutWord(lineTxt, 0, 0, lSz, rowColor, isRtl ? "right" : "left", `stk-${activeIdx}-${rIdx}`, 0.55);
+          ctx.restore();
+        });
+
+        returnedBottom = centerY + Math.max(minDim * 0.22, (stackedLines.length * rowStep) / 2 + minDim * 0.06);
+      } else if (mode === 2) {
+        // Choreography 2 (frames 00:08–00:10): Two-Row Bold Snap + Circular Paint Ring Swoosh
+        drawBrushSwoosh(
+          0,
+          -minDim * 0.06,
+          minDim * 0.16,
+          -Math.PI * 0.65,
+          Math.PI * 1.85,
+          swooshCol,
+          clamp01(chunkProgress / 0.45),
+          Math.max(5, minDim * 0.02)
+        );
+
+        const pTop = easeOutBack(clamp01(chunkProgress * 3.2));
+        const pBot = easeOutBack(clamp01((chunkProgress - 0.26) / 0.24));
+        const topSz = fitComicSize(firstHalf, minDim * 0.095 * subScale, w * 0.84);
+        const botSz = fitComicSize(secondHalf, minDim * 0.118 * subScale, w * 0.82);
+
+        ctx.save();
+        ctx.translate(0, -minDim * 0.055 * subScale);
+        ctx.scale(0.6 + 0.4 * pTop, 0.6 + 0.4 * pTop);
+        drawCutoutWord(firstHalf, 0, 0, topSz, primaryLineCol, "center", `r2t-${activeIdx}`, 0.58);
         ctx.restore();
-      });
+
+        if (chunkProgress > 0.22) {
+          ctx.save();
+          ctx.translate(0, minDim * 0.062 * subScale);
+          ctx.scale(1.38 - 0.38 * pBot, 1.38 - 0.38 * pBot);
+          ctx.globalAlpha *= clamp01((chunkProgress - 0.22) / 0.12);
+          drawCutoutWord(secondHalf, 0, 0, botSz, accentLineCol, "center", `r2b-${activeIdx}`, 0.58);
+          ctx.restore();
+        }
+        returnedBottom = centerY + minDim * 0.16 * subScale;
+      } else {
+        // Choreography 3 (frames 00:11–00:14): Tilted Ladder Stack popping bottom-to-top / escalating sizes
+        const tilt = isRtl ? 0.11 : -0.11;
+        ctx.rotate(tilt);
+
+        const ladderLines: string[] = [];
+        const targetPerLine = chunkWords.length <= 3 ? 1 : 2;
+        for (let i = 0; i < chunkWords.length; i += targetPerLine) {
+          ladderLines.push(chunkWords.slice(i, i + targetPerLine).map(formatComicWord).join(" "));
+        }
+
+        const stepY = minDim * (isRtl ? 0.125 : 0.094) * subScale;
+        const startY = -((ladderLines.length - 1) * stepY) / 2;
+
+        ladderLines.forEach((ln, idx) => {
+          const appearAt = idx * 0.16;
+          const lp = clamp01((chunkProgress - appearAt) / 0.22);
+          if (lp <= 0.01) return;
+          const pop = easeOutBack(lp);
+          const szScale = 0.088 + (idx === ladderLines.length - 1 ? 0.03 : (idx % 2) * 0.014);
+          const sz = fitComicSize(ln, minDim * szScale * subScale, w * 0.78);
+          const ly = startY + idx * stepY;
+          const col = idx === ladderLines.length - 1 ? accentLineCol : idx % 2 === 1 ? contrastLineCol : primaryLineCol;
+
+          ctx.save();
+          ctx.translate(0, ly + (1 - easeOutCubic(lp)) * minDim * 0.06);
+          ctx.scale(0.66 + 0.34 * pop, 0.66 + 0.34 * pop);
+          ctx.globalAlpha *= Math.min(1, lp * 2.4);
+          drawCutoutWord(ln, 0, 0, sz, col, "center", `lad-${activeIdx}-${idx}`, 0.58);
+          ctx.restore();
+        });
+
+        drawBrushSwoosh(
+          0,
+          startY - minDim * 0.02,
+          minDim * 0.22,
+          Math.PI * 0.88,
+          Math.PI * 0.55 * (isRtl ? -1 : 1),
+          swooshCol,
+          clamp01((chunkProgress - 0.12) / 0.55),
+          Math.max(4, minDim * 0.016)
+        );
+        returnedBottom = centerY + (ladderLines.length * stepY) / 2 + minDim * 0.05;
+      }
 
       ctx.restore();
       ctx.restore();
-      return centerY + Math.max(heroW * 0.46, restWords.length * lineStep * 0.52) + minDim * 0.04;
+      return returnedBottom;
     }
 
-    // Standard bottom/top kinetic slam subtitle bar (works on any scene without blocking the character)
-    const fontSize = Math.max(18, Math.round(minDim * 0.052 * subScale));
-    const baseKineticFont = `900 ${fontSize}px "Plus Jakarta Sans", "Baloo 2", sans-serif`;
-    ctx.font = isRtl ? applyArabicFontFallback(baseKineticFont, false) : baseKineticFont;
+    // BOTTOM / TOP MODE: stays cleanly positioned in bottom/top subtitle band with the exact Luckiest Guy comic cutout look!
+    const fontSize = Math.max(19, Math.round(minDim * (isRtl ? 0.048 : 0.055) * subScale));
+    ctx.font = comicFont(fontSize);
     ctx.textBaseline = "middle";
 
-    const displayWords = chunkWords.map((w) => (isRtl ? w : w.toUpperCase()));
+    const displayWords = chunkWords.map(formatComicWord);
     const spaceW = ctx.measureText(" ").width + (isRtl ? 8 : 6);
     const wordWidths = displayWords.map((w) => ctx.measureText(w).width);
-    const maxLineW = maxW - 32;
+    const maxLineW = maxW - 28;
 
     const linesOfWords: { word: string; idx: number; width: number }[][] = [];
     let currentLine: { word: string; idx: number; width: number }[] = [];
@@ -1697,25 +1909,36 @@ function renderSubtitleBody(
     });
     if (currentLine.length > 0) linesOfWords.push(currentLine);
 
-    const lineH = fontSize * (isRtl ? 1.66 : 1.32);
+    const lineH = fontSize * (isRtl ? 1.56 : 1.18);
     const widest = Math.max(
       140,
       ...linesOfWords.map((ln) => ln.reduce((s, item, i) => s + item.width + (i > 0 ? spaceW : 0), 0))
     );
-    const boxW = Math.min(maxW, widest + 40);
-    const boxH = linesOfWords.length * lineH + (isRtl ? 20 : 14);
+    const boxW = Math.min(maxW, widest + 32);
+    const boxH = linesOfWords.length * lineH + (isRtl ? 18 : 12);
 
     let centerX = w / 2;
     if (isLeft) centerX = Math.max(boxW / 2 + 24, w * 0.28);
     else if (isRight) centerX = Math.min(w - (boxW / 2 + 24), w * 0.72);
 
     ctx.translate(centerX, centerY);
-    ctx.rotate(tiltSwing * 0.55);
+    ctx.scale(exitScale, exitScale);
+    ctx.globalAlpha = exitAlpha;
 
-    // Sweeping accent base rule
-    const ruleW = Math.min(boxW * 0.96, boxW * (0.28 + 0.72 * easeOutCubic(chunkProgress * 1.6)));
-    ctx.fillStyle = accent;
-    ctx.fillRect(-ruleW / 2, boxH / 2 - 3, ruleW, Math.max(3, Math.round(fontSize * 0.1)));
+    // Gentle playful swoosh accent arc beneath the phrase
+    const introTilt = Math.sin(clamp01(chunkProgress * 3) * Math.PI) * (isRtl ? 0.025 : -0.025);
+    ctx.rotate(introTilt);
+
+    drawBrushSwoosh(
+      0,
+      boxH * 0.34,
+      Math.max(boxW * 0.38, minDim * 0.14),
+      Math.PI * 0.65,
+      -Math.PI * 0.3 * (isRtl ? -1 : 1),
+      accent,
+      clamp01(chunkProgress * 1.6),
+      Math.max(3, Math.round(fontSize * 0.11))
+    );
 
     linesOfWords.forEach((ln, lineIdx) => {
       const ly = -((linesOfWords.length - 1) * lineH) / 2 + lineIdx * lineH;
@@ -1728,43 +1951,28 @@ function renderSubtitleBody(
         const wordCenterX = isRtl ? cursorX - item.width / 2 : cursorX + item.width / 2;
 
         if (isCurrent) {
-          const slamT = easeOutBack(clamp01(wordPhase * 2.4));
-          const popScale = 1.46 - 0.34 * slamT; // slams from 1.46 -> 1.12 with punch overshoot
-          const wordRot = (isRtl ? 0.045 : -0.045) * (1 - clamp01(wordPhase * 1.8));
-          const padX = Math.max(8, Math.round(fontSize * 0.24));
-          const padY = fontSize * (isRtl ? 0.68 : 0.56);
+          const popT = easeOutBack(clamp01(wordPhase * 2.8));
+          const popScale = 1.28 - 0.18 * popT; // punchy comic bounce -> 1.10
+          const wordRot = (isRtl ? 0.06 : -0.06) * (item.idx % 2 === 0 ? 1 : -1) * (1 - clamp01(wordPhase * 1.4));
 
           ctx.save();
-          ctx.translate(wordCenterX, ly);
+          ctx.translate(wordCenterX, ly - Math.sin(clamp01(wordPhase * 2) * Math.PI) * 3.5);
           ctx.rotate(wordRot);
           ctx.scale(popScale, popScale);
-
-          // Offset 3D extruded shadow block behind the active accent slab
-          ctx.fillStyle = "#060913";
-          drawRoundedRect(ctx, -(item.width / 2 + padX) + (isRtl ? -4 : 4), -padY + 4, item.width + padX * 2, padY * 2, 6);
-          ctx.fill();
-
-          ctx.fillStyle = accent;
-          drawRoundedRect(ctx, -(item.width / 2 + padX), -padY, item.width + padX * 2, padY * 2, 6);
-          ctx.fill();
-
-          ctx.textAlign = "center";
-          ctx.fillStyle = accentInk;
-          ctx.fillText(item.word, 0, 1);
+          drawCutoutWord(item.word, 0, 0, fontSize, accent, "center", `bot-${activeIdx}-${item.idx}`, 0.92);
           ctx.restore();
         } else {
           ctx.save();
-          ctx.globalAlpha = isPast ? 0.96 : 0.42;
-          const slideY = isPast ? 0 : (1 - clamp01(wordPhase * 1.6)) * 4;
-          drawExtrudedText(
+          ctx.globalAlpha *= isPast ? 0.98 : 0.45;
+          drawCutoutWord(
             item.word,
             wordCenterX,
-            ly + slideY,
-            isPast ? "#FFFFFF" : "rgba(226, 232, 240, 0.9)",
-            "#060913",
+            ly,
             fontSize,
-            3,
-            "center"
+            isPast ? cleanWhite : "rgba(255, 255, 255, 0.92)",
+            "center",
+            `bot-${activeIdx}-${item.idx}`,
+            0.85
           );
           ctx.restore();
         }
@@ -1774,7 +1982,7 @@ function renderSubtitleBody(
     });
 
     ctx.restore();
-    return centerY + boxH / 2 + Math.max(6, fontSize * 0.16);
+    return centerY + boxH / 2 + Math.max(6, fontSize * 0.14);
   }
 
   if (
@@ -3151,8 +3359,8 @@ export function renderMotionFrame(
 
     ctx.restore();
   } else if (preset === "kinetic_slam") {
-    // High-energy Kinetic Typography inspired by punchy stacked poster reels:
-    // sweeping ring wipe, 90° rotating vertical anchor word, 3D extruded shadows, diagonal ribbon slash, RTL support
+    // High-energy flat comic Kinetic Typography matching reference video:
+    // Luckiest Guy cutout font, per-letter playful jitter, 90° rotating vertical anchor phrase, organic brush swoosh arcs, RTL support
     const rawSource = (scene.headline || scene.narasi || "IMPACT").trim();
     const cleaned = rawSource
       .replace(/\((?:mendesah|tertawa|berbisik|sedih|batuk|marah|ngos-ngosan|jeda)\)/gi, " ")
@@ -3160,87 +3368,128 @@ export function renderMotionFrame(
       .trim();
     const isSlamRtl = isRtlText(cleaned);
     const words = cleaned.split(/\s+/).filter(Boolean).slice(0, 9);
-    const heroWord = words[0] || "IMPACT";
-    const groupA = words.slice(1, 3).join(" ");
-    const groupB = words.slice(3, 5).join(" ");
-    const groupC = words.slice(5, 9).join(" ");
+    const fmt = (w: string) => (isSlamRtl ? w : w === "I" || w === "i" ? "i" : w.toUpperCase());
+    const splitIdx = Math.max(1, Math.min(3, Math.ceil(words.length * 0.42)));
+    const anchorPhrase = words.slice(0, splitIdx).map(fmt).join(" ") || "IMPACT";
+    const groupA = words.slice(splitIdx, splitIdx + 2).map(fmt).join(" ");
+    const groupB = words.slice(splitIdx + 2, splitIdx + 4).map(fmt).join(" ");
+    const groupC = words.slice(splitIdx + 4, splitIdx + 7).map(fmt).join(" ");
 
     const slamFont = (sz: number) => {
-      const base = `800 ${Math.round(sz)}px "Baloo 2", "Plus Jakarta Sans", sans-serif`;
-      return isSlamRtl ? applyArabicFontFallback(base, false) : base;
+      if (isSlamRtl) {
+        return applyArabicFontFallback(`800 ${Math.round(sz)}px "Cairo", "Amiri", sans-serif`, false);
+      }
+      return `400 ${Math.round(sz)}px "Luckiest Guy", "Baloo 2", "Plus Jakarta Sans", sans-serif`;
     };
 
-    const drawExtrudedWord = (
+    const drawComicLine = (
       text: string,
       x: number,
       y: number,
       sz: number,
       fillColor: string,
-      shadowColor: string,
-      depth: number,
-      align: CanvasTextAlign = "center"
+      align: CanvasTextAlign = "center",
+      seed = 1
     ) => {
       if (!text) return;
       ctx.font = slamFont(sz);
-      ctx.textAlign = align;
       ctx.textBaseline = "middle";
-      const steps = Math.max(4, Math.min(18, Math.round(depth)));
-      ctx.fillStyle = shadowColor;
-      for (let s = steps; s >= 1; s--) {
-        ctx.fillText(text, x + s * 1.15, y + s * 1.15);
+      if (isSlamRtl) {
+        ctx.textAlign = align;
+        ctx.fillStyle = fillColor;
+        ctx.fillText(text, x, y);
+        return;
       }
-      ctx.fillStyle = fillColor;
-      ctx.fillText(text, x, y);
+      const chars = Array.from(text);
+      const totalW = ctx.measureText(text).width;
+      let cx = align === "center" ? x - totalW / 2 : align === "right" ? x - totalW : x;
+      ctx.textAlign = "center";
+      chars.forEach((ch, ci) => {
+        const cw = ctx.measureText(ch).width;
+        if (ch !== " ") {
+          const s = (seed * 31 + ci * 97) % 100;
+          const rot = ((s % 11) - 5) * 0.011;
+          const dy = (((s * 3) % 7) - 3) * sz * 0.013;
+          ctx.save();
+          ctx.translate(cx + cw / 2, y + dy);
+          ctx.rotate(rot);
+          ctx.fillStyle = fillColor;
+          ctx.fillText(ch, 0, 0);
+          ctx.restore();
+        }
+        cx += cw;
+      });
     };
 
-    const mainInk = style.isDark ? "#F8FAFC" : "#0F172A";
-    const altInk = style.isDark ? "#E2E8F0" : "#1E293B";
-    const shadowInk = style.isDark ? "rgba(2, 6, 23, 0.72)" : "rgba(15, 23, 42, 0.22)";
+    const drawSceneSwoosh = (
+      radius: number,
+      startA: number,
+      sweepA: number,
+      color: string,
+      tRaw: number,
+      thick: number
+    ) => {
+      const t = clamp01(tRaw);
+      if (t <= 0.02 || t >= 0.995) return;
+      const head = Math.min(1, t * 1.18);
+      const tail = Math.max(0, (t - 0.16) * 1.15);
+      const segs = 18;
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineCap = "round";
+      for (let i = 0; i < segs; i++) {
+        const f0 = i / segs;
+        const a0 = startA + sweepA * (tail + (head - tail) * f0);
+        const a1 = startA + sweepA * (tail + (head - tail) * ((i + 1) / segs));
+        ctx.lineWidth = Math.max(2, thick * Math.sin(Math.pow(f0, 0.72) * Math.PI) * (1 - t * 0.28));
+        ctx.beginPath();
+        ctx.arc(0, 0, radius, a0, a1, sweepA < 0);
+        ctx.stroke();
+      }
+      for (let d = 1; d <= 2; d++) {
+        const uDot = tail - d * 0.095;
+        if (uDot > -0.04 && uDot < 1) {
+          const ad = startA + sweepA * uDot;
+          ctx.beginPath();
+          ctx.arc(Math.cos(ad) * radius, Math.sin(ad) * radius, Math.max(2, thick * (0.34 - d * 0.1)), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    };
 
-    // 1. Subtle kinetic diagonal grid stripes + expanding iris ring wipe
+    const mainInk = style.isDark ? "#FFFFFF" : "#0F172A";
+    const altInk =
+      style.isDark
+        ? (accentColor.toLowerCase() === "#facc15" ? "#38BDF8" : "#FACC15")
+        : "#1E293B";
+    const swooshInk = style.isDark ? "#FFFFFF" : accentColor;
+
+    // 1. Subtle kinetic swoosh motion trails synced to scene progress
     ctx.save();
-    const stripeShift = (globalTime * 48) % 36;
-    ctx.strokeStyle = style.isDark ? "rgba(255,255,255,0.045)" : "rgba(15,23,42,0.045)";
-    ctx.lineWidth = 2;
-    for (let sx = -h; sx < w + h; sx += 36) {
-      ctx.beginPath();
-      ctx.moveTo(sx + stripeShift, 0);
-      ctx.lineTo(sx - h * 0.55 + stripeShift, h);
-      ctx.stroke();
-    }
-
-    const ringP = easeOutCubic(clamp01(progress / 0.36));
-    if (ringP > 0 && ringP < 1) {
-      ctx.save();
-      ctx.globalAlpha = (1 - ringP) * 0.38;
-      ctx.strokeStyle = accentColor;
-      ctx.lineWidth = Math.max(10, minDim * 0.045 * (1 - ringP * 0.6));
-      ctx.beginPath();
-      ctx.arc(centerX, centerY, minDim * (0.14 + ringP * 0.72), 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Sweeping ribbon slash accent crossing the stage on beat changes
-    const slashP1 = clamp01((progress - 0.14) / 0.28);
-    if (slashP1 > 0 && slashP1 < 1) {
-      const sEase = easeOutCubic(slashP1);
-      ctx.save();
-      ctx.translate(centerX, centerY);
-      ctx.rotate(isSlamRtl ? 0.32 : -0.32);
-      const barW = w * 1.35 * Math.sin(sEase * Math.PI);
-      ctx.globalAlpha = 0.28 * Math.sin(sEase * Math.PI);
-      ctx.fillStyle = accentColor;
-      ctx.fillRect(-barW / 2, -minDim * 0.16, barW, minDim * 0.028);
-      ctx.fillRect(-barW * 0.42, minDim * 0.12, barW * 0.84, minDim * 0.018);
-      ctx.restore();
-    }
+    ctx.translate(centerX, centerY);
+    drawSceneSwoosh(
+      minDim * 0.31,
+      Math.PI * 0.15,
+      (isSlamRtl ? 1 : -1) * Math.PI * 1.25,
+      swooshInk,
+      clamp01((progress - 0.14) / 0.48),
+      Math.max(6, minDim * 0.025)
+    );
+    drawSceneSwoosh(
+      minDim * 0.22,
+      -Math.PI * 0.75,
+      (isSlamRtl ? -1 : 1) * Math.PI * 1.05,
+      accentColor,
+      clamp01((progress - 0.42) / 0.44),
+      Math.max(5, minDim * 0.019)
+    );
     ctx.restore();
 
-    // 2. Camera micro-tilt swing synced to progress beats
-    const beatTilt =
-      Math.sin(progress * Math.PI * 2.2) * 0.032 * (1 - clamp01((progress - 0.82) / 0.18));
-    const beatZoom = 1 + Math.sin(progress * Math.PI) * 0.05;
+    // 2. Micro-tilt & gentle breathing pulse
+    const beatTilt = Math.sin(progress * Math.PI * 1.8) * 0.028 * (1 - clamp01((progress - 0.85) / 0.15));
+    const beatZoom = 1 + Math.sin(progress * Math.PI) * 0.04;
 
     ctx.save();
     ctx.direction = isSlamRtl ? "rtl" : "ltr";
@@ -3248,125 +3497,68 @@ export function renderMotionFrame(
     ctx.rotate(beatTilt);
     ctx.scale(beatZoom, beatZoom);
 
-    // Measure font caps safely to fit width
     const fitSz = (txt: string, desired: number, maxTextW: number) => {
       let sz = desired;
       ctx.font = slamFont(sz);
-      while (sz > 18 && ctx.measureText(txt).width > maxTextW) {
-        sz -= 2;
-        ctx.font = slamFont(sz);
+      const measured = ctx.measureText(txt).width;
+      if (measured > maxTextW && measured > 0) {
+        sz = Math.max(18, (sz * maxTextW) / measured);
       }
       return sz;
     };
 
     const pHero = easeOutBack(clamp01(progress / 0.22));
-    const pAnchorShift = easeOutCubic(clamp01((progress - 0.24) / 0.22));
-    const pA = easeOutBack(clamp01((progress - 0.22) / 0.22));
-    const pB = easeOutBack(clamp01((progress - 0.4) / 0.24));
-    const pC = easeOutBack(clamp01((progress - 0.56) / 0.24));
-
-    const maxBlockW = contentW * (groupB || groupC ? 0.68 : 0.9);
+    const pAnchorShift = easeOutCubic(clamp01((progress - 0.22) / 0.24));
+    const pA = easeOutBack(clamp01((progress - 0.24) / 0.22));
+    const pB = easeOutBack(clamp01((progress - 0.42) / 0.24));
+    const pC = easeOutBack(clamp01((progress - 0.58) / 0.24));
     const hasSecondary = Boolean(groupA || groupB || groupC);
+    const maxBlockW = contentW * (groupB || groupC ? 0.62 : 0.86);
 
     if (!hasSecondary) {
-      const hSz = fitSz(isSlamRtl ? heroWord : heroWord.toUpperCase(), minDim * 0.18, contentW * 0.88);
+      const hSz = fitSz(anchorPhrase, minDim * 0.17, contentW * 0.88);
       ctx.save();
       ctx.scale(0.65 + 0.35 * pHero, 0.65 + 0.35 * pHero);
       ctx.globalAlpha = clamp01(progress / 0.14);
-      drawExtrudedWord(
-        isSlamRtl ? heroWord : heroWord.toUpperCase(),
-        0,
-        0,
-        hSz,
-        accentColor,
-        shadowInk,
-        Math.round(minDim * 0.022),
-        "center"
-      );
+      drawComicLine(anchorPhrase, 0, 0, hSz, mainInk, "center", 7);
       ctx.restore();
     } else {
-      // Hero word starts big in center, then smoothly rotates 90° and locks as vertical anchor column!
-      const anchorDisplay = isSlamRtl ? heroWord : heroWord.toUpperCase();
-      const baseHeroSz = fitSz(anchorDisplay, minDim * 0.145, contentW * 0.82);
-      const anchorSz = baseHeroSz * (1 - 0.36 * pAnchorShift);
-      const anchorTargetX = (isSlamRtl ? 1 : -1) * contentW * 0.34;
-      const anchorX = anchorTargetX * pAnchorShift;
-      const anchorY = (isSlamRtl ? -minDim * 0.01 : 0) * pAnchorShift;
-      const anchorAngle = (isSlamRtl ? Math.PI / 2 : -Math.PI / 2) * pAnchorShift;
+      const baseHeroSz = fitSz(anchorPhrase, minDim * 0.125, Math.min(contentW * 0.8, h * 0.52));
+      const anchorSz = baseHeroSz * (1 - 0.18 * pAnchorShift);
+      const sideSign = isSlamRtl ? 1 : -1;
+      const anchorX = sideSign * contentW * 0.32 * pAnchorShift;
+      const anchorAngle = sideSign * (Math.PI / 2) * pAnchorShift;
 
       ctx.save();
-      ctx.translate(anchorX, anchorY);
+      ctx.translate(anchorX, 0);
       ctx.rotate(anchorAngle);
-      ctx.scale(0.6 + 0.4 * pHero, 0.6 + 0.4 * pHero);
+      ctx.scale(0.64 + 0.36 * pHero, 0.64 + 0.36 * pHero);
       ctx.globalAlpha = clamp01(progress / 0.12);
-      drawExtrudedWord(
-        anchorDisplay,
-        0,
-        0,
-        anchorSz,
-        accentColor,
-        shadowInk,
-        Math.round(minDim * 0.018),
-        "center"
-      );
+      drawComicLine(anchorPhrase, 0, 0, anchorSz, mainInk, "center", 11);
       ctx.restore();
 
-      // Right-hand (left-hand for RTL) bold stacked kinetic lines slamming in sequentially
-      const textColX = (isSlamRtl ? -1 : 1) * contentW * 0.09;
-      const lineAlign: CanvasTextAlign = "center";
-      const rows: { text: string; p: number; color: string; sz: number; y: number }[] = [];
+      const textColX = -sideSign * contentW * 0.06;
       const rowData = [
-        { raw: groupA, p: pA, color: mainInk, scale: 0.105 },
-        { raw: groupB, p: pB, color: accentColor, scale: 0.125 },
-        { raw: groupC, p: pC, color: altInk, scale: 0.092 },
+        { raw: groupA, p: pA, color: altInk, scale: 0.115 },
+        { raw: groupB, p: pB, color: accentColor, scale: 0.132 },
+        { raw: groupC, p: pC, color: mainInk, scale: 0.1 },
       ].filter((r) => Boolean(r.raw));
 
-      const spacing = minDim * (isSlamRtl ? 0.145 : 0.122);
+      const spacing = minDim * (isSlamRtl ? 0.145 : 0.118);
       const startY = -((rowData.length - 1) * spacing) / 2;
 
       rowData.forEach((item, idx) => {
-        const display = isSlamRtl ? item.raw : item.raw.toUpperCase();
-        const sz = fitSz(display, minDim * item.scale, maxBlockW);
-        rows.push({
-          text: display,
-          p: item.p,
-          color: item.color,
-          sz,
-          y: startY + idx * spacing,
-        });
-      });
-
-      rows.forEach((row, idx) => {
-        if (row.p <= 0.01) return;
-        const slideDir = idx % 2 === 0 ? 1 : -1;
-        const slideX = (1 - Math.min(1, row.p)) * slideDir * contentW * 0.28 * (isSlamRtl ? -1 : 1);
+        if (item.p <= 0.01) return;
+        const sz = fitSz(item.raw, minDim * item.scale, maxBlockW);
+        const slideX = (1 - Math.min(1, item.p)) * (-sideSign) * contentW * 0.24;
         ctx.save();
-        ctx.globalAlpha = clamp01(row.p * 1.4);
-        ctx.translate(textColX + slideX, row.y);
-        const popScale = 0.78 + 0.22 * row.p;
+        ctx.globalAlpha = clamp01(item.p * 1.6);
+        ctx.translate(textColX + slideX, startY + idx * spacing);
+        const popScale = 0.72 + 0.28 * item.p;
         ctx.scale(popScale, popScale);
-        drawExtrudedWord(
-          row.text,
-          0,
-          0,
-          row.sz,
-          row.color,
-          shadowInk,
-          Math.max(5, Math.round(minDim * (idx === 1 ? 0.018 : 0.012))),
-          lineAlign
-        );
+        drawComicLine(item.raw, 0, 0, sz, item.color, isSlamRtl ? "right" : "left", 23 + idx * 17);
         ctx.restore();
       });
-
-      // Crisp accent rule under stacked block
-      if (pAnchorShift > 0.2) {
-        const barProg = easeOutCubic(clamp01((progress - 0.35) / 0.3));
-        const barY = startY + (rowData.length - 1) * spacing + minDim * 0.088;
-        ctx.fillStyle = accentColor;
-        const fullBarW = maxBlockW * 0.76 * barProg;
-        drawRoundedRect(ctx, textColX - fullBarW / 2, barY, fullBarW, Math.max(4, minDim * 0.01), 4);
-        ctx.fill();
-      }
     }
 
     ctx.restore();

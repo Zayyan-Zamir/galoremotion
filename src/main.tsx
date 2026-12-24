@@ -21,6 +21,10 @@ if (import.meta.env.DEV && typeof window !== "undefined" && "serviceWorker" in n
   }
 }
 
+if (typeof document !== "undefined" && "fonts" in document) {
+  void document.fonts.load('400 48px "Luckiest Guy"').catch(() => {});
+}
+
 createRoot(document.getElementById("root")!).render(
   <ErrorBoundary>
     <App />
