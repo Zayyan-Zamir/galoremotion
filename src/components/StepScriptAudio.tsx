@@ -94,6 +94,7 @@ interface StepScriptAudioProps {
 
 const MOTION_PRESETS: { id: MotionPreset; label: string }[] = [
   { id: "kinetic_type", label: "Teks Kinetik" },
+  { id: "kinetic_slam", label: "Kinetic Typography (Slam)" },
   { id: "chat_bubble", label: "POV / Chat HP" },
   { id: "photo_showcase", label: "Foto Produk" },
   { id: "checklist", label: "Checklist Poin" },

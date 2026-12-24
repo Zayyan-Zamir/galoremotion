@@ -2131,13 +2131,15 @@ export function drawFacelessCharacter(
       ctx.fill();
       ctx.stroke();
 
+      // Longer flowing hood cap for niqab (back drape extends smoothly toward waist/knees)
       ctx.beginPath();
-      ctx.moveTo(-headR * 1.15, 4 * u);
-      ctx.lineTo(headR * 1.15, 4 * u);
-      ctx.lineTo(headR * 1.25, 23 * u);
-      ctx.quadraticCurveTo(0, 27 * u, -headR * 1.25, 23 * u);
+      ctx.moveTo(isSide ? -headR * 1.18 : -headR * 1.18, 2 * u);
+      ctx.quadraticCurveTo(isSide ? -headR * 1.65 : -headR * 1.55, 22 * u, isSide ? -headR * 1.72 : -headR * 1.65, 38 * u);
+      ctx.quadraticCurveTo(0, 44 * u, isSide ? headR * 1.25 : headR * 1.65, 36 * u);
+      ctx.quadraticCurveTo(isSide ? headR * 1.3 : headR * 1.5, 18 * u, isSide ? headR * 1.0 : headR * 1.18, 2 * u);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
 
       // Upper skin opening ONLY — strictly ZERO eyes
       ctx.fillStyle = skinGrad;
@@ -2426,6 +2428,40 @@ export function drawFacelessCharacter(
     drawArticulatedLimb(ctx, 1 * u, shoulderY + 3.5 * u, rArm.ex, rArm.ey, rArm.hx, rArm.hy, armW, armW * 0.84, primary, outline, 1.7 * u);
     drawHandMitten(ctx, rArm.ex, rArm.ey, rArm.hx, rArm.hy, 3.3 * u, handCol, outline);
 
+    // Long flowing knee-length khimar / jilbab syar'i (side view)
+    if (isNiqab) {
+      const kBase = hairCol || "#0B0F19";
+      const khimarHemY = rig.posture === "sit" ? 7 * u : 17.5 * u;
+      const sway = rig.weightShift * 0.75 * u;
+      const kGrad = ctx.createLinearGradient(-16 * u, shoulderY, 16 * u, khimarHemY);
+      kGrad.addColorStop(0, shadeHex(kBase, 0.14));
+      kGrad.addColorStop(0.55, kBase);
+      kGrad.addColorStop(1, shadeHex(kBase, -0.22));
+      ctx.save();
+      ctx.fillStyle = kGrad;
+      ctx.strokeStyle = "rgba(255,255,255,0.12)";
+      ctx.lineWidth = 1.15 * u;
+      ctx.beginPath();
+      ctx.moveTo(-10.5 * u, shoulderY - 3 * u);
+      ctx.quadraticCurveTo(-17.5 * u, -6 * u, -20.5 * u + sway, khimarHemY);
+      ctx.quadraticCurveTo(-2 * u + sway * 0.6, khimarHemY + 6.5 * u, 14.5 * u + sway * 0.4, khimarHemY - 1.5 * u);
+      ctx.quadraticCurveTo(13.5 * u, -4 * u, 8.8 * u, shoulderY - 1 * u);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Subtle vertical fabric drape highlights
+      ctx.strokeStyle = "rgba(255,255,255,0.09)";
+      ctx.lineWidth = 1.0 * u;
+      ctx.beginPath();
+      ctx.moveTo(-4 * u, shoulderY + 6 * u);
+      ctx.quadraticCurveTo(-7 * u, -2 * u, -9 * u + sway * 0.6, khimarHemY - 1 * u);
+      ctx.moveTo(4 * u, shoulderY + 8 * u);
+      ctx.quadraticCurveTo(6 * u, -1 * u, 5 * u + sway * 0.35, khimarHemY);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     if (rig.prop !== "mattress" && rig.prop !== "bike") {
       drawProp(ctx, rig.prop, rArm.hx, rArm.hy, u, t, true);
     }
@@ -2513,11 +2549,56 @@ export function drawFacelessCharacter(
     const lArm = solveTwoBoneFront(-12.2 * u, shoulderY + 4.2 * u, -1, rig.lShoulder, rig.lElbow, 11.2 * u, 10.6 * u);
     const rArm = solveTwoBoneFront(12.2 * u, shoulderY + 4.2 * u, 1, rig.rShoulder, rig.rElbow, 11.2 * u, 10.6 * u);
 
-    drawArticulatedLimb(ctx, -12.2 * u, shoulderY + 4.2 * u, lArm.ex, lArm.ey, lArm.hx, lArm.hy, armW, armW * 0.84, primary, outline, 1.7 * u);
-    drawHandMitten(ctx, lArm.ex, lArm.ey, lArm.hx, lArm.hy, 3.3 * u, handCol, outline);
+    if (isNiqab) {
+      // Draw arms underneath the outer khimar drape, with mittens peeking below/beside edge
+      drawArticulatedLimb(ctx, -12.2 * u, shoulderY + 4.2 * u, lArm.ex, lArm.ey, lArm.hx, lArm.hy, armW, armW * 0.84, primary, outline, 1.7 * u);
+      drawArticulatedLimb(ctx, 12.2 * u, shoulderY + 4.2 * u, rArm.ex, rArm.ey, rArm.hx, rArm.hy, armW, armW * 0.84, primary, outline, 1.7 * u);
 
-    drawArticulatedLimb(ctx, 12.2 * u, shoulderY + 4.2 * u, rArm.ex, rArm.ey, rArm.hx, rArm.hy, armW, armW * 0.84, primary, outline, 1.7 * u);
-    drawHandMitten(ctx, rArm.ex, rArm.ey, rArm.hx, rArm.hy, 3.3 * u, handCol, outline);
+      // Long flowing knee-length khimar / jilbab syar'i (front view)
+      const kBase = hairCol || "#0B0F19";
+      const khimarHemY = rig.posture === "sit" ? 7 * u : 18 * u;
+      const sway = rig.weightShift * 0.6 * u;
+      const kGrad = ctx.createLinearGradient(-20 * u, shoulderY - 6 * u, 20 * u, khimarHemY + 4 * u);
+      kGrad.addColorStop(0, shadeHex(kBase, 0.14));
+      kGrad.addColorStop(0.5, kBase);
+      kGrad.addColorStop(1, shadeHex(kBase, -0.22));
+      ctx.save();
+      ctx.fillStyle = kGrad;
+      ctx.strokeStyle = "rgba(255,255,255,0.12)";
+      ctx.lineWidth = 1.15 * u;
+      ctx.beginPath();
+      ctx.moveTo(-13.8 * u, shoulderY - 4 * u);
+      ctx.quadraticCurveTo(0, shoulderY - 11 * u, 13.8 * u, shoulderY - 4 * u);
+      ctx.quadraticCurveTo(19.5 * u, -6 * u, 21.8 * u + sway, khimarHemY);
+      ctx.quadraticCurveTo(0 + sway * 0.5, khimarHemY + 8.5 * u, -21.8 * u + sway, khimarHemY);
+      ctx.quadraticCurveTo(-19.5 * u, -6 * u, -13.8 * u, shoulderY - 4 * u);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Soft vertical fold sheen lines down the long jilbab
+      ctx.strokeStyle = "rgba(255,255,255,0.085)";
+      ctx.lineWidth = 1.0 * u;
+      ctx.beginPath();
+      ctx.moveTo(-7.2 * u, shoulderY + 6 * u);
+      ctx.quadraticCurveTo(-9.5 * u, -1 * u, -11.2 * u + sway * 0.6, khimarHemY + 2 * u);
+      ctx.moveTo(7.2 * u, shoulderY + 6 * u);
+      ctx.quadraticCurveTo(9.5 * u, -1 * u, 11.2 * u + sway * 0.6, khimarHemY + 2 * u);
+      ctx.moveTo(0, shoulderY + 9 * u);
+      ctx.quadraticCurveTo(0 + sway * 0.25, 2 * u, 0 + sway * 0.45, khimarHemY + 4 * u);
+      ctx.stroke();
+      ctx.restore();
+
+      // Re-draw hands neatly if gesturing or holding prop
+      drawHandMitten(ctx, lArm.ex, lArm.ey, lArm.hx, lArm.hy, 3.2 * u, handCol, outline);
+      drawHandMitten(ctx, rArm.ex, rArm.ey, rArm.hx, rArm.hy, 3.2 * u, handCol, outline);
+    } else {
+      drawArticulatedLimb(ctx, -12.2 * u, shoulderY + 4.2 * u, lArm.ex, lArm.ey, lArm.hx, lArm.hy, armW, armW * 0.84, primary, outline, 1.7 * u);
+      drawHandMitten(ctx, lArm.ex, lArm.ey, lArm.hx, lArm.hy, 3.3 * u, handCol, outline);
+
+      drawArticulatedLimb(ctx, 12.2 * u, shoulderY + 4.2 * u, rArm.ex, rArm.ey, rArm.hx, rArm.hy, armW, armW * 0.84, primary, outline, 1.7 * u);
+      drawHandMitten(ctx, rArm.ex, rArm.ey, rArm.hx, rArm.hy, 3.3 * u, handCol, outline);
+    }
 
     if (rig.prop !== "mattress" && rig.prop !== "bike") {
       drawProp(

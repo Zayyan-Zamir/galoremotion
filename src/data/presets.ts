@@ -575,7 +575,7 @@ export const BUILTIN_CHARACTERS: CharacterPreset[] = [
   {
     id: "cewek_bercadar",
     name: "Cewek bercadar",
-    description: "jilbab panjang, cadar & gamis serba hitam",
+    description: "jilbab panjang selutut, cadar & gamis serba hitam",
     archetype: "cewek_bercadar",
     primaryColor: "#111827",
     secondaryColor: "#1F2937",

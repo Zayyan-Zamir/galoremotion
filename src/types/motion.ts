@@ -2,6 +2,7 @@ export type AspectRatio = "9:16" | "16:9" | "1:1" | "3:4";
 
 export type MotionPreset =
   | "kinetic_type"
+  | "kinetic_slam"
   | "flowchart"
   | "stat_counter"
   | "split_compare"

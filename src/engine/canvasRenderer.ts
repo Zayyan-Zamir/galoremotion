@@ -2147,7 +2147,10 @@ export function renderMotionFrame(
       if ("filter" in ctx) ctx.filter = "none";
       if (useEngineSubtitle) {
         drawSubtitles(ctx, w, h, safeData);
+      } else {
+        drawSpeakerBadge(ctx, w, h, safeData, null);
       }
+      drawWatermark(ctx, w, h, safeData);
       return;
     }
   }
@@ -2179,6 +2182,7 @@ export function renderMotionFrame(
     ctx.restore();
     if (didRenderCustom) {
       drawSubtitles(ctx, w, h, safeData);
+      drawWatermark(ctx, w, h, safeData);
       return;
     }
   }
@@ -2875,6 +2879,226 @@ export function renderMotionFrame(
     }
 
     ctx.restore();
+  } else if (preset === "kinetic_slam") {
+    // High-energy Kinetic Typography inspired by punchy stacked poster reels:
+    // sweeping ring wipe, 90° rotating vertical anchor word, 3D extruded shadows, diagonal ribbon slash, RTL support
+    const rawSource = (scene.headline || scene.narasi || "IMPACT").trim();
+    const cleaned = rawSource
+      .replace(/\((?:mendesah|tertawa|berbisik|sedih|batuk|marah|ngos-ngosan|jeda)\)/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const isSlamRtl = isRtlText(cleaned);
+    const words = cleaned.split(/\s+/).filter(Boolean).slice(0, 9);
+    const heroWord = words[0] || "IMPACT";
+    const groupA = words.slice(1, 3).join(" ");
+    const groupB = words.slice(3, 5).join(" ");
+    const groupC = words.slice(5, 9).join(" ");
+
+    const slamFont = (sz: number) => {
+      const base = `800 ${Math.round(sz)}px "Baloo 2", "Plus Jakarta Sans", sans-serif`;
+      return isSlamRtl ? applyArabicFontFallback(base, false) : base;
+    };
+
+    const drawExtrudedWord = (
+      text: string,
+      x: number,
+      y: number,
+      sz: number,
+      fillColor: string,
+      shadowColor: string,
+      depth: number,
+      align: CanvasTextAlign = "center"
+    ) => {
+      if (!text) return;
+      ctx.font = slamFont(sz);
+      ctx.textAlign = align;
+      ctx.textBaseline = "middle";
+      const steps = Math.max(4, Math.min(18, Math.round(depth)));
+      ctx.fillStyle = shadowColor;
+      for (let s = steps; s >= 1; s--) {
+        ctx.fillText(text, x + s * 1.15, y + s * 1.15);
+      }
+      ctx.fillStyle = fillColor;
+      ctx.fillText(text, x, y);
+    };
+
+    const mainInk = style.isDark ? "#F8FAFC" : "#0F172A";
+    const altInk = style.isDark ? "#E2E8F0" : "#1E293B";
+    const shadowInk = style.isDark ? "rgba(2, 6, 23, 0.72)" : "rgba(15, 23, 42, 0.22)";
+
+    // 1. Subtle kinetic diagonal grid stripes + expanding iris ring wipe
+    ctx.save();
+    const stripeShift = (globalTime * 48) % 36;
+    ctx.strokeStyle = style.isDark ? "rgba(255,255,255,0.045)" : "rgba(15,23,42,0.045)";
+    ctx.lineWidth = 2;
+    for (let sx = -h; sx < w + h; sx += 36) {
+      ctx.beginPath();
+      ctx.moveTo(sx + stripeShift, 0);
+      ctx.lineTo(sx - h * 0.55 + stripeShift, h);
+      ctx.stroke();
+    }
+
+    const ringP = easeOutCubic(clamp01(progress / 0.36));
+    if (ringP > 0 && ringP < 1) {
+      ctx.save();
+      ctx.globalAlpha = (1 - ringP) * 0.38;
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = Math.max(10, minDim * 0.045 * (1 - ringP * 0.6));
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, minDim * (0.14 + ringP * 0.72), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Sweeping ribbon slash accent crossing the stage on beat changes
+    const slashP1 = clamp01((progress - 0.14) / 0.28);
+    if (slashP1 > 0 && slashP1 < 1) {
+      const sEase = easeOutCubic(slashP1);
+      ctx.save();
+      ctx.translate(centerX, centerY);
+      ctx.rotate(isSlamRtl ? 0.32 : -0.32);
+      const barW = w * 1.35 * Math.sin(sEase * Math.PI);
+      ctx.globalAlpha = 0.28 * Math.sin(sEase * Math.PI);
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(-barW / 2, -minDim * 0.16, barW, minDim * 0.028);
+      ctx.fillRect(-barW * 0.42, minDim * 0.12, barW * 0.84, minDim * 0.018);
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // 2. Camera micro-tilt swing synced to progress beats
+    const beatTilt =
+      Math.sin(progress * Math.PI * 2.2) * 0.032 * (1 - clamp01((progress - 0.82) / 0.18));
+    const beatZoom = 1 + Math.sin(progress * Math.PI) * 0.05;
+
+    ctx.save();
+    ctx.direction = isSlamRtl ? "rtl" : "ltr";
+    ctx.translate(centerX, centerY);
+    ctx.rotate(beatTilt);
+    ctx.scale(beatZoom, beatZoom);
+
+    // Measure font caps safely to fit width
+    const fitSz = (txt: string, desired: number, maxTextW: number) => {
+      let sz = desired;
+      ctx.font = slamFont(sz);
+      while (sz > 18 && ctx.measureText(txt).width > maxTextW) {
+        sz -= 2;
+        ctx.font = slamFont(sz);
+      }
+      return sz;
+    };
+
+    const pHero = easeOutBack(clamp01(progress / 0.22));
+    const pAnchorShift = easeOutCubic(clamp01((progress - 0.24) / 0.22));
+    const pA = easeOutBack(clamp01((progress - 0.22) / 0.22));
+    const pB = easeOutBack(clamp01((progress - 0.4) / 0.24));
+    const pC = easeOutBack(clamp01((progress - 0.56) / 0.24));
+
+    const maxBlockW = contentW * (groupB || groupC ? 0.68 : 0.9);
+    const hasSecondary = Boolean(groupA || groupB || groupC);
+
+    if (!hasSecondary) {
+      const hSz = fitSz(isSlamRtl ? heroWord : heroWord.toUpperCase(), minDim * 0.18, contentW * 0.88);
+      ctx.save();
+      ctx.scale(0.65 + 0.35 * pHero, 0.65 + 0.35 * pHero);
+      ctx.globalAlpha = clamp01(progress / 0.14);
+      drawExtrudedWord(
+        isSlamRtl ? heroWord : heroWord.toUpperCase(),
+        0,
+        0,
+        hSz,
+        accentColor,
+        shadowInk,
+        Math.round(minDim * 0.022),
+        "center"
+      );
+      ctx.restore();
+    } else {
+      // Hero word starts big in center, then smoothly rotates 90° and locks as vertical anchor column!
+      const anchorDisplay = isSlamRtl ? heroWord : heroWord.toUpperCase();
+      const baseHeroSz = fitSz(anchorDisplay, minDim * 0.145, contentW * 0.82);
+      const anchorSz = baseHeroSz * (1 - 0.36 * pAnchorShift);
+      const anchorTargetX = (isSlamRtl ? 1 : -1) * contentW * 0.34;
+      const anchorX = anchorTargetX * pAnchorShift;
+      const anchorY = (isSlamRtl ? -minDim * 0.01 : 0) * pAnchorShift;
+      const anchorAngle = (isSlamRtl ? Math.PI / 2 : -Math.PI / 2) * pAnchorShift;
+
+      ctx.save();
+      ctx.translate(anchorX, anchorY);
+      ctx.rotate(anchorAngle);
+      ctx.scale(0.6 + 0.4 * pHero, 0.6 + 0.4 * pHero);
+      ctx.globalAlpha = clamp01(progress / 0.12);
+      drawExtrudedWord(
+        anchorDisplay,
+        0,
+        0,
+        anchorSz,
+        accentColor,
+        shadowInk,
+        Math.round(minDim * 0.018),
+        "center"
+      );
+      ctx.restore();
+
+      // Right-hand (left-hand for RTL) bold stacked kinetic lines slamming in sequentially
+      const textColX = (isSlamRtl ? -1 : 1) * contentW * 0.09;
+      const lineAlign: CanvasTextAlign = "center";
+      const rows: { text: string; p: number; color: string; sz: number; y: number }[] = [];
+      const rowData = [
+        { raw: groupA, p: pA, color: mainInk, scale: 0.105 },
+        { raw: groupB, p: pB, color: accentColor, scale: 0.125 },
+        { raw: groupC, p: pC, color: altInk, scale: 0.092 },
+      ].filter((r) => Boolean(r.raw));
+
+      const spacing = minDim * (isSlamRtl ? 0.145 : 0.122);
+      const startY = -((rowData.length - 1) * spacing) / 2;
+
+      rowData.forEach((item, idx) => {
+        const display = isSlamRtl ? item.raw : item.raw.toUpperCase();
+        const sz = fitSz(display, minDim * item.scale, maxBlockW);
+        rows.push({
+          text: display,
+          p: item.p,
+          color: item.color,
+          sz,
+          y: startY + idx * spacing,
+        });
+      });
+
+      rows.forEach((row, idx) => {
+        if (row.p <= 0.01) return;
+        const slideDir = idx % 2 === 0 ? 1 : -1;
+        const slideX = (1 - Math.min(1, row.p)) * slideDir * contentW * 0.28 * (isSlamRtl ? -1 : 1);
+        ctx.save();
+        ctx.globalAlpha = clamp01(row.p * 1.4);
+        ctx.translate(textColX + slideX, row.y);
+        const popScale = 0.78 + 0.22 * row.p;
+        ctx.scale(popScale, popScale);
+        drawExtrudedWord(
+          row.text,
+          0,
+          0,
+          row.sz,
+          row.color,
+          shadowInk,
+          Math.max(5, Math.round(minDim * (idx === 1 ? 0.018 : 0.012))),
+          lineAlign
+        );
+        ctx.restore();
+      });
+
+      // Crisp accent rule under stacked block
+      if (pAnchorShift > 0.2) {
+        const barProg = easeOutCubic(clamp01((progress - 0.35) / 0.3));
+        const barY = startY + (rowData.length - 1) * spacing + minDim * 0.088;
+        ctx.fillStyle = accentColor;
+        const fullBarW = maxBlockW * 0.76 * barProg;
+        drawRoundedRect(ctx, textColX - fullBarW / 2, barY, fullBarW, Math.max(4, minDim * 0.01), 4);
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
   } else {
     // kinetic_type or quote_callout: 6 Distinct Alternating Stage Compositions!
     const isQuote = preset === "quote_callout";
@@ -3371,9 +3595,18 @@ function drawWatermark(
   const pos = data.watermarkPosition || "bottom_right";
   const minDim = Math.min(w, h);
   const fontSize = Math.max(12, Math.round(minDim * 0.026));
+  const isRtl = isRtlText(text);
 
   ctx.save();
-  ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = "transparent";
+  if ("filter" in ctx) ctx.filter = "none";
+  ctx.direction = isRtl ? "rtl" : "ltr";
+
+  const baseFont = `700 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+  ctx.font = isRtl ? applyArabicFontFallback(baseFont, false) : baseFont;
   ctx.textBaseline = "middle";
 
   const paddingX = 14;
@@ -3381,7 +3614,7 @@ function drawWatermark(
   const textW = ctx.measureText(text).width;
   const dotR = 3.5;
   const pillW = textW + paddingX * 2 + dotR * 2 + 6;
-  const pillH = fontSize + paddingY * 2;
+  const pillH = fontSize + paddingY * 2 + (isRtl ? 4 : 0);
   const margin = Math.max(16, Math.round(minDim * 0.03));
 
   let pillX = w - pillW - margin;
@@ -3403,24 +3636,26 @@ function drawWatermark(
   }
 
   // Sleek translucent dark pill with subtle glow/border
-  ctx.fillStyle = "rgba(6, 9, 19, 0.72)";
+  ctx.fillStyle = "rgba(6, 9, 19, 0.78)";
   drawRoundedRect(ctx, pillX, pillY, pillW, pillH, pillH / 2);
   ctx.fill();
 
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.2)";
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
+  ctx.lineWidth = 1.25;
   ctx.stroke();
 
   // Accent pulse dot
+  const dotX = isRtl ? pillX + pillW - paddingX - dotR : pillX + paddingX + dotR;
   ctx.fillStyle = data.accentColor || "#00f0ff";
   ctx.beginPath();
-  ctx.arc(pillX + paddingX + dotR, pillY + pillH / 2, dotR, 0, Math.PI * 2);
+  ctx.arc(dotX, pillY + pillH / 2, dotR, 0, Math.PI * 2);
   ctx.fill();
 
   // Watermark text
-  ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
-  ctx.textAlign = "left";
-  ctx.fillText(text, pillX + paddingX + dotR * 2 + 6, pillY + pillH / 2 + 0.5);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+  ctx.textAlign = isRtl ? "right" : "left";
+  const textX = isRtl ? dotX - dotR - 6 : dotX + dotR + 6;
+  ctx.fillText(text, textX, pillY + pillH / 2 + 0.5);
 
   ctx.restore();
 }

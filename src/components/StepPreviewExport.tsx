@@ -32,6 +32,7 @@ import { auth } from "../firebase";
 import { TOKEN_COSTS } from "../types/tokens";
 import {
   ExportResolution,
+  MotionPreset,
   MotionProject,
   MotionQualityTier,
   MusicMood,
@@ -1693,17 +1694,37 @@ export function StepPreviewExport({
                 <label className="mb-1 block text-[11px] font-bold text-[#94a3b8]">Narasi & Subtitle Scene</label>
                 <textarea
                   rows={2}
+                  dir="auto"
                   value={currentScene.narasi}
                   onChange={(e) => updateCurrentScene({ narasi: e.target.value })}
                   className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-2 text-sm font-semibold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
                 />
               </div>
 
-              <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-4">
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-[#94a3b8]">Animasi Teks</label>
+                  <select
+                    value={currentScene.motionPreset || "kinetic_type"}
+                    onChange={(e) => updateCurrentScene({ motionPreset: e.target.value as MotionPreset })}
+                    className="w-full rounded-xl border border-white/15 bg-[#070912] px-2.5 py-1.5 text-xs font-bold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
+                  >
+                    <option value="kinetic_type">Teks Kinetik</option>
+                    <option value="kinetic_slam">Kinetic Typography (Slam)</option>
+                    <option value="quote_callout">Kutipan Sorot</option>
+                    <option value="stat_counter">Angka / Harga</option>
+                    <option value="checklist">Checklist Poin</option>
+                    <option value="flowchart">Diagram Alur</option>
+                    <option value="split_compare">Bandingkan 2 Hal</option>
+                    <option value="chat_bubble">POV / Chat HP</option>
+                    <option value="photo_showcase">Foto Produk</option>
+                  </select>
+                </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-[#94a3b8]">Kata ditebalkan</label>
                   <input
                     type="text"
+                    dir="auto"
                     value={currentScene.emphasis || ""}
                     onChange={(e) => updateCurrentScene({ emphasis: e.target.value })}
                     placeholder="kata kunci"
