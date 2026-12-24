@@ -2227,6 +2227,7 @@ ${humanized}
 
                   <textarea
                     rows={2}
+                    dir="auto"
                     value={scene.narasi}
                     onChange={(e) => updateScene(scene.id, { narasi: e.target.value })}
                     className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2 font-[var(--font-hand)] text-lg leading-snug text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
@@ -2363,6 +2364,7 @@ ${humanized}
                     <label className="mb-1 block text-xs font-extrabold text-[#cbd5e1]">Judul di Layar</label>
                     <input
                       type="text"
+                      dir="auto"
                       value={scene.headline}
                       onChange={(e) => updateScene(scene.id, { headline: e.target.value })}
                       className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2 text-sm font-bold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
@@ -2572,6 +2574,7 @@ ${humanized}
                     </div>
                     <textarea
                       rows={2}
+                      dir="auto"
                       value={scene.narasi}
                       onChange={(e) => updateScene(scene.id, { narasi: e.target.value })}
                       className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 font-[var(--font-hand)] text-xl leading-snug text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"

@@ -40,6 +40,21 @@ export interface RenderContextData {
   photoUrls: string[];
 }
 
+const ARABIC_RTL_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+
+function isRtlText(text: string | undefined | null): boolean {
+  return Boolean(text && ARABIC_RTL_RE.test(text));
+}
+
+function applyArabicFontFallback(fontSpec: string, preferSerif = false): string {
+  if (fontSpec.includes('"Amiri"') || fontSpec.includes('"Cairo"')) return fontSpec;
+  const arabicFamily = preferSerif ? '"Amiri", "Cairo"' : '"Cairo", "Amiri"';
+  return fontSpec.replace(
+    /(sans-serif|serif|monospace|cursive)$/,
+    `${arabicFamily}, $1`
+  );
+}
+
 function wrapText(ctx: CanvasRenderingContext2D, text: string | undefined | null, maxWidth: number): string[] {
   const safeText = typeof text === "string" ? text : "";
   const words = safeText.trim().split(/\s+/).filter(Boolean);
@@ -1339,6 +1354,9 @@ function drawSubtitles(
   const isRight = pos.endsWith("_right");
 
   ctx.save();
+  const isRtl = isRtlText(activeText) || isRtlText(narasi);
+  ctx.direction = isRtl ? "rtl" : "ltr";
+
   const subScale = Math.max(0.7, Math.min(1.4, data.subtitleScale ?? 1));
   const effectiveSubStyle: SubtitleStyle =
     data.subtitleStyle === "ai_default" ? "kapsul_melayang" : data.subtitleStyle;
@@ -1351,9 +1369,10 @@ function drawSubtitles(
     const isSticker = effectiveSubStyle === "stiker_kertas";
     const isFloatingCapsule = effectiveSubStyle === "kapsul_melayang";
     const fontSize = Math.max(15, Math.round(minDim * (isFloatingCapsule ? 0.048 : isSticker ? 0.042 : 0.044) * subScale));
-    ctx.font = isSticker
+    const baseKaraokeFont = isSticker
       ? `700 ${fontSize}px "Space Mono", "Plus Jakarta Sans", monospace`
       : `800 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+    ctx.font = isRtl ? applyArabicFontFallback(baseKaraokeFont, false) : baseKaraokeFont;
     ctx.textBaseline = "middle";
 
     const chunkWords = activeText.split(/\s+/).filter(Boolean);
@@ -1365,7 +1384,7 @@ function drawSubtitles(
     const linesOfWords: { word: string; idx: number; width: number }[][] = [];
     let currentLine: { word: string; idx: number; width: number }[] = [];
     let currentLineW = 0;
-    const spaceW = ctx.measureText(" ").width + 4;
+    const spaceW = ctx.measureText(" ").width + (isRtl ? 6 : 4);
 
     chunkWords.forEach((word, idx) => {
       const ww = ctx.measureText(word).width;
@@ -1381,13 +1400,13 @@ function drawSubtitles(
     });
     if (currentLine.length > 0) linesOfWords.push(currentLine);
 
-    const lineH = fontSize * 1.45;
+    const lineH = fontSize * (isRtl ? 1.72 : 1.45);
     const widest = Math.max(
       130,
       ...linesOfWords.map((ln) => ln.reduce((s, item, i) => s + item.width + (i > 0 ? spaceW : 0), 0))
     );
     const boxW = Math.min(maxW, widest + 42);
-    const boxH = linesOfWords.length * lineH + 22;
+    const boxH = linesOfWords.length * lineH + (isRtl ? 28 : 22);
 
     let centerX = w / 2;
     if (isLeft) {
@@ -1415,23 +1434,24 @@ function drawSubtitles(
       linesOfWords.forEach((ln, lineIdx) => {
         const ly = -((linesOfWords.length - 1) * lineH) / 2 + lineIdx * lineH;
         const lnW = ln.reduce((s, item, i) => s + item.width + (i > 0 ? spaceW : 0), 0);
-        let cursorX = -lnW / 2;
+        let cursorX = isRtl ? lnW / 2 : -lnW / 2;
 
         ln.forEach((item) => {
           const isCurrent = item.idx === activeWordIdx;
+          const wordLeft = isRtl ? cursorX - item.width : cursorX;
           if (isCurrent) {
             const padX = 6;
-            const padY = fontSize * 0.56;
+            const padY = fontSize * (isRtl ? 0.66 : 0.56);
             ctx.fillStyle = data.accentColor;
-            drawRoundedRect(ctx, cursorX - padX, ly - padY, item.width + padX * 2, padY * 2, 6);
+            drawRoundedRect(ctx, wordLeft - padX, ly - padY, item.width + padX * 2, padY * 2, 6);
             ctx.fill();
             ctx.fillStyle = activeContrast;
           } else {
             ctx.fillStyle = item.idx < activeWordIdx ? "#2B2A2E" : "rgba(43,42,46,0.62)";
           }
-          ctx.textAlign = "left";
+          ctx.textAlign = isRtl ? "right" : "left";
           ctx.fillText(item.word, cursorX, ly + 1);
-          cursorX += item.width + spaceW;
+          cursorX += (isRtl ? -1 : 1) * (item.width + spaceW);
         });
       });
       ctx.restore();
@@ -1446,15 +1466,16 @@ function drawSubtitles(
       linesOfWords.forEach((ln, lineIdx) => {
         const ly = centerY - ((linesOfWords.length - 1) * lineH) / 2 + lineIdx * lineH;
         const lnW = ln.reduce((s, item, i) => s + item.width + (i > 0 ? spaceW : 0), 0);
-        let cursorX = centerX - lnW / 2;
+        let cursorX = isRtl ? centerX + lnW / 2 : centerX - lnW / 2;
 
         ln.forEach((item) => {
           const isCurrent = item.idx === activeWordIdx;
-          ctx.textAlign = "left";
+          const wordLeft = isRtl ? cursorX - item.width : cursorX;
+          ctx.textAlign = isRtl ? "right" : "left";
           if (isCurrent) {
             const padX = Math.max(8, Math.round(fontSize * 0.28));
-            const padY = fontSize * 0.6;
-            const cxWord = cursorX + item.width / 2;
+            const padY = fontSize * (isRtl ? 0.72 : 0.6);
+            const cxWord = wordLeft + item.width / 2;
             ctx.save();
             ctx.translate(cxWord, ly);
             ctx.scale(pillPop, pillPop);
@@ -1466,7 +1487,8 @@ function drawSubtitles(
             ctx.fill();
             ctx.shadowColor = "transparent";
             ctx.fillStyle = activeContrastInk;
-            ctx.fillText(item.word, -item.width / 2, 1);
+            ctx.textAlign = "center";
+            ctx.fillText(item.word, 0, 1);
             ctx.restore();
           } else {
             ctx.save();
@@ -1483,7 +1505,7 @@ function drawSubtitles(
             ctx.fillText(item.word, cursorX, ly);
             ctx.restore();
           }
-          cursorX += item.width + spaceW;
+          cursorX += (isRtl ? -1 : 1) * (item.width + spaceW);
         });
       });
       ctx.restore();
@@ -1499,23 +1521,24 @@ function drawSubtitles(
     linesOfWords.forEach((ln, lineIdx) => {
       const ly = centerY - ((linesOfWords.length - 1) * lineH) / 2 + lineIdx * lineH;
       const lnW = ln.reduce((s, item, i) => s + item.width + (i > 0 ? spaceW : 0), 0);
-      let cursorX = centerX - lnW / 2;
+      let cursorX = isRtl ? centerX + lnW / 2 : centerX - lnW / 2;
 
       ln.forEach((item) => {
         const isCurrent = item.idx === activeWordIdx;
+        const wordLeft = isRtl ? cursorX - item.width : cursorX;
         if (isCurrent) {
           const padX = 7;
-          const padY = fontSize * 0.56;
+          const padY = fontSize * (isRtl ? 0.68 : 0.56);
           ctx.fillStyle = data.accentColor;
-          drawRoundedRect(ctx, cursorX - padX, ly - padY, item.width + padX * 2, padY * 2, 9);
+          drawRoundedRect(ctx, wordLeft - padX, ly - padY, item.width + padX * 2, padY * 2, 9);
           ctx.fill();
           ctx.fillStyle = activeContrastInk;
         } else {
           ctx.fillStyle = item.idx < activeWordIdx ? "rgba(255,255,255,0.95)" : "rgba(226,232,240,0.72)";
         }
-        ctx.textAlign = "left";
+        ctx.textAlign = isRtl ? "right" : "left";
         ctx.fillText(item.word, cursorX, ly);
-        cursorX += item.width + spaceW;
+        cursorX += (isRtl ? -1 : 1) * (item.width + spaceW);
       });
     });
     ctx.restore();
@@ -1539,10 +1562,14 @@ function drawSubtitles(
       Math.round(activeText.length * Math.min(1, 0.25 + chunkProgress / 0.72))
     );
     const showCursor = Math.floor(data.globalTime * 4) % 2 === 0;
-    renderText = activeText.slice(0, visibleChars) + (visibleChars < activeText.length || showCursor ? " |" : "");
+    const cursorNeeded = visibleChars < activeText.length || showCursor;
+    const slice = activeText.slice(0, visibleChars);
+    renderText = isRtl
+      ? (cursorNeeded ? "| " : "") + slice
+      : slice + (cursorNeeded ? " |" : "");
   }
 
-  ctx.font =
+  const baseSubFont =
     effectiveSubStyle === "handwritten"
       ? `400 ${fontSize}px "Patrick Hand", cursive`
       : effectiveSubStyle === "typewriter"
@@ -1550,12 +1577,15 @@ function drawSubtitles(
         : effectiveSubStyle === "outline_bold"
           ? `800 ${fontSize}px "Baloo 2", "Plus Jakarta Sans", sans-serif`
           : `700 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+  ctx.font = isRtl
+    ? applyArabicFontFallback(baseSubFont, effectiveSubStyle === "handwritten")
+    : baseSubFont;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
   const lines = wrapText(ctx, renderText, maxW - 36);
-  const lineH = fontSize * 1.28;
-  const boxH = lines.length * lineH + 24;
+  const lineH = fontSize * (isRtl ? 1.62 : 1.28);
+  const boxH = lines.length * lineH + (isRtl ? 30 : 24);
   const widest = Math.max(...lines.map((l) => ctx.measureText(l).width), 120);
 
   let centerX = w / 2;
@@ -1609,7 +1639,7 @@ function drawSubtitles(
     drawRoundedRect(ctx, bx, by, boxW, boxH, 10);
     ctx.fill();
     ctx.fillStyle = data.accentColor;
-    ctx.fillRect(bx, by + 6, 4, boxH - 12);
+    ctx.fillRect(isRtl ? bx + boxW - 4 : bx, by + 6, 4, boxH - 12);
     ctx.fillStyle = "#E2E8F0";
   } else if (effectiveSubStyle === "yellow_cinema" || effectiveSubStyle === "outline_bold") {
     lines.forEach((line, idx) => {
@@ -2052,6 +2082,7 @@ export function renderMotionFrame(
   const pop = easeOutBack(progress / 0.3);
 
   ctx.save();
+  ctx.direction = isRtlText(scene.headline) ? "rtl" : "ltr";
   applyCameraTransform(ctx, w, h, progress, globalTime, scene, data.sceneIndex, false);
 
   const preset = scene.motionPreset || "kinetic_type";
@@ -2711,8 +2742,10 @@ export function renderMotionFrame(
     const safeCue = cleanStageCue(scene.visualCue);
     const stageVariant = data.sceneIndex % 6;
 
+    const headIsRtl = isRtlText(scene.headline);
     const applyFont = (sz: number) => {
-      ctx.font = isQuote ? `400 ${Math.round(sz * 1.04)}px "Patrick Hand", cursive` : `800 ${sz}px ${displayFont}`;
+      const base = isQuote ? `400 ${Math.round(sz * 1.04)}px "Patrick Hand", cursive` : `800 ${sz}px ${displayFont}`;
+      ctx.font = headIsRtl ? applyArabicFontFallback(base, isQuote) : base;
     };
 
     const drawHeadlineChip = (
@@ -2728,25 +2761,26 @@ export function renderMotionFrame(
       let headFont = baseFont;
       applyFont(headFont);
       let headLines = wrapText(ctx, scene.headline, maxBoxW - 36).slice(0, 3);
-      while (headLines.length * headFont * 1.2 > maxBoxH && headFont > 16) {
+      while (headLines.length * headFont * (headIsRtl ? 1.45 : 1.2) > maxBoxH && headFont > 16) {
         headFont -= 2;
         applyFont(headFont);
         headLines = wrapText(ctx, scene.headline, maxBoxW - 36).slice(0, 3);
       }
 
-      const lineH = headFont * 1.22;
-      const stripH = headLines.length * lineH + 26;
+      const lineH = headFont * (headIsRtl ? 1.48 : 1.22);
+      const stripH = headLines.length * lineH + (headIsRtl ? 30 : 26);
       const stripW = Math.min(maxBoxW, Math.max(160, ...headLines.map((l) => ctx.measureText(l).width)) + 44);
       const dir = getDirectionalOffset(data.sceneIndex, 0, animProgress, w, h);
 
       ctx.save();
+      ctx.direction = headIsRtl ? "rtl" : "ltr";
       ctx.globalAlpha = animProgress;
       ctx.translate(cx + dir.dx * 0.55, cy + dir.dy * 0.55);
       ctx.scale(dir.scale, dir.scale);
 
       if (accentBar) {
         ctx.fillStyle = accentColor;
-        drawRoundedRect(ctx, -maxBoxW / 2, -stripH / 2 + 6, 6, stripH - 12, 3);
+        drawRoundedRect(ctx, headIsRtl ? maxBoxW / 2 - 6 : -maxBoxW / 2, -stripH / 2 + 6, 6, stripH - 12, 3);
         ctx.fill();
       } else if (style.strokeStyle === "ripped_paper") {
         ctx.rotate(flipSide ? 0.018 : -0.02);
@@ -2774,10 +2808,12 @@ export function renderMotionFrame(
           : style.inkColor;
 
       ctx.fillStyle = textColor;
-      ctx.textAlign = align;
+      const effectiveAlign: CanvasTextAlign =
+        align === "left" ? (headIsRtl ? "right" : "left") : "center";
+      ctx.textAlign = effectiveAlign;
       ctx.textBaseline = "middle";
       applyFont(headFont);
-      const tx = align === "left" ? -maxBoxW / 2 + 18 : 0;
+      const tx = align === "left" ? (headIsRtl ? maxBoxW / 2 - 18 : -maxBoxW / 2 + 18) : 0;
       headLines.forEach((ln, idx) => {
         ctx.fillText(ln, tx, -((headLines.length - 1) * lineH) / 2 + idx * lineH);
       });

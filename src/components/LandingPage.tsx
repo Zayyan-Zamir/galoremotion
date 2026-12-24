@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { BUILTIN_STYLES, createSampleProjects } from "../data/presets";
 import { renderMotionFrame } from "../engine/canvasRenderer";
+import { hasCustomShowcasePreview, renderStyleShowcasePreview } from "../engine/styleShowcasePreview";
 import { SceneItem, VisualStyle } from "../types/motion";
 import { MotionPreviewPlayer } from "./MotionPreviewPlayer";
 
@@ -386,10 +387,16 @@ function LiveDemoCanvas({ style, phaseOffset = 0 }: { style: VisualStyle; phaseO
           ? "kapsul_melayang"
           : "handwritten";
 
+    const loadedImages = new Map<string, HTMLImageElement>();
+    const photoUrls: string[] = [];
+
     const renderFrame = (elapsedSec: number) => {
       const t = elapsedSec + phaseOffset;
+      const showcase = renderStyleShowcasePreview(ctx, 315, 560, style, t);
+      if (showcase.handled) return;
+
       const progress = (t % 4) / 4;
-      renderMotionFrame(ctx, 270, 480, {
+      renderMotionFrame(ctx, 315, 560, {
         scene,
         sceneIndex: 0,
         totalScenes: 3,
@@ -400,13 +407,13 @@ function LiveDemoCanvas({ style, phaseOffset = 0 }: { style: VisualStyle; phaseO
         brandName: "@galoremotion",
         subtitleStyle: demoSub,
         illustration2dEnabled: true,
-        loadedImages: new Map(),
-        photoUrls: [],
+        loadedImages,
+        photoUrls,
       });
     };
 
     if (reducedMotion) {
-      renderFrame(1.8);
+      renderFrame(hasCustomShowcasePreview(style) ? 4.2 : 1.8);
       return;
     }
 
@@ -456,8 +463,8 @@ function LiveDemoCanvas({ style, phaseOffset = 0 }: { style: VisualStyle; phaseO
   return (
     <canvas
       ref={canvasRef}
-      width={270}
-      height={480}
+      width={315}
+      height={560}
       className="block h-full w-full"
       aria-label={`Demo gaya animasi ${style.name}`}
     />
@@ -558,8 +565,8 @@ const CAPABILITIES = [
   },
   {
     icon: Palette,
-    title: "25 gaya animasi",
-    desc: "Dari Modern 3D, Pop Art Sunburst, Krayon, Wayang, sampai Futuristik.",
+    title: `${BUILTIN_STYLES.length} gaya animasi`,
+    desc: "Dari Claymation 2D, Modern 3D, Pop Art, Neon Line, Wayang, sampai Futuristik.",
   },
   {
     icon: Scissors,
@@ -1042,7 +1049,7 @@ export function LandingPage({
                 </li>
                 <li className="flex items-start gap-2">
                   <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#22ff88]" />
-                  <span>Semua 25 gaya animasi bawaan</span>
+                  <span>Semua {BUILTIN_STYLES.length} gaya animasi bawaan</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#22ff88]" />

@@ -36,6 +36,13 @@ import {
 } from "../types/motion";
 import { getJson, postJson } from "../utils/apiClient";
 import {
+  deleteAudioDraft,
+  getMemoryAudioDraft,
+  loadAudioDraftFromIdb,
+  saveAudioDraftToIdb,
+  setMemoryAudioDraft,
+} from "../utils/audioDraftStore";
+import {
   buildOfflineSceneMetaFromNarasi,
   buildScenesFromSrtCues,
   parseSrtOrVtt,
@@ -112,40 +119,230 @@ export function AudioToScenesPanel({
   const srtInputRef = useRef<HTMLInputElement | null>(null);
   const sceneAudioRef = useRef<HTMLAudioElement | null>(null);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const audioBlobRef = useRef<Blob | null>(null);
+  const audioMimeRef = useRef<string>("audio/mpeg");
+  const hydratedProjectIdRef = useRef<string | null>(null);
+
+  const initialDraft = getMemoryAudioDraft(project.id);
+  audioBlobRef.current = initialDraft?.audioBlob ?? null;
+  audioMimeRef.current = initialDraft?.mimeType || "audio/mpeg";
 
   const [isDragging, setIsDragging] = useState(false);
   const [isDecoding, setIsDecoding] = useState(false);
+  const [isRestoringDraft, setIsRestoringDraft] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [progressLabel, setProgressLabel] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [fileName, setFileName] = useState("");
-  const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [fileName, setFileName] = useState(initialDraft?.fileName || "");
+  const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(initialDraft?.audioBuffer ?? null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(initialDraft?.previewUrl ?? null);
   const [previewPlaying, setPreviewPlaying] = useState(false);
-  const [trimStart, setTrimStart] = useState(0);
-  const [trimEnd, setTrimEnd] = useState(0);
+  const [trimStart, setTrimStart] = useState(initialDraft?.trimStart ?? 0);
+  const [trimEnd, setTrimEnd] = useState(initialDraft?.trimEnd ?? 0);
 
-  const [scriptSource, setScriptSource] = useState<ScriptSourceMode>("srt");
-  const [srtFileName, setSrtFileName] = useState("");
-  const [srtRawText, setSrtRawText] = useState("");
-  const [srtCues, setSrtCues] = useState<SrtCue[]>([]);
-  const [srtSliceMode, setSrtSliceMode] = useState<SrtSliceMode>("pace");
-  const [showSrtPaste, setShowSrtPaste] = useState(false);
-  const [useAiPolishForSrt, setUseAiPolishForSrt] = useState(false);
+  const [scriptSource, setScriptSource] = useState<ScriptSourceMode>(initialDraft?.scriptSource || "srt");
+  const [srtFileName, setSrtFileName] = useState(initialDraft?.srtFileName || "");
+  const [srtRawText, setSrtRawText] = useState(initialDraft?.srtRawText || "");
+  const [srtCues, setSrtCues] = useState<SrtCue[]>(() =>
+    initialDraft?.srtRawText ? parseSrtOrVtt(initialDraft.srtRawText) : []
+  );
+  const [srtSliceMode, setSrtSliceMode] = useState<SrtSliceMode>(initialDraft?.srtSliceMode || "pace");
+  const [showSrtPaste, setShowSrtPaste] = useState(initialDraft?.showSrtPaste ?? false);
+  const [useAiPolishForSrt, setUseAiPolishForSrt] = useState(initialDraft?.useAiPolishForSrt ?? false);
 
-  const [pace, setPace] = useState<CutPace>("santai");
-  const [contextNote, setContextNote] = useState("");
-  const [generatedScenes, setGeneratedScenes] = useState<SceneItem[]>([]);
+  const [pace, setPace] = useState<CutPace>(initialDraft?.pace || "santai");
+  const [contextNote, setContextNote] = useState(initialDraft?.contextNote || "");
+  const [generatedScenes, setGeneratedScenes] = useState<SceneItem[]>(() =>
+    project.scenes.filter((s) => s.audioSource === "upload")
+  );
   const [playingSceneId, setPlayingSceneId] = useState<string | null>(null);
 
+  // Restore saved draft when switching projects or reloading the page (without losing audio across tabs!)
+  useEffect(() => {
+    let cancelled = false;
+    const pid = project.id;
+    hydratedProjectIdRef.current = null;
+
+    const cached = getMemoryAudioDraft(pid);
+    if (cached) {
+      audioBlobRef.current = cached.audioBlob;
+      audioMimeRef.current = cached.mimeType || "audio/mpeg";
+      setFileName(cached.fileName);
+      setAudioBuffer(cached.audioBuffer);
+      setPreviewUrl(cached.previewUrl);
+      setTrimStart(cached.trimStart);
+      setTrimEnd(cached.trimEnd);
+      setScriptSource(cached.scriptSource);
+      setSrtFileName(cached.srtFileName);
+      setSrtRawText(cached.srtRawText);
+      setSrtCues(cached.srtRawText ? parseSrtOrVtt(cached.srtRawText) : []);
+      setSrtSliceMode(cached.srtSliceMode);
+      setShowSrtPaste(cached.showSrtPaste);
+      setUseAiPolishForSrt(cached.useAiPolishForSrt);
+      setPace(cached.pace);
+      setContextNote(cached.contextNote);
+      setGeneratedScenes(project.scenes.filter((s) => s.audioSource === "upload"));
+      hydratedProjectIdRef.current = pid;
+      return;
+    }
+
+    setIsRestoringDraft(true);
+    void loadAudioDraftFromIdb(pid)
+      .then(async (saved) => {
+        if (cancelled) return;
+        if (!saved) {
+          audioBlobRef.current = null;
+          setFileName("");
+          setAudioBuffer(null);
+          setPreviewUrl(null);
+          setTrimStart(0);
+          setTrimEnd(0);
+          setSrtFileName("");
+          setSrtRawText("");
+          setSrtCues([]);
+          setGeneratedScenes(project.scenes.filter((s) => s.audioSource === "upload"));
+          hydratedProjectIdRef.current = pid;
+          return;
+        }
+
+        let decoded: AudioBuffer | null = null;
+        let nextUrl: string | null = null;
+        if (saved.audioBlob) {
+          try {
+            decoded = await decodeMediaBlobToAudioBuffer(saved.audioBlob);
+            if (cancelled) return;
+            nextUrl = URL.createObjectURL(saved.audioBlob);
+          } catch {
+            decoded = null;
+            nextUrl = null;
+          }
+        }
+
+        if (cancelled) {
+          if (nextUrl) URL.revokeObjectURL(nextUrl);
+          return;
+        }
+
+        const safeTrimEnd = decoded
+          ? saved.trimEnd > 2 && saved.trimEnd <= decoded.duration + 0.5
+            ? Math.min(decoded.duration, saved.trimEnd)
+            : Math.min(decoded.duration, saved.scriptSource === "srt" ? MAX_SRT_CLIP_SEC : MAX_AI_CLIP_SEC)
+          : 0;
+        const safeTrimStart = decoded
+          ? Math.max(0, Math.min(Math.max(0, safeTrimEnd - 2), saved.trimStart || 0))
+          : 0;
+
+        audioBlobRef.current = decoded ? saved.audioBlob : null;
+        audioMimeRef.current = saved.mimeType || "audio/mpeg";
+        setFileName(decoded ? saved.fileName : "");
+        setAudioBuffer(decoded);
+        setPreviewUrl(nextUrl);
+        setTrimStart(safeTrimStart);
+        setTrimEnd(safeTrimEnd);
+        setScriptSource(saved.scriptSource || "srt");
+        setSrtFileName(saved.srtFileName || "");
+        setSrtRawText(saved.srtRawText || "");
+        setSrtCues(saved.srtRawText ? parseSrtOrVtt(saved.srtRawText) : []);
+        setSrtSliceMode(saved.srtSliceMode || "pace");
+        setShowSrtPaste(Boolean(saved.showSrtPaste));
+        setUseAiPolishForSrt(Boolean(saved.useAiPolishForSrt));
+        setPace(saved.pace || "santai");
+        setContextNote(saved.contextNote || "");
+        setGeneratedScenes(project.scenes.filter((s) => s.audioSource === "upload"));
+
+        setMemoryAudioDraft(pid, {
+          audioBlob: decoded ? saved.audioBlob : null,
+          audioBuffer: decoded,
+          previewUrl: nextUrl,
+          fileName: decoded ? saved.fileName : "",
+          mimeType: saved.mimeType || "audio/mpeg",
+          trimStart: safeTrimStart,
+          trimEnd: safeTrimEnd,
+          scriptSource: saved.scriptSource || "srt",
+          srtFileName: saved.srtFileName || "",
+          srtRawText: saved.srtRawText || "",
+          srtSliceMode: saved.srtSliceMode || "pace",
+          showSrtPaste: Boolean(saved.showSrtPaste),
+          useAiPolishForSrt: Boolean(saved.useAiPolishForSrt),
+          pace: saved.pace || "santai",
+          contextNote: saved.contextNote || "",
+          updatedAt: saved.updatedAt || Date.now(),
+        });
+
+        hydratedProjectIdRef.current = pid;
+      })
+      .finally(() => {
+        if (!cancelled) setIsRestoringDraft(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // Only re-hydrate when switching project IDs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.id]);
+
+  // Pause audio on unmount, but DO NOT revoke cached previewUrl so switching back is instant
   useEffect(() => {
     return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
       sceneAudioRef.current?.pause();
     };
-  }, [previewUrl]);
+  }, []);
+
+  // Auto-save draft changes to instant memory cache + debounced IndexedDB
+  useEffect(() => {
+    if (hydratedProjectIdRef.current !== project.id) return;
+    if (!audioBuffer && !srtRawText.trim() && !contextNote.trim()) return;
+
+    const draftMeta = {
+      fileName,
+      mimeType: audioMimeRef.current || "audio/mpeg",
+      trimStart,
+      trimEnd,
+      scriptSource,
+      srtFileName,
+      srtRawText,
+      srtSliceMode,
+      showSrtPaste,
+      useAiPolishForSrt,
+      pace,
+      contextNote,
+      updatedAt: Date.now(),
+    };
+
+    setMemoryAudioDraft(project.id, {
+      ...draftMeta,
+      audioBlob: audioBlobRef.current,
+      audioBuffer,
+      previewUrl,
+    });
+
+    const timer = window.setTimeout(() => {
+      void saveAudioDraftToIdb(project.id, {
+        ...draftMeta,
+        audioBlob: audioBlobRef.current,
+      });
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    project.id,
+    audioBuffer,
+    previewUrl,
+    fileName,
+    trimStart,
+    trimEnd,
+    scriptSource,
+    srtFileName,
+    srtRawText,
+    srtSliceMode,
+    showSrtPaste,
+    useAiPolishForSrt,
+    pace,
+    contextNote,
+  ]);
 
   const stopAllAudio = () => {
     if (previewAudioRef.current) {
@@ -161,6 +358,7 @@ export function AudioToScenesPanel({
   const handleLoadFile = async (file: File) => {
     stopAllAudio();
     setError(null);
+    setNotice(null);
     setGeneratedScenes([]);
     setIsDecoding(true);
     try {
@@ -168,13 +366,50 @@ export function AudioToScenesPanel({
       if (buffer.duration < 2) {
         throw new Error("Durasi audio terlalu pendek (minimal 2 detik).");
       }
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
       const nextUrl = URL.createObjectURL(file);
+      const nextTrimEnd = Math.min(
+        buffer.duration,
+        scriptSource === "srt" ? MAX_SRT_CLIP_SEC : MAX_AI_CLIP_SEC
+      );
+
+      audioBlobRef.current = file;
+      audioMimeRef.current = file.type || "audio/mpeg";
       setPreviewUrl(nextUrl);
       setAudioBuffer(buffer);
       setFileName(file.name);
       setTrimStart(0);
-      setTrimEnd(Math.min(buffer.duration, scriptSource === "srt" ? MAX_SRT_CLIP_SEC : MAX_AI_CLIP_SEC));
+      setTrimEnd(nextTrimEnd);
+
+      const draftData = {
+        fileName: file.name,
+        mimeType: file.type || "audio/mpeg",
+        trimStart: 0,
+        trimEnd: nextTrimEnd,
+        scriptSource,
+        srtFileName,
+        srtRawText,
+        srtSliceMode,
+        showSrtPaste,
+        useAiPolishForSrt,
+        pace,
+        contextNote,
+        updatedAt: Date.now(),
+      };
+      setMemoryAudioDraft(
+        project.id,
+        {
+          ...draftData,
+          audioBlob: file,
+          audioBuffer: buffer,
+          previewUrl: nextUrl,
+        },
+        { revokePreviousUrl: true }
+      );
+      hydratedProjectIdRef.current = project.id;
+      void saveAudioDraftToIdb(project.id, {
+        ...draftData,
+        audioBlob: file,
+      });
     } catch (err) {
       setAudioBuffer(null);
       setFileName("");
@@ -634,14 +869,19 @@ export function AudioToScenesPanel({
             type="button"
             onClick={() => {
               stopAllAudio();
+              audioBlobRef.current = null;
               setAudioBuffer(null);
+              setPreviewUrl(null);
               setFileName("");
+              setTrimStart(0);
+              setTrimEnd(0);
+              setSrtFileName("");
+              setSrtRawText("");
+              setSrtCues([]);
               setGeneratedScenes([]);
               setError(null);
-              if (previewUrl) {
-                URL.revokeObjectURL(previewUrl);
-                setPreviewUrl(null);
-              }
+              setNotice(null);
+              void deleteAudioDraft(project.id);
             }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#141c31] px-3 py-1.5 text-xs font-bold text-[#cbd5e1] transition hover:border-[#00f0ff] hover:text-[#00f0ff]"
           >
@@ -675,10 +915,12 @@ export function AudioToScenesPanel({
               : "border-[#00f0ff]/40 bg-[#070912] hover:border-[#00f0ff] hover:bg-[#0c162b]"
           }`}
         >
-          {isDecoding ? (
+          {isDecoding || isRestoringDraft ? (
             <>
               <Loader2 className="h-8 w-8 animate-spin text-[#00f0ff]" />
-              <p className="mt-3 text-sm font-extrabold text-[#f1f5f9]">Membaca file audio...</p>
+              <p className="mt-3 text-sm font-extrabold text-[#f1f5f9]">
+                {isRestoringDraft ? "Memulihkan audio tersimpan..." : "Membaca file audio..."}
+              </p>
             </>
           ) : (
             <>
@@ -896,6 +1138,7 @@ export function AudioToScenesPanel({
               {showSrtPaste && (
                 <textarea
                   rows={5}
+                  dir="auto"
                   value={srtRawText}
                   onChange={(e) => applySrtText(e.target.value, "Teks .SRT tempel")}
                   placeholder={`Contoh format .SRT:\n1\n00:00:00,000 --> 00:00:04,200\nAssalamualaikum, kadang kita lupa bersyukur.\n\n2\n00:00:04,300 --> 00:00:08,500\nPadahal nikmat kecil itu justru menenangkan hati.`}
@@ -1138,6 +1381,7 @@ export function AudioToScenesPanel({
                     </span>
                     <input
                       type="text"
+                      dir="auto"
                       value={sc.headline}
                       onChange={(e) => updateGeneratedScene(sc.id, { headline: e.target.value })}
                       className="min-w-0 flex-1 bg-transparent text-xs font-extrabold text-[#f1f5f9] focus:outline-none"
@@ -1158,6 +1402,7 @@ export function AudioToScenesPanel({
                 </div>
                 <textarea
                   rows={2}
+                  dir="auto"
                   value={sc.narasi}
                   onChange={(e) => updateGeneratedScene(sc.id, { narasi: e.target.value })}
                   className="w-full resize-none rounded-lg border border-white/10 bg-[#0c1120] px-2.5 py-1.5 text-xs leading-relaxed text-[#cbd5e1] focus:border-[#00f0ff] focus:outline-none"
