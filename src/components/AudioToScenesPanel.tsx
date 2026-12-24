@@ -1267,7 +1267,7 @@ export function AudioToScenesPanel({
                   }`}
                 >
                   <p className="text-[11px] font-extrabold">Gabung sesuai Ritme</p>
-                  <p className="text-[10px] opacity-80">Baris pendek digabung rapi</p>
+                  <p className="text-[10px] opacity-80">Arab &amp; Latin otomatis dipisah</p>
                 </button>
                 <button
                   type="button"

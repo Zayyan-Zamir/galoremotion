@@ -101,6 +101,7 @@ export function parseSrtOrVtt(rawContent: string): SrtCue[] {
   return cues.map((c, idx) => ({ ...c, index: idx + 1 }));
 }
 
+const ARABIC_CHAR_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 const ARABIC_CHAR_GLOBAL_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/g;
 const LATIN_CHAR_GLOBAL_RE = /[A-Za-zÀ-ÖØ-öø-ÿ]/g;
 
@@ -110,6 +111,57 @@ function isDominantArabic(text: string): boolean {
   const latMatches = text.match(LATIN_CHAR_GLOBAL_RE);
   const latCount = latMatches ? latMatches.length : 0;
   return arMatches.length >= latCount;
+}
+
+function getWordScriptType(word: string): "ar" | "lat" | "neutral" {
+  const hasAr = ARABIC_CHAR_RE.test(word);
+  const hasLat = /[A-Za-zÀ-ÖØ-öø-ÿ]/.test(word);
+  if (hasAr && !hasLat) return "ar";
+  if (hasLat && !hasAr) return "lat";
+  if (hasAr && hasLat) return isDominantArabic(word) ? "ar" : "lat";
+  return "neutral";
+}
+
+function splitMixedScriptCue(cue: { startSec: number; endSec: number; text: string }): Array<{
+  startSec: number;
+  endSec: number;
+  text: string;
+}> {
+  const words = cue.text.split(/\s+/).filter(Boolean);
+  if (words.length < 2) return [cue];
+  const parts: { words: string[]; script: "ar" | "lat" }[] = [];
+  let cur: string[] = [];
+  let curScript: "ar" | "lat" | null = null;
+
+  for (const w of words) {
+    const ws = getWordScriptType(w);
+    if (ws !== "neutral" && curScript !== null && ws !== curScript && cur.length > 0) {
+      parts.push({ words: cur, script: curScript });
+      cur = [];
+      curScript = null;
+    }
+    cur.push(w);
+    if (ws !== "neutral" && curScript === null) curScript = ws;
+  }
+  if (cur.length > 0) parts.push({ words: cur, script: curScript || "lat" });
+
+  // Only split if there is genuinely more than 1 script run
+  if (parts.length <= 1) return [cue];
+
+  const dur = Math.max(0.2, cue.endSec - cue.startSec);
+  const totalWords = Math.max(1, words.length);
+  let cursor = cue.startSec;
+  return parts.map((p, idx) => {
+    const isLast = idx === parts.length - 1;
+    const partDur = isLast ? cue.endSec - cursor : (dur * p.words.length) / totalWords;
+    const seg = {
+      startSec: cursor,
+      endSec: isLast ? cue.endSec : Math.min(cue.endSec, cursor + partDur),
+      text: p.words.join(" ").trim(),
+    };
+    cursor = seg.endSec;
+    return seg;
+  });
 }
 
 /**
@@ -127,7 +179,7 @@ export function buildScenesFromSrtCues(
 ): GroupedSrtSegment[] {
   const totalDur = Math.max(0.5, trimEnd - trimStart);
 
-  // Filter cues overlapping the trimmed window & clamp cleanly
+  // Filter cues overlapping the trimmed window & split any mixed Arabic+Latin single cue
   const clipped = cues
     .filter((c) => c.endSec > trimStart + 0.05 && c.startSec < trimEnd - 0.05)
     .map((c) => ({
@@ -135,7 +187,8 @@ export function buildScenesFromSrtCues(
       endSec: Math.min(totalDur, c.endSec - trimStart),
       text: c.text.trim(),
     }))
-    .filter((c) => c.endSec > c.startSec + 0.05 && c.text.length > 0);
+    .filter((c) => c.endSec > c.startSec + 0.05 && c.text.length > 0)
+    .flatMap((c) => splitMixedScriptCue(c));
 
   if (clipped.length === 0) return [];
 
