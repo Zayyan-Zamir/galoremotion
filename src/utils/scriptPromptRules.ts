@@ -84,18 +84,22 @@ export const GOAL_SCRIPT_PROFILES: Record<GaloreGoalKey, GoalScriptProfile> = {
 };
 
 export const CONVERSATIONAL_CRAFT_RULES = [
-  "Tulis narasi seolah sedang NGOBROL LANGSUNG ke teman, bukan membacakan poster kata mutiara. Rangkai dulu sebagai satu monolog utuh yang mengalir di kepala, baru potong per scene di jeda napas alami (potongan kalimat boleh bersambung ke scene berikutnya).",
-  "Pakai kosakata lisan natural yang sopan dan akrab: boleh pakai 'kamu', 'gak', 'udah', 'aja', 'kok', 'sih', 'tuh', 'kan', 'jujur', 'padahal', serta kata sambung alami antar-scene ('karena', 'tapi', 'padahal', 'terus', 'makanya', 'jadi').",
-  "Bahasa WAJIB sederhana dan langsung dipahami anak SMP hingga orang tua sekali dengar. DILARANG pakai kata tinggi/serapan/akademis ('esensi', 'eksistensi', 'paradigma', 'manifestasi', 'resiliensi', 'validasi', 'ekspektasi', 'transformasi', 'signifikan', 'fundamental', 'kontemplasi', 'hakikat', 'entitas', 'persepsi', 'narasi', 'fase', 'momentum', 'versi terbaik', 'potensi', 'makna hidup') maupun kata buku kaku ('adalah', 'merupakan', 'oleh karena itu', 'sesungguhnya', 'dirimu').",
-  "Satu kalimat satu maksud, pendek, susunan Subjek-Predikat-Objek. Jika ada bacaan doa/ayat asing, tulis bacaan Latin di 'narasi' agar terbaca narator dengan fasih.",
+  "Tulis narasi seperti orang beneran lagi NGOBROL SANTAI atau curhat ke teman dekat — BUKAN membaca artikel blog, pidato, atau teks AI. Rangkai dulu sebagai satu monolog utuh di kepala, baru potong per scene di jeda napas alami (kalimat boleh bersambung ke scene berikutnya).",
+  "Pakai kosakata lisan sehari-hari yang akrab & membumi: 'kamu' (atau 'kita'/'aku' bila pas), 'gak', 'udah', 'aja', 'kok', 'sih', 'tuh', 'kan', 'jujur', 'padahal', 'ujung-ujungnya', 'kebiasaan', 'nyesel', plus kata sambung natural ('tapi', 'terus', 'makanya', 'nah', 'soalnya', 'eh').",
+  "MASUKKAN detail kehidupan sehari-hari yang langsung kebayang biar terasa relate (mis. alarm HP bunyi 5 kali, scroll HP sampai jam 1 malam, kopi dingin di meja, saldo tinggal receh tanggal tua, grup WhatsApp sepi, antre di kasir minimarket, baru niat mau mulai tapi malah rebahan).",
+  "Variasikan panjang kalimat biar ritmenya hidup — jangan seragam semua! Selipkan sesekali kalimat pendek celetukan (3–5 kata, mis. 'Pernah kan?' / 'Padahal simpel.' / 'Nah, ini dia.') di sela kalimat mengalir (8–14 kata).",
+  "Boleh terdengar jujur & apa adanya (seperti orang yang juga pernah ngalamin), hindari nada menggurui atau sok bijak seperti motivator seminar.",
+  "BLACKLIST KATA & POLA 'AI BANGET' (WAJIB DIHINDARI): 'Di era digital', 'Di zaman sekarang', 'Pernahkah kamu', 'Tahukah kamu', 'Mari kita simak', 'Yuk kita bahas', 'Pada dasarnya', 'Sejatinya', 'Pada akhirnya', 'Kesimpulannya', 'Intinya adalah', 'Kuncinya adalah', 'Yang perlu diingat', 'Lebih dari sekadar', 'Bukan hanya X, tapi juga Y', 'Menariknya,', 'Hebatnya,', 'Jangan salah,', 'Seringkali kita', 'Dalam kehidupan sehari-hari', 'langkah kecil menuju', 'versi terbaik', 'mindset', 'signifikan', 'fundamental', 'transformasi', 'ekspektasi', 'validasi', 'resiliensi', 'esensi', 'paradigma', 'manifestasi', 'kontemplasi', 'hakikat', 'persepsi', 'momentum', 'potensi', 'adalah', 'merupakan', 'oleh karena itu', 'sesungguhnya', 'dirimu'.",
+  "CONTOH PERBANDINGAN — KAKU/AI (SALAH): 'Seringkali kita menunda pekerjaan karena ekspektasi kesempurnaan. Kuncinya adalah mulai dari langkah kecil menuju versi terbaik dirimu.' -> NATURAL/MANUSIA (BENAR): 'Niatnya jam delapan udah mulai kerja. Eh, malah keasyikan benerin meja sampai jam sepuluh. Padahal ya tinggal buka file-nya dulu, lima menit aja.'",
+  "Satu kalimat satu maksud. Jika ada bacaan doa/ayat asing, tulis bacaan Latin di 'narasi' agar terbaca narator dengan fasih (atau huruf Arab jika diminta user).",
 ];
 
 export const RETENTION_STRUCTURE_RULES = [
-  "Hook (Scene 1): maksimal ~10-12 kata, langsung sebut topik + taruhan nyata buat penonton (apa yang didapat atau terlewat), dengan aksi visual yang langsung bergerak.",
-  "Lock-in (Scene 2, atau gabung di Scene 1 jika <= 4 scene): pertegas janji hook dan beri alasan kuat kenapa penonton perlu menyimak sampai habis (bukti singkat, 'ada N langkah/fakta', atau taruhan tokoh).",
-  "Urutan klimaks: untuk daftar fakta/poin yang urutannya bebas, taruh poin terkuat KEDUA di awal dan simpan yang PALING kuat mendekati akhir. Untuk tutorial berurutan atau cerita, tetap ikuti alur logisnya.",
-  "Rehook alami (1-3 kali di titik peralihan penting, bukan tiap scene): sisipkan kalimat jembatan penasaran seperti 'tapi justru di sini masalahnya,' atau 'dan bagian terakhir ini paling sering kelewat:'.",
-  "Penutup (Scene terakhir): rangkuman satu kalimat + ajakan/CTA dari kreator yang menyatu alami dengan isi, dengan durasi cukup leluasa (>= 2,5 detik).",
+  "Hook (Scene 1): maksimal ~10-12 kata, langsung lempar kejadian nyata atau pertanyaan akrab yang bikin penonton mikir 'loh, ini gue banget!' — jangan dibuka dengan salam atau definisi.",
+  "Lock-in (Scene 2, atau gabung di Scene 1 jika <= 4 scene): lanjutin obrolan dengan alasan santai kenapa ini relate dan worth disimak sampai habis (pengalaman nyata, perbandingan lucu, atau detail tak terduga).",
+  "Urutan klimaks: untuk daftar fakta/poin yang urutannya bebas, taruh poin terkuat KEDUA di awal dan simpan yang PALING ngena mendekati akhir. Untuk tutorial berurutan atau cerita, tetap ikuti alur logisnya.",
+  "Rehook alami (1-3 kali di titik peralihan penting, bukan tiap scene): pakai jembatan ngobrol santai seperti 'nah, lucunya di sini,' / 'tapi coba deh perhatiin,' / 'dan bagian terakhir ini yang paling sering kejadian.'",
+  "Penutup (Scene terakhir): tutup seperti ngobrol selesai — 1 kalimat santai yang nempel + ajakan manusiawi (hindari 'Jangan lupa simpan & bagikan untuk inspirasi lainnya!'), durasi minimal 2,5 detik.",
 ];
 
 export interface ScriptPromptOptions {

@@ -162,7 +162,7 @@ ${systemInstruction}
 ## Tugas
 ${promptBody}
 
-PENTING: Balas HANYA dengan satu blok kode \`\`\`json valid persis seperti format berikut (tanpa penjelasan atau teks tambahan di luar blok JSON):
+PENTING: Pastikan semua "narasi" dibaca terdengar seperti orang beneran cerita santai (bukan gaya AI/buku/artikel motivasi, ada detail keseharian yang relate). Balas HANYA dengan satu blok kode \`\`\`json valid persis seperti format berikut (tanpa penjelasan atau teks tambahan di luar blok JSON):
 \`\`\`json
 {
 ${artDirSnippet}  "seo": {
@@ -176,7 +176,7 @@ ${artDirSnippet}  "seo": {
     {
       "id": "sc-1",
       "headline": "Teks besar di layar (2-5 kata)",
-      "narasi": "Kalimat ucapan narator yang natural dan menyambung",
+      "narasi": "Kalimat ngobrol natural yang relate sehari-hari & nyambung antar scene",
       "emphasis": "kata",
       "camera": "push",
       "visualAction": "Deskripsi 1 kalimat benda nyata & gerakannya (tanpa manusia/wajah)",

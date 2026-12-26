@@ -169,10 +169,10 @@ export function buildDurationPacingGuide(durationPreset: string, sceneCount: num
 }
 
 export const SIMPLE_LANGUAGE_RULES = [
-  "Bahasa Indonesia obrolan sehari-hari yang natural, tidak kaku, tidak alay, dan langsung dipahami sekali dengar (anak SMP sampai orang tua mengerti).",
-  'DILARANG memakai kata serapan tinggi atau istilah kaku: "esensi", "eksistensi", "paradigma", "manifestasi", "resiliensi", "validasi", "ekspektasi", "transformasi", "signifikan", "fundamental", "kontemplasi", "hakikat", "entitas", "persepsi", "narasi", "fase", "momentum", "versi terbaik", "potensi", "makna hidup". Ganti dengan kata sehari-hari (mis. "harapan", "pengakuan", "terus-terusan", "perubahan").',
-  'DILARANG kalimat puitis atau berbunga-bunga ("jiwa yang lelah", "langkah kecil menuju cahaya"). Gunakan kalimat pendek Susunan Subjek-Predikat-Objek, satu kalimat satu maksud.',
-  'Hook pembuka ("hook") wajib menghentikan scroll dalam 1 detik pertama: spesifik dan konkret (angka, waktu, benda nyata, atau peran orang dekat), buka celah rasa penasaran tanpa membocorkan akhir atau menulis kata kosong ("Wajib Tonton", "Viral", "Bikin Nangis", "Kisah Inspiratif", tanda seru berderet, atau emoji).',
+  "Bahasa Indonesia obrolan sehari-hari yang natural, jujur, tidak kaku, tidak alay, dan langsung terasa relate kayak kejadian nyata (anak SMP sampai orang tua mengerti sekali dengar).",
+  'DILARANG memakai kata & pola "AI banget": "Di era digital", "Di zaman sekarang", "Pernahkah kamu", "Tahukah kamu", "Mari kita simak", "Pada dasarnya", "Sejatinya", "Lebih dari sekadar", "Bukan hanya X tapi juga Y", "esensi", "eksistensi", "paradigma", "manifestasi", "resiliensi", "validasi", "ekspektasi", "transformasi", "signifikan", "fundamental", "kontemplasi", "hakikat", "entitas", "persepsi", "narasi", "fase", "momentum", "versi terbaik", "potensi", "makna hidup", "adalah", "merupakan", "dirimu". Ganti dengan kata sehari-hari.',
+  'DILARANG kalimat puitis, menggurui, atau berbunga-bunga ("jiwa yang lelah", "langkah kecil menuju cahaya"). Gunakan situasi harian nyata yang kebayang (jam bangun pagi, tanggal tua, scroll HP malam, kopi dingin, antre kasir, chat belum dibalas).',
+  'Hook pembuka ("hook") wajib terdengar seperti obrolan spontan manusia yang menghentikan scroll dalam 1 detik pertama: spesifik dan konkret (angka, jam, benda nyata, atau kebiasaan sehari-hari), tanpa clickbait kosong ("Wajib Tonton", "Viral", "Bikin Nangis", "Kisah Inspiratif", tanda seru berderet, atau emoji).',
   'Field "visualStyle" ditulis singkat dan lengkap dengan rumus: [gaya visual] + [pencahayaan/suasana] + [palet warna] + [komposisi] + [objek/adegan utama]. Bila ada figur manusia, wajib faceless (tanpa wajah/ekspresi).',
 ];
 
