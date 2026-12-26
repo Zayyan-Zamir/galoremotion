@@ -1421,12 +1421,87 @@ function drawSpeakerBadge(
   ctx.restore();
 }
 
+function getSpeakerAccentColor(name: string): string {
+  const palette = ["#38BDF8", "#F472B6", "#FACC15", "#34D399", "#FB923C", "#A78BFA", "#2DD4BF"];
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash * 31 + name.charCodeAt(i)) | 0;
+  }
+  return palette[Math.abs(hash) % palette.length];
+}
+
+function drawCharacterSpeakerPill(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  data: RenderContextData
+) {
+  if (data.hideChrome || data.subtitleStyle === "off") return;
+  const rawSpeaker = typeof data.scene?.speakerName === "string" ? data.scene.speakerName.trim() : "";
+  if (!rawSpeaker) return;
+
+  const minDim = Math.min(w, h);
+  const pos = data.subtitlePosition || "bottom";
+  const isTop = pos.startsWith("top");
+  const isCenterY = pos.startsWith("center");
+  const isLeft = pos.endsWith("_left");
+  const isRight = pos.endsWith("_right");
+  const hasPersistentBadge = Boolean(typeof data.speakerLabel === "string" && data.speakerLabel.trim());
+  const subScale = Math.max(0.7, Math.min(1.4, data.subtitleScale ?? 1));
+  const subCenterY = isTop ? h * 0.14 : isCenterY ? h * 0.5 : hasPersistentBadge ? h * 0.822 : h * 0.875;
+
+  const fontSize = Math.max(12, Math.round(minDim * 0.028));
+  const displayName = rawSpeaker.toUpperCase();
+  const color = getSpeakerAccentColor(rawSpeaker.toLowerCase());
+
+  ctx.save();
+  ctx.font = `900 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+  ctx.textBaseline = "middle";
+  const textW = ctx.measureText(displayName).width;
+  const padX = Math.max(12, Math.round(fontSize * 0.78));
+  const padY = Math.max(5, Math.round(fontSize * 0.34));
+  const dotR = Math.max(3.5, fontSize * 0.24);
+  const gap = Math.max(6, fontSize * 0.42);
+  const pillW = textW + padX * 2 + dotR * 2 + gap;
+  const pillH = fontSize + padY * 2;
+
+  const offsetAbove = Math.max(36, Math.round(minDim * 0.068 * subScale));
+  const pillCenterY = isTop
+    ? Math.max(pillH / 2 + 10, subCenterY - Math.round(minDim * 0.056 * subScale))
+    : Math.max(pillH / 2 + 10, subCenterY - offsetAbove);
+  const pillX = isLeft
+    ? w * 0.08
+    : isRight
+      ? w * 0.92 - pillW
+      : w / 2 - pillW / 2;
+  const pillY = pillCenterY - pillH / 2;
+
+  ctx.fillStyle = "rgba(8, 12, 24, 0.88)";
+  drawRoundedRect(ctx, pillX, pillY, pillW, pillH, pillH / 2);
+  ctx.fill();
+
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(pillX + padX + dotR, pillCenterY, dotR, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "#F8FAFC";
+  ctx.textAlign = "left";
+  ctx.fillText(displayName, pillX + padX + dotR * 2 + gap, pillCenterY + 0.5);
+  ctx.restore();
+}
+
 function drawSubtitles(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
   data: RenderContextData
 ) {
+  drawCharacterSpeakerPill(ctx, w, h, data);
   const subBottomY = renderSubtitleBody(ctx, w, h, data);
   drawSpeakerBadge(ctx, w, h, data, subBottomY);
 }

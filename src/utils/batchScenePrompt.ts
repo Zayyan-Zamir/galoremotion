@@ -252,7 +252,8 @@ Kamu art director-nya: pilih pendekatan komposisi, pencahayaan, kedalaman panggu
 - Gerak: pop, tick, click, tap, thud, boing, swish, whoosh, boom, rise, ding, sparkle.
 - Benda: coin, cash, type, shutter, heart, tock, rocket, notify, drop, paper, chalk, beep, blip, laser, step, pageflip, bubble, snap, clap.
 - Hentakan: impact, kick, braam, swipe, whip, glitch, stamp, slide, scratch, buzzer, correct, tada, magic.
-- Suasana/Kejadian nyata: hujan, hujan_deras, angin, keramaian, ombak, api, petir, pintu, ketuk, alarm, kaca_pecah, ketik, ledakan.
+- Viral & Komedi (cocok buat Short Movie / sitkom!): vine_boom, bruh, bonk, record_scratch, dramatic_sting, sad_trombone, rimshot, airhorn, slap, pan_hit, slip_whistle, gasp, sus_sting, anime_wow, door_slam, wa_notif, phone_vibrate, drumroll, awkward_cough, crowd_gasp, fail_horn, level_up, beep_censor, sip_slurp, kentut, jangkrik, tawa.
+- Suasana/Kejadian nyata: hujan, hujan_deras, angin, keramaian, ombak, api, petir, pintu, ketuk, alarm, telepon, klakson, rem, kaca_pecah, ketik, ledakan.
 
 ## Helper dari engine
 \`s.rand(i)\`, \`s.spring(startSec, "smooth"|"snappy"|"bouncy"|"heavy")\`, \`s.keys([[detik, nilai], ...], mode)\`, \`s.ease.in/out/inOut/back/elastic/outExpo(x)\`, \`s.lerp(a, b, k)\`, \`s.clamp(x, a, b)\`, \`s.wave(freq, amp, phase)\`, \`s.palette\`, \`s.char(x, y, height, pose, { facing })\` (bila karakter dipilih di Tab Ide), \`s.blocky(opts)\` (khusus renderer 3D Three.js pada gaya 3D Blocky Story).`;
@@ -430,13 +431,16 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
         sc.characterPose && sc.characterPose !== "auto"
           ? `\n- Pose wajib karakter untuk scene ini: "${sc.characterPose}"`
           : "";
+      const speakerLine = sc.speakerName?.trim()
+        ? `\n- Tokoh pembicara scene ini: "${sc.speakerName.trim()}"${isBlockyStoryStyle ? " (WAJIB arahkan `speakingActorIndex` ke aktor ini agar bibirnya bergerak berbicara & reaksi tokoh lain selaras!)" : ""}`
+        : "";
       return `### SCENE ${num}
 - Teks narasi (diucapkan & tampil sebagai subtitle): "${(sc.narasi || sc.headline || "").trim()}"
 - Ide visual: ${visualIdea}
 - Kata kunci sorot (emphasis): ${sc.emphasis || "(pilih kata terpenting di kalimat)"}
 - Tema latar: ${moodLabel}
 - Durasi: ${dur} detik (gerakan mengisi seluruh durasi ini)
-- Waktu kata diucapkan (detik dari awal scene): ${timingLine}${poseLine}${revLine}`;
+- Waktu kata diucapkan (detik dari awal scene): ${timingLine}${speakerLine}${poseLine}${revLine}`;
     })
     .join("\n\n");
 

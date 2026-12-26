@@ -9,6 +9,7 @@ import {
   VideoIdea,
   VideoSeoMetadata,
   VisualStyle,
+  VoiceName,
 } from "../types/motion";
 import { resolveCharacterSpec } from "../data/presets";
 import { buildCategoryIdeaInstructions } from "./ideaPromptRules";
@@ -176,6 +177,8 @@ ${artDirSnippet}  "seo": {
     {
       "id": "sc-1",
       "headline": "Teks besar di layar (2-5 kata)",
+      "speakerName": "",
+      "speakerVoice": "",
       "narasi": "Kalimat ngobrol natural yang relate sehari-hari & nyambung antar scene",
       "emphasis": "kata",
       "camera": "push",
@@ -354,6 +357,22 @@ export function parseScriptBundleResponse(rawText: string): {
     const visualAction = String(obj.visualAction || obj.visual || "").trim();
     const rawCam = String(obj.camera || "auto").toLowerCase().trim() as CameraMotion;
     const camera: CameraMotion = VALID_CAMERAS.has(rawCam) ? rawCam : "auto";
+    const speakerName = String(obj.speakerName || obj.speaker || obj.tokoh || "").trim();
+    const rawSpeakerVoice = String(obj.speakerVoice || obj.voice || "").trim();
+    const VALID_VOICES: VoiceName[] = [
+      "Zubenelgenubi",
+      "Kore",
+      "Aoede",
+      "Leda",
+      "Orus",
+      "Puck",
+      "Charon",
+      "Fenrir",
+      "Zephyr",
+    ];
+    const speakerVoice = VALID_VOICES.find(
+      (v) => v.toLowerCase() === rawSpeakerVoice.toLowerCase()
+    );
 
     return {
       id: String(obj.id || `sc-${Date.now()}-${idx}`),
@@ -362,6 +381,8 @@ export function parseScriptBundleResponse(rawText: string): {
       visualCue: sanitizeRelayCue(String(obj.visualCue || ""), motionPreset),
       ...(visualAction ? { visualAction } : {}),
       ...(emphasis ? { emphasis } : {}),
+      ...(speakerName ? { speakerName } : {}),
+      ...(speakerVoice ? { speakerVoice } : {}),
       camera,
       motionPreset,
       illustration2d,

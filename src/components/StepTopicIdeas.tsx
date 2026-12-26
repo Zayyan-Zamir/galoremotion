@@ -78,9 +78,14 @@ const MOTION_QUICK_TOPICS = [
 
 const SHORT_MOVIE_QUICK_TOPICS = [
   {
-    label: "Kisah catatan kotak makan",
-    topic: "Kisah seorang ayah yang selalu menaruh catatan kecil di kotak bekal anaknya sampai ada kejutan tak terduga",
-    goal: "Storytelling & Cerita Pendek",
+    label: "Paket COD nyasar ke Bapak",
+    topic: "Drama rumah tangga lucu saat paket COD belanjaan online Raka dibuka duluan sama Ibu dan Bapak di ruang tamu",
+    goal: "Short Movie Komedi Harian (Multi-Tokoh)",
+  },
+  {
+    label: "Salah kirim chat grup keluarga",
+    topic: "Anak kos panik karena salah kirim curhatan tanggal tua ke grup keluarga, langsung ditodong Ibu, Bapak, dan Kakak",
+    goal: "Short Movie Komedi Harian (Multi-Tokoh)",
   },
   {
     label: "Misteri kamar kos lantai 3",
@@ -88,13 +93,8 @@ const SHORT_MOVIE_QUICK_TOPICS = [
     goal: "Short Movie 2D Clay (Faceless)",
   },
   {
-    label: "Perjalanan merantau anak desa",
-    topic: "Perjuangan pemuda desa merantau ke ibukota dengan bekal doa ibu dan tekad pantang menyerah",
-    goal: "Short Movie 2D Clay (Faceless)",
-  },
-  {
-    label: "Sahabat lama tak sengaja bertemu",
-    topic: "Pertemuan tak sengaja dua sahabat masa kecil di stasiun kereta setelah 10 tahun terpisah",
+    label: "Kisah catatan kotak makan",
+    topic: "Kisah seorang ayah yang selalu menaruh catatan kecil di kotak bekal anaknya sampai ada kejutan tak terduga",
     goal: "Storytelling & Cerita Pendek",
   },
 ];
@@ -107,6 +107,7 @@ const MOTION_GOALS = [
 ];
 
 const SHORT_MOVIE_GOALS = [
+  "Short Movie Komedi Harian (Multi-Tokoh)",
   "Short Movie 2D Clay (Faceless)",
   "Storytelling & Cerita Pendek",
 ];
@@ -489,7 +490,7 @@ export function StepTopicIdeas({
                       onClick={() => {
                         onUpdateProject({
                           contentType: "short_movie",
-                          goal: "Short Movie 2D Clay (Faceless)",
+                          goal: "Short Movie Komedi Harian (Multi-Tokoh)",
                         });
                       }}
                       className={`flex min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-center text-[11px] font-extrabold leading-tight transition sm:gap-2 sm:px-3 sm:py-2.5 sm:text-xs ${

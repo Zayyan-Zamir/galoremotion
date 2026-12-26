@@ -845,9 +845,10 @@ ${humanized}
   };
 
   const generateVoiceForScene = async (scene: SceneItem): Promise<{ scene: SceneItem; res: TtsApiResponse }> => {
+    const effectiveVoice = scene.speakerVoice || project.voiceName;
     const data = await requestTtsWithCloneSupport({
       text: scene.narasi,
-      voiceName: project.voiceName,
+      voiceName: effectiveVoice,
       speakingStyle: project.speakingStyle,
       ttsMode,
       chatterboxPreset,
@@ -1106,23 +1107,36 @@ ${humanized}
         return;
       }
 
-      // Process in safe chunks (3 scenes/batch for Chatterbox, 12 scenes/batch for Gemini/Edge)
+      // Process in safe chunks grouped by effective speaker voice (so multi-character dialogue keeps distinct voices!)
       const CHUNK_SIZE = ttsMode === "chatterbox" ? 3 : 12;
+      const chunks: { voice: VoiceName; scenes: SceneItem[] }[] = [];
+      for (const sc of targetScenes) {
+        const scVoice: VoiceName = sc.speakerVoice || project.voiceName;
+        const last = chunks[chunks.length - 1];
+        if (last && last.voice === scVoice && last.scenes.length < CHUNK_SIZE) {
+          last.scenes.push(sc);
+        } else {
+          chunks.push({ voice: scVoice, scenes: [sc] });
+        }
+      }
+
       let latestScenes = [...project.scenes];
       let lastRes: TtsApiResponse | null = null;
-      const totalChunks = Math.ceil(targetScenes.length / CHUNK_SIZE);
+      const totalChunks = chunks.length;
 
       for (let c = 0; c < totalChunks; c++) {
-        const chunk = targetScenes.slice(c * CHUNK_SIZE, (c + 1) * CHUNK_SIZE);
+        const chunkGroup = chunks[c];
+        const chunk = chunkGroup.scenes;
+        const chunkVoice = chunkGroup.voice;
         if (totalChunks > 1) {
           setVoiceNotice(
-            `Membuat suara narator ${
+            `Membuat suara ${chunkVoice} ${
               ttsMode === "chatterbox"
-                ? "Chatterbox Indonesia"
+                ? "(Chatterbox)"
                 : ttsMode === "elevenlabs"
-                  ? "ElevenLabs AI"
-                  : "AI"
-            } (bagian ${c + 1}/${totalChunks}, ${chunk.length} scene)...`
+                  ? "(ElevenLabs)"
+                  : "(AI)"
+            } · bagian ${c + 1}/${totalChunks} (${chunk.length} scene)...`
           );
         }
 
@@ -1138,7 +1152,7 @@ ${humanized}
         const combinedText = chunk.map((s) => s.narasi.trim()).join(" ... ");
         const res = await requestTtsWithCloneSupport({
           text: combinedText,
-          voiceName: project.voiceName,
+          voiceName: chunkVoice,
           speakingStyle: project.speakingStyle,
           ttsMode,
           chatterboxPreset,
@@ -2209,6 +2223,38 @@ ${humanized}
                 </div>
 
                 <div className="mt-3 space-y-3">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#070912] px-3 py-1.5 text-[11px] font-bold text-[#94a3b8]">
+                      <span className="shrink-0">Pembicara</span>
+                      <input
+                        type="text"
+                        value={scene.speakerName || ""}
+                        onChange={(e) => updateScene(scene.id, { speakerName: e.target.value })}
+                        placeholder="Opsional (mis. Raka, Ibu)"
+                        className="min-w-0 flex-1 bg-transparent text-xs font-extrabold text-[#f1f5f9] placeholder:text-[#64748b] focus:outline-none"
+                      />
+                    </label>
+                    <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#070912] px-3 py-1.5 text-[11px] font-bold text-[#94a3b8]">
+                      <span className="shrink-0">Suara</span>
+                      <select
+                        value={scene.speakerVoice || ""}
+                        onChange={(e) =>
+                          updateScene(scene.id, {
+                            speakerVoice: (e.target.value || undefined) as VoiceName | undefined,
+                          })
+                        }
+                        className="min-w-0 flex-1 bg-[#070912] text-xs font-extrabold text-[#00f0ff] focus:outline-none"
+                      >
+                        <option value="">Default ({project.voiceName})</option>
+                        {VOICE_OPTIONS.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[10px] font-extrabold tracking-wide text-[#94a3b8]">
                       Tag Ekspresi:
@@ -2370,6 +2416,42 @@ ${humanized}
                       onChange={(e) => updateScene(scene.id, { headline: e.target.value })}
                       className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2 text-sm font-bold text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
                     />
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-extrabold text-[#94a3b8]">
+                        Pembicara (Short Movie)
+                      </label>
+                      <input
+                        type="text"
+                        value={scene.speakerName || ""}
+                        onChange={(e) => updateScene(scene.id, { speakerName: e.target.value })}
+                        placeholder="Opsional (Raka / Ibu)"
+                        className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-1.5 text-xs font-bold text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-extrabold text-[#94a3b8]">
+                        Suara Tokoh
+                      </label>
+                      <select
+                        value={scene.speakerVoice || ""}
+                        onChange={(e) =>
+                          updateScene(scene.id, {
+                            speakerVoice: (e.target.value || undefined) as VoiceName | undefined,
+                          })
+                        }
+                        className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-1.5 text-xs font-bold text-[#00f0ff] focus:border-[#00f0ff] focus:outline-none"
+                      >
+                        <option value="">Default ({project.voiceName})</option>
+                        {VOICE_OPTIONS.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
 
                   {scene.motionPreset === "stat_counter" && (

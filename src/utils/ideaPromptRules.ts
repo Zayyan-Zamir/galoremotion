@@ -3,6 +3,7 @@ export type GaloreGoalKey =
   | "edukasi"
   | "storytelling"
   | "short_movie_clay"
+  | "short_movie_sitcom"
   | "tips"
   | "umkm";
 
@@ -18,6 +19,7 @@ export const GALORE_GOALS = [
   "Motivasi & Refleksi",
   "Edukasi & Konten Harian",
   "Storytelling & Cerita Pendek",
+  "Short Movie Komedi Harian (Multi-Tokoh)",
   "Short Movie 2D Clay (Faceless)",
   "Tips & Tutorial Cepat",
   "Promosi UMKM & Produk",
@@ -92,6 +94,24 @@ export const GOAL_PROFILES: Record<GaloreGoalKey, GoalIdeaProfile> = {
       "Ide 5: Fabel / satir keseharian dengan tokoh clay berbentuk figur/hewan tanpa wajah · alur cepat dengan ironi halus dan penutup menohok",
     ],
   },
+  short_movie_sitcom: {
+    key: "short_movie_sitcom",
+    label: "Short Movie Komedi Harian (Multi-Tokoh)",
+    roleTitle: "penulis naskah serial animasi komedi kehidupan sehari-hari Indonesia multi-tokoh (sitkom pendek dialog)",
+    coreMandate: [
+      "Setiap ide adalah episode komedi pendek (sitkom slice-of-life Indonesia) dengan 2-4 tokoh tetap yang SALING BERDIALOG langsung (bukan 1 narator baca cerita!), lengkap dengan nama tokoh orisinal (mis. Raka, Ibu, Bapak, Dito, Rani, Om Heru — JANGAN meniru nama karakter serial lain).",
+      "Cerita wajib super relate dengan kekacauan harian Indonesia: rebutan colokan, salah kirim chat grup keluarga, alasan telat, hemat tanggal tua, paket COD salah alamat, perang komentar tetangga, atau sok pintar yang berujung apes.",
+      "Wajib punya mini plot twist absurd/ngakak di akhir atau cliffhanger tipis yang bikin penonton nunggu episode berikutnya.",
+      "Isi field `outline` dengan premis konflik antar tokoh + siapa saja tokoh yang ngobrol + ending twist/cliffhanger dalam 2 kalimat padat, dan isi `visualStyle` dengan nuansa 3D Blocky Story rumah/lingkungan Indonesia yang hangat dan ekspresif.",
+    ],
+    requiredAngles: [
+      "Ide 1: Kekacauan di ruang tamu / dapur bareng Ibu & anak · hook celetukan panik atau pertanyaan menyudutkan langsung di detik pertama · twist receh yang bikin ngakak",
+      "Ide 2: Salah paham absurd antara Bapak & anak soal duit, HP, atau paket COD · dialog cepat saling ngeles · punchline mendadak",
+      "Ide 3: Tongkrongan / kamar kos bareng 2-3 teman · satu sok tahu bikin ide nekat, satu panik, satu santai · ending apes atau cliffhanger",
+      "Ide 4: Situasi publik akrab (warung, kasir, ojol, atau rapat RT) dengan 2-3 tokoh berbeda sifat · dialog ceplas-ceplos natural · twist tak terduga",
+      "Ide 5: Drama kecil rumah tangga / kakak-adik berebut barang sepele (remote TV, charger, makanan terakhir) · saling tuding dramatis · klimaks lebay lalu hening jangkrik",
+    ],
+  },
   tips: {
     key: "tips",
     label: "Tips & Tutorial Cepat",
@@ -130,6 +150,16 @@ export const GOAL_PROFILES: Record<GaloreGoalKey, GoalIdeaProfile> = {
 
 export function resolveGoalProfile(goal: string | undefined): GoalIdeaProfile {
   const normalized = (goal || "").toLowerCase();
+  if (
+    normalized.includes("sitkom") ||
+    normalized.includes("sitcom") ||
+    normalized.includes("komedi harian") ||
+    normalized.includes("multi-tokoh") ||
+    normalized.includes("multi tokoh") ||
+    normalized.includes("dialog")
+  ) {
+    return GOAL_PROFILES.short_movie_sitcom;
+  }
   if (
     normalized.includes("clay") ||
     normalized.includes("short movie") ||

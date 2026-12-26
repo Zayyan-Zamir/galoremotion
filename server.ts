@@ -4155,6 +4155,8 @@ async function createServer() {
         const sceneSchemaProperties = {
           id: { type: Type.STRING },
           headline: { type: Type.STRING },
+          speakerName: { type: Type.STRING },
+          speakerVoice: { type: Type.STRING },
           narasi: { type: Type.STRING },
           emphasis: { type: Type.STRING },
           camera: { type: Type.STRING },
@@ -4176,6 +4178,8 @@ async function createServer() {
         const sceneRequired = [
           "id",
           "headline",
+          "speakerName",
+          "speakerVoice",
           "narasi",
           "emphasis",
           "camera",

@@ -116,7 +116,37 @@ export type KnownSfxName =
   | "bel"
   | "kertas"
   | "ledakan"
-  | "kucing";
+  | "kucing"
+  | "vine_boom"
+  | "bruh"
+  | "bonk"
+  | "record_scratch"
+  | "dramatic_sting"
+  | "sad_trombone"
+  | "rimshot"
+  | "airhorn"
+  | "slap"
+  | "pan_hit"
+  | "slip_whistle"
+  | "gasp"
+  | "sus_sting"
+  | "anime_wow"
+  | "door_slam"
+  | "wa_notif"
+  | "phone_vibrate"
+  | "drumroll"
+  | "awkward_cough"
+  | "crowd_gasp"
+  | "fail_horn"
+  | "level_up"
+  | "beep_censor"
+  | "sip_slurp"
+  | "kentut"
+  | "jangkrik"
+  | "tawa"
+  | "klakson"
+  | "rem"
+  | "telepon";
 
 export type SfxName = KnownSfxName | (string & {});
 
@@ -250,6 +280,8 @@ export interface SceneItem {
   customVideoDataUrl?: string;
   customVideoName?: string;
   characterPose?: string;
+  speakerName?: string;
+  speakerVoice?: VoiceName;
 }
 
 export interface ProjectPhoto {
