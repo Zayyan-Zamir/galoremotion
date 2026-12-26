@@ -1708,15 +1708,45 @@ function renderSubtitleBody(
 
       if (mode === 0 || mode === 1) {
         // Choreography 0 & 1 (frames 00:00–00:06 & 00:15–00:17):
-        // First phrase pops horizontally, rotates 90° smoothly into left vertical anchor column (right for RTL),
-        // then remaining words stack boldly beside it with sweeping white comet swoosh!
+        // First phrase pops horizontally, rotates 90° smoothly into vertical anchor column,
+        // then remaining words stack tightly right beside it with sweeping comet swoosh!
         const pIntro = easeOutBack(clamp01(chunkProgress * 3.4));
         const pRot = easeOutCubic(clamp01((chunkProgress - 0.22) / 0.26));
         const maxAnchorSpan = Math.min(h * 0.44, minDim * 0.64);
         const anchorBaseSz = fitComicSize(firstHalf, minDim * 0.105 * subScale, maxAnchorSpan);
         const anchorSz = anchorBaseSz * (1 - 0.14 * pRot);
-        const anchorX = sideSign * Math.min(w * 0.28, minDim * 0.23) * pRot;
+        const anchorFinalSz = anchorBaseSz * 0.86;
         const anchorAngle = sideSign * (Math.PI / 2) * pRot;
+
+        // Build & pre-measure right-side stacked rows so the whole lockup stays tight & optically centered
+        const stackedLines: string[] = [];
+        if (mode === 0 && secondWords.length <= 3) {
+          secondWords.forEach((sw) => stackedLines.push(formatComicWord(sw)));
+        } else if (secondWords.length >= 3) {
+          const mid = Math.ceil(secondWords.length / 2);
+          stackedLines.push(secondWords.slice(0, mid).map(formatComicWord).join(" "));
+          stackedLines.push(secondWords.slice(mid).map(formatComicWord).join(" "));
+        } else {
+          stackedLines.push(secondHalf);
+        }
+
+        const maxStackW = Math.max(120, w * 0.56);
+        const measuredStack = stackedLines.map((lineTxt, rIdx) => {
+          const lSz = fitComicSize(lineTxt, minDim * (rIdx === 1 ? 0.098 : 0.088) * subScale, maxStackW);
+          ctx.font = comicFont(lSz);
+          return { lineTxt, lSz, lw: ctx.measureText(lineTxt).width };
+        });
+        const widestStackW = Math.max(60, ...measuredStack.map((m) => m.lw));
+        const anchorThick = anchorFinalSz * (isRtl ? 0.92 : 0.72);
+        const tightGap = Math.max(8, Math.round(anchorFinalSz * 0.22));
+        const totalCompW = anchorThick + tightGap + widestStackW;
+        const anchorTargetX = isRtl
+          ? totalCompW / 2 - anchorThick / 2
+          : -totalCompW / 2 + anchorThick / 2;
+        const stackTargetX = isRtl
+          ? totalCompW / 2 - anchorThick - tightGap
+          : -totalCompW / 2 + anchorThick + tightGap;
+        const anchorX = anchorTargetX * pRot;
 
         // Curved comet swoosh during rotation
         drawBrushSwoosh(
@@ -1733,9 +1763,9 @@ function renderSubtitleBody(
         // Second curved brush tail near bottom right when final word lands
         if (chunkProgress > 0.52) {
           drawBrushSwoosh(
-            -sideSign * minDim * 0.08,
+            -sideSign * minDim * 0.06,
             minDim * 0.09,
-            minDim * 0.15,
+            minDim * 0.14,
             Math.PI * 0.72,
             Math.PI * 0.85 * sideSign,
             accentLineCol,
@@ -1761,43 +1791,28 @@ function renderSubtitleBody(
         );
         ctx.restore();
 
-        // Right-side stacked rows (mode 0: 1 word per row; mode 1: grouped tight)
-        const stackedLines: string[] = [];
-        if (mode === 0 && secondWords.length <= 3) {
-          secondWords.forEach((sw) => stackedLines.push(formatComicWord(sw)));
-        } else if (secondWords.length >= 3) {
-          const mid = Math.ceil(secondWords.length / 2);
-          stackedLines.push(secondWords.slice(0, mid).map(formatComicWord).join(" "));
-          stackedLines.push(secondWords.slice(mid).map(formatComicWord).join(" "));
-        } else {
-          stackedLines.push(secondHalf);
-        }
-
-        const maxStackW = Math.max(120, w * 0.52);
         const rowStep = minDim * (isRtl ? 0.132 : 0.102) * subScale;
-        const startY = -((stackedLines.length - 1) * rowStep) / 2;
-        const stackX = -sideSign * (minDim * 0.045 * pRot);
+        const startY = -((measuredStack.length - 1) * rowStep) / 2;
 
-        stackedLines.forEach((lineTxt, rIdx) => {
+        measuredStack.forEach((item, rIdx) => {
           const appearAt = 0.34 + rIdx * 0.15;
           const lp = clamp01((chunkProgress - appearAt) / 0.2);
           if (lp <= 0.01) return;
           const pop = easeOutBack(lp);
-          const lSz = fitComicSize(lineTxt, minDim * (rIdx === 1 ? 0.098 : 0.088) * subScale, maxStackW);
           const ly = startY + rIdx * rowStep;
-          const slideX = (1 - easeOutCubic(lp)) * (-sideSign * minDim * 0.16);
+          const slideX = (1 - easeOutCubic(lp)) * (-sideSign * minDim * 0.12);
           const rowColor =
             rIdx % 2 === 0 ? contrastLineCol : mode === 0 ? accentLineCol : primaryLineCol;
 
           ctx.save();
-          ctx.translate(stackX + slideX, ly);
+          ctx.translate(stackTargetX + slideX, ly);
           ctx.scale(0.62 + 0.38 * pop, 0.62 + 0.38 * pop);
           ctx.globalAlpha *= Math.min(1, lp * 2.5);
-          drawCutoutWord(lineTxt, 0, 0, lSz, rowColor, isRtl ? "right" : "left", `stk-${activeIdx}-${rIdx}`, 0.55);
+          drawCutoutWord(item.lineTxt, 0, 0, item.lSz, rowColor, isRtl ? "right" : "left", `stk-${activeIdx}-${rIdx}`, 0.55);
           ctx.restore();
         });
 
-        returnedBottom = centerY + Math.max(minDim * 0.22, (stackedLines.length * rowStep) / 2 + minDim * 0.06);
+        returnedBottom = centerY + Math.max(minDim * 0.22, (measuredStack.length * rowStep) / 2 + minDim * 0.06);
       } else if (mode === 2) {
         // Choreography 2 (frames 00:08–00:10): Two-Row Bold Snap + Circular Paint Ring Swoosh
         drawBrushSwoosh(
@@ -3525,9 +3540,32 @@ export function renderMotionFrame(
     } else {
       const baseHeroSz = fitSz(anchorPhrase, minDim * 0.125, Math.min(contentW * 0.8, h * 0.52));
       const anchorSz = baseHeroSz * (1 - 0.18 * pAnchorShift);
+      const anchorFinalSz = baseHeroSz * 0.82;
       const sideSign = isSlamRtl ? 1 : -1;
-      const anchorX = sideSign * contentW * 0.32 * pAnchorShift;
       const anchorAngle = sideSign * (Math.PI / 2) * pAnchorShift;
+
+      const rowData = [
+        { raw: groupA, p: pA, color: altInk, scale: 0.115 },
+        { raw: groupB, p: pB, color: accentColor, scale: 0.132 },
+        { raw: groupC, p: pC, color: mainInk, scale: 0.1 },
+      ].filter((r) => Boolean(r.raw));
+
+      const measuredRows = rowData.map((item) => {
+        const sz = fitSz(item.raw, minDim * item.scale, maxBlockW);
+        ctx.font = slamFont(sz);
+        return { ...item, sz, lw: ctx.measureText(item.raw).width };
+      });
+      const widestRowW = Math.max(60, ...measuredRows.map((r) => r.lw));
+      const anchorThick = anchorFinalSz * (isSlamRtl ? 0.92 : 0.72);
+      const tightGap = Math.max(8, Math.round(anchorFinalSz * 0.22));
+      const totalCompW = anchorThick + tightGap + widestRowW;
+      const anchorTargetX = isSlamRtl
+        ? totalCompW / 2 - anchorThick / 2
+        : -totalCompW / 2 + anchorThick / 2;
+      const textColX = isSlamRtl
+        ? totalCompW / 2 - anchorThick - tightGap
+        : -totalCompW / 2 + anchorThick + tightGap;
+      const anchorX = anchorTargetX * pAnchorShift;
 
       ctx.save();
       ctx.translate(anchorX, 0);
@@ -3537,26 +3575,18 @@ export function renderMotionFrame(
       drawComicLine(anchorPhrase, 0, 0, anchorSz, mainInk, "center", 11);
       ctx.restore();
 
-      const textColX = -sideSign * contentW * 0.06;
-      const rowData = [
-        { raw: groupA, p: pA, color: altInk, scale: 0.115 },
-        { raw: groupB, p: pB, color: accentColor, scale: 0.132 },
-        { raw: groupC, p: pC, color: mainInk, scale: 0.1 },
-      ].filter((r) => Boolean(r.raw));
-
       const spacing = minDim * (isSlamRtl ? 0.145 : 0.118);
-      const startY = -((rowData.length - 1) * spacing) / 2;
+      const startY = -((measuredRows.length - 1) * spacing) / 2;
 
-      rowData.forEach((item, idx) => {
+      measuredRows.forEach((item, idx) => {
         if (item.p <= 0.01) return;
-        const sz = fitSz(item.raw, minDim * item.scale, maxBlockW);
-        const slideX = (1 - Math.min(1, item.p)) * (-sideSign) * contentW * 0.24;
+        const slideX = (1 - Math.min(1, item.p)) * (-sideSign) * contentW * 0.18;
         ctx.save();
         ctx.globalAlpha = clamp01(item.p * 1.6);
         ctx.translate(textColX + slideX, startY + idx * spacing);
         const popScale = 0.72 + 0.28 * item.p;
         ctx.scale(popScale, popScale);
-        drawComicLine(item.raw, 0, 0, sz, item.color, isSlamRtl ? "right" : "left", 23 + idx * 17);
+        drawComicLine(item.raw, 0, 0, item.sz, item.color, isSlamRtl ? "right" : "left", 23 + idx * 17);
         ctx.restore();
       });
     }
