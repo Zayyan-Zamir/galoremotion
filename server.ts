@@ -1458,9 +1458,25 @@ interface ElevenLabsVoiceItem {
   name: string;
   label: string;
   category: string;
+  gender?: "male" | "female";
+  language?: string;
 }
 
 let elevenLabsVoicesCache: { expiresAt: number; voices: ElevenLabsVoiceItem[] } | null = null;
+const elevenLabsSharedVoiceOwners = new Map<string, { publicOwnerId: string; name: string }>();
+
+function isIndonesianVoiceHint(text: string): boolean {
+  return /\b(id|indonesian|indonesia|bahasa|jakarta|javanese|jawa|sunda|sundanese|balinese|melayu|indo)\b/i.test(
+    text
+  );
+}
+
+function normalizeVoiceGender(raw: string | undefined): "male" | "female" | undefined {
+  const lower = String(raw || "").trim().toLowerCase();
+  if (lower === "female" || lower === "woman" || lower === "wanita" || lower === "cewek") return "female";
+  if (lower === "male" || lower === "man" || lower === "pria" || lower === "cowok") return "male";
+  return undefined;
+}
 
 async function fetchElevenLabsVoicesFromServer(forceRefresh = false): Promise<{
   configured: boolean;
@@ -1475,61 +1491,163 @@ async function fetchElevenLabsVoicesFromServer(forceRefresh = false): Promise<{
     return { configured: true, voices: elevenLabsVoicesCache.voices };
   }
 
-  const resp = await fetch("https://api.elevenlabs.io/v1/voices", {
-    headers: {
-      "xi-api-key": apiKey,
-      Accept: "application/json",
-    },
-    signal: AbortSignal.timeout(12000),
-  });
+  // Fetch user's account voices + native Indonesian shared library voices in parallel
+  const [accountResp, sharedResp] = await Promise.allSettled([
+    fetch("https://api.elevenlabs.io/v1/voices", {
+      headers: { "xi-api-key": apiKey, Accept: "application/json" },
+      signal: AbortSignal.timeout(12000),
+    }),
+    fetch("https://api.elevenlabs.io/v1/shared-voices?language=id&page_size=40&sort=usage_character_count_1y", {
+      headers: { "xi-api-key": apiKey, Accept: "application/json" },
+      signal: AbortSignal.timeout(12000),
+    }),
+  ]);
 
-  if (!resp.ok) {
-    throw new Error(`Gagal memuat daftar suara ElevenLabs (HTTP ${resp.status}).`);
-  }
+  const seenIds = new Set<string>();
+  const indonesianAccountVoices: ElevenLabsVoiceItem[] = [];
+  const otherAccountVoices: ElevenLabsVoiceItem[] = [];
 
-  const json = (await resp.json()) as {
-    voices?: Array<{
-      voice_id?: string;
-      name?: string;
-      category?: string;
-      labels?: Record<string, string>;
-    }>;
-  };
+  if (accountResp.status === "fulfilled" && accountResp.value.ok) {
+    const json = (await accountResp.value.json()) as {
+      voices?: Array<{
+        voice_id?: string;
+        name?: string;
+        category?: string;
+        description?: string;
+        labels?: Record<string, string>;
+        verified_languages?: Array<{ language?: string; accent?: string }>;
+      }>;
+    };
 
-  const list: ElevenLabsVoiceItem[] = (Array.isArray(json.voices) ? json.voices : [])
-    .filter((v) => v.voice_id && v.name)
-    .map((v) => {
+    for (const v of Array.isArray(json.voices) ? json.voices : []) {
+      if (!v.voice_id || !v.name) continue;
       const id = String(v.voice_id);
+      if (seenIds.has(id)) continue;
       const name = String(v.name);
       const category = String(v.category || "premade");
       const labels = v.labels || {};
-      const descParts = [labels.gender, labels.accent, labels.description || labels.use_case]
-        .filter((x) => typeof x === "string" && x.trim().length > 0)
-        .slice(0, 2);
-      const suffix =
-        descParts.length > 0
-          ? descParts.join(", ")
-          : category === "cloned"
-            ? "Voice Clone"
-            : category === "generated"
-              ? "Voice Design"
-              : "ElevenLabs";
-      return {
+      const gender = normalizeVoiceGender(labels.gender);
+      const verifiedLangs = Array.isArray(v.verified_languages) ? v.verified_languages : [];
+      const hasVerifiedId = verifiedLangs.some(
+        (vl) => String(vl.language || "").toLowerCase() === "id" || isIndonesianVoiceHint(String(vl.accent || ""))
+      );
+      const hintBlob = [
+        name,
+        v.description || "",
+        labels.language || "",
+        labels.accent || "",
+        labels.description || "",
+        labels.use_case || "",
+      ].join(" ");
+      const isIndo = hasVerifiedId || isIndonesianVoiceHint(hintBlob);
+
+      const genderTag = gender === "female" ? "Wanita" : gender === "male" ? "Pria" : "";
+      const extraTag = labels.use_case || labels.description || (category === "cloned" ? "Clone" : "");
+      const suffixParts = isIndo
+        ? ["Indonesia", genderTag, extraTag].filter(Boolean)
+        : [genderTag || labels.gender, labels.accent, extraTag].filter(
+            (x) => typeof x === "string" && x.trim().length > 0
+          );
+      const item: ElevenLabsVoiceItem = {
         id,
         name,
-        label: `${name} — ${suffix}`,
+        label: `${isIndo ? "🇮🇩 " : ""}${name} — ${suffixParts.slice(0, 3).join(" · ") || "ElevenLabs"}`,
         category,
+        ...(gender ? { gender } : {}),
+        language: isIndo ? "id" : labels.language || "en",
       };
-    });
+      if (isIndo) {
+        indonesianAccountVoices.push(item);
+        seenIds.add(id);
+      } else {
+        otherAccountVoices.push(item);
+      }
+    }
+  } else if (accountResp.status === "fulfilled" && !accountResp.value.ok) {
+    throw new Error(`Gagal memuat daftar suara ElevenLabs (HTTP ${accountResp.value.status}).`);
+  }
 
-  if (list.length > 0) {
+  // Add native Indonesian community shared voices (real Bahasa Indonesia accents!)
+  const sharedIndonesianVoices: ElevenLabsVoiceItem[] = [];
+  if (sharedResp.status === "fulfilled" && sharedResp.value.ok) {
+    const sharedJson = (await sharedResp.value.json()) as {
+      voices?: Array<{
+        voice_id?: string;
+        public_owner_id?: string;
+        name?: string;
+        gender?: string;
+        accent?: string;
+        description?: string;
+        use_case?: string;
+        category?: string;
+        language?: string;
+      }>;
+    };
+
+    for (const v of Array.isArray(sharedJson.voices) ? sharedJson.voices : []) {
+      if (!v.voice_id || !v.name) continue;
+      const id = String(v.voice_id);
+      if (seenIds.has(id)) continue;
+      const name = String(v.name).trim();
+      const gender = normalizeVoiceGender(v.gender);
+      const genderTag = gender === "female" ? "Wanita" : gender === "male" ? "Pria" : "";
+      const useCase = String(v.use_case || "").replace(/_/g, " ").trim();
+      const suffix = ["Indonesia", genderTag, useCase].filter(Boolean).slice(0, 3).join(" · ");
+
+      if (v.public_owner_id) {
+        elevenLabsSharedVoiceOwners.set(id, {
+          publicOwnerId: String(v.public_owner_id),
+          name,
+        });
+      }
+
+      sharedIndonesianVoices.push({
+        id,
+        name,
+        label: `🇮🇩 ${name} — ${suffix || "Bahasa Indonesia"}`,
+        category: String(v.category || "library"),
+        ...(gender ? { gender } : {}),
+        language: "id",
+      });
+      seenIds.add(id);
+    }
+  }
+
+  // STRICTLY prioritize native Indonesian voices so English-accented voices (like Bella) are excluded whenever ID voices exist!
+  const indonesianAll = [...indonesianAccountVoices, ...sharedIndonesianVoices];
+  const finalList = indonesianAll.length > 0 ? indonesianAll : otherAccountVoices;
+
+  if (finalList.length > 0) {
     elevenLabsVoicesCache = {
-      expiresAt: Date.now() + 5 * 60 * 1000,
-      voices: list,
+      expiresAt: Date.now() + 10 * 60 * 1000,
+      voices: finalList,
     };
   }
 
-  return { configured: true, voices: list };
+  return { configured: true, voices: finalList };
+}
+
+async function addSharedElevenLabsVoiceToAccount(apiKey: string, voiceId: string): Promise<boolean> {
+  const owner = elevenLabsSharedVoiceOwners.get(voiceId);
+  if (!owner?.publicOwnerId) return false;
+  try {
+    const resp = await fetch(
+      `https://api.elevenlabs.io/v1/voices/add/${encodeURIComponent(owner.publicOwnerId)}/${encodeURIComponent(voiceId)}`,
+      {
+        method: "POST",
+        headers: {
+          "xi-api-key": apiKey,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ new_name: `${owner.name} (ID)`.slice(0, 50) }),
+        signal: AbortSignal.timeout(12000),
+      }
+    );
+    return resp.ok || resp.status === 400 || resp.status === 409;
+  } catch {
+    return false;
+  }
 }
 
 async function synthesizeElevenLabsTts(params: {
@@ -1551,35 +1669,60 @@ async function synthesizeElevenLabsTts(params: {
   const styleLower = (params.speakingStyle || "").toLowerCase();
   const stability =
     styleLower.includes("dramatic") || styleLower.includes("emotional") || styleLower.includes("upbeat")
-      ? 0.38
+      ? 0.42
       : styleLower.includes("calm") || styleLower.includes("crisp")
-        ? 0.62
-        : 0.5;
+        ? 0.64
+        : 0.52;
   const styleBoost =
     styleLower.includes("dramatic") || styleLower.includes("upbeat") || styleLower.includes("intense")
-      ? 0.35
-      : 0.15;
+      ? 0.3
+      : 0.12;
 
   const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`;
-  const resp = await fetch(url, {
-    method: "POST",
-    headers: {
-      "xi-api-key": apiKey,
-      "Content-Type": "application/json",
-      Accept: "audio/mpeg",
-    },
-    body: JSON.stringify({
+  const callTts = async (modelId: "eleven_flash_v2_5" | "eleven_multilingual_v2") => {
+    const bodyPayload: Record<string, unknown> = {
       text,
-      model_id: "eleven_multilingual_v2",
+      model_id: modelId,
       voice_settings: {
         stability,
         similarity_boost: 0.78,
         style: styleBoost,
         use_speaker_boost: true,
       },
-    }),
-    signal: AbortSignal.timeout(30000),
-  });
+    };
+    // eleven_flash_v2_5 explicitly locks pronunciation to Bahasa Indonesia ("id")
+    if (modelId === "eleven_flash_v2_5") {
+      bodyPayload.language_code = "id";
+    }
+    return fetch(url, {
+      method: "POST",
+      headers: {
+        "xi-api-key": apiKey,
+        "Content-Type": "application/json",
+        Accept: "audio/mpeg",
+      },
+      body: JSON.stringify(bodyPayload),
+      signal: AbortSignal.timeout(30000),
+    });
+  };
+
+  let resp = await callTts("eleven_flash_v2_5");
+
+  // If the selected Indonesian shared library voice isn't in the account yet, add it automatically once & retry
+  if (!resp.ok && (resp.status === 404 || resp.status === 400) && elevenLabsSharedVoiceOwners.has(voiceId)) {
+    const added = await addSharedElevenLabsVoiceToAccount(apiKey, voiceId);
+    if (added) {
+      resp = await callTts("eleven_flash_v2_5");
+    }
+  }
+
+  // Fallback to eleven_multilingual_v2 only if account/tier rejects flash_v2_5
+  if (!resp.ok && (resp.status === 400 || resp.status === 422)) {
+    const errPreview = await resp.clone().text().catch(() => "");
+    if (/model|language_code|unsupported/i.test(errPreview)) {
+      resp = await callTts("eleven_multilingual_v2");
+    }
+  }
 
   if (!resp.ok) {
     const errText = await resp.text().catch(() => "");

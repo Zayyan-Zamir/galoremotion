@@ -419,7 +419,7 @@ ${humanized}
     if (ttsMode !== "elevenlabs" || elevenVoicesFetchedRef.current) return;
     let cancelled = false;
     setIsLoadingElevenVoices(true);
-    getJson<{ configured: boolean; voices: ElevenLabsVoiceOption[] }>("/api/elevenlabs/voices")
+    getJson<{ configured: boolean; voices: ElevenLabsVoiceOption[] }>("/api/elevenlabs/voices?refresh=1")
       .then((res) => {
         if (cancelled) return;
         elevenVoicesFetchedRef.current = true;
@@ -844,16 +844,19 @@ ${humanized}
     updateScene(scene.id, { narasi: base ? `${base} ${tag}` : tag });
   };
 
-  const GEMINI_TO_ELEVENLABS_MAP: Record<string, string> = {
-    Puck: "TxGEqnHWrfWFTfGW9XjX", // Josh (Muda & Enerjik)
-    Charon: "pNInz6obpgDQGcFmaJgB", // Adam (Dalam & Berwibawa)
-    Fenrir: "VR6AewLTigWG4xSOukaG", // Arnold (Tegas & Sinematik)
-    Orus: "ErXwobaYiN019PkySvjV", // Antoni (Ramah & Mengalir)
-    Zephyr: "TX3LPaxmHKxFdv7VOQHJ", // Liam (Natural & Conversational)
-    Zubenelgenubi: "onwK4e9ZLuTAKqWW03F9", // Daniel (Berita & Dokumenter)
-    Aoede: "EXAVITQu4vr4xnSDxMaL", // Bella (Lembut & Hangat)
-    Kore: "21m00Tcm4TlvDq8ikWAM", // Rachel (Tenang & Jelas)
-    Leda: "MF3mGyEYCl7XYWbV9V6O", // Elli (Cerah & Emosional)
+  const FEMALE_GEMINI_VOICES = new Set(["Aoede", "Kore", "Leda"]);
+  const MALE_GEMINI_SLOT: Record<string, number> = {
+    Puck: 0,
+    Charon: 1,
+    Fenrir: 2,
+    Orus: 3,
+    Zephyr: 4,
+    Zubenelgenubi: 5,
+  };
+  const FEMALE_GEMINI_SLOT: Record<string, number> = {
+    Aoede: 0,
+    Kore: 1,
+    Leda: 2,
   };
 
   const resolveSceneElevenLabsVoice = (scene: SceneItem): { id: string; name: string } => {
@@ -863,10 +866,22 @@ ${humanized}
       return { id: manualId, name: found?.name || "ElevenLabs" };
     }
     if (scene.speakerVoice) {
-      const mappedId = GEMINI_TO_ELEVENLABS_MAP[scene.speakerVoice];
-      const mapped = mappedId ? elevenLabsVoices.find((v) => v.id === mappedId) : undefined;
-      if (mapped) {
-        return { id: mapped.id, name: mapped.name };
+      const isFemale = FEMALE_GEMINI_VOICES.has(scene.speakerVoice);
+      const indoPool = elevenLabsVoices.filter(
+        (v) => v.language === "id" || /indonesia|🇮🇩/i.test(v.label)
+      );
+      const pool = indoPool.length > 0 ? indoPool : elevenLabsVoices;
+      const genderPool = pool.filter((v) => {
+        if (v.gender) return v.gender === (isFemale ? "female" : "male");
+        return isFemale ? /wanita|female/i.test(v.label) : /pria|male/i.test(v.label);
+      });
+      const candidates = genderPool.length > 0 ? genderPool : pool;
+      if (candidates.length > 0) {
+        const slot = isFemale
+          ? (FEMALE_GEMINI_SLOT[scene.speakerVoice] ?? 0)
+          : (MALE_GEMINI_SLOT[scene.speakerVoice] ?? 0);
+        const picked = candidates[slot % candidates.length];
+        return { id: picked.id, name: picked.name };
       }
     }
     return { id: activeElevenLabsVoiceId, name: selectedElevenVoiceName };

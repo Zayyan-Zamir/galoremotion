@@ -706,6 +706,8 @@ export interface ElevenLabsVoiceOption {
   name: string;
   label: string;
   category?: string;
+  gender?: "male" | "female";
+  language?: string;
 }
 
 export const ELEVENLABS_DEFAULT_VOICES: ElevenLabsVoiceOption[] = [
