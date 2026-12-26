@@ -282,6 +282,7 @@ export interface SceneItem {
   characterPose?: string;
   speakerName?: string;
   speakerVoice?: VoiceName;
+  speakerElevenLabsVoiceId?: string;
 }
 
 export interface ProjectPhoto {

@@ -844,8 +844,37 @@ ${humanized}
     updateScene(scene.id, { narasi: base ? `${base} ${tag}` : tag });
   };
 
+  const GEMINI_TO_ELEVENLABS_MAP: Record<string, string> = {
+    Puck: "TxGEqnHWrfWFTfGW9XjX", // Josh (Muda & Enerjik)
+    Charon: "pNInz6obpgDQGcFmaJgB", // Adam (Dalam & Berwibawa)
+    Fenrir: "VR6AewLTigWG4xSOukaG", // Arnold (Tegas & Sinematik)
+    Orus: "ErXwobaYiN019PkySvjV", // Antoni (Ramah & Mengalir)
+    Zephyr: "TX3LPaxmHKxFdv7VOQHJ", // Liam (Natural & Conversational)
+    Zubenelgenubi: "onwK4e9ZLuTAKqWW03F9", // Daniel (Berita & Dokumenter)
+    Aoede: "EXAVITQu4vr4xnSDxMaL", // Bella (Lembut & Hangat)
+    Kore: "21m00Tcm4TlvDq8ikWAM", // Rachel (Tenang & Jelas)
+    Leda: "MF3mGyEYCl7XYWbV9V6O", // Elli (Cerah & Emosional)
+  };
+
+  const resolveSceneElevenLabsVoice = (scene: SceneItem): { id: string; name: string } => {
+    const manualId = scene.speakerElevenLabsVoiceId?.trim();
+    if (manualId && elevenLabsVoices.some((v) => v.id === manualId)) {
+      const found = elevenLabsVoices.find((v) => v.id === manualId);
+      return { id: manualId, name: found?.name || "ElevenLabs" };
+    }
+    if (scene.speakerVoice) {
+      const mappedId = GEMINI_TO_ELEVENLABS_MAP[scene.speakerVoice];
+      const mapped = mappedId ? elevenLabsVoices.find((v) => v.id === mappedId) : undefined;
+      if (mapped) {
+        return { id: mapped.id, name: mapped.name };
+      }
+    }
+    return { id: activeElevenLabsVoiceId, name: selectedElevenVoiceName };
+  };
+
   const generateVoiceForScene = async (scene: SceneItem): Promise<{ scene: SceneItem; res: TtsApiResponse }> => {
     const effectiveVoice = scene.speakerVoice || project.voiceName;
+    const effectiveElevenLabs = resolveSceneElevenLabsVoice(scene);
     const data = await requestTtsWithCloneSupport({
       text: scene.narasi,
       voiceName: effectiveVoice,
@@ -853,7 +882,7 @@ ${humanized}
       ttsMode,
       chatterboxPreset,
       referenceAudioDataUrl: ttsMode === "chatterbox" ? project.voiceSampleDataUrl : undefined,
-      elevenLabsVoiceId: ttsMode === "elevenlabs" ? activeElevenLabsVoiceId : undefined,
+      elevenLabsVoiceId: ttsMode === "elevenlabs" ? effectiveElevenLabs.id : undefined,
     });
     if (!data.audioBase64) {
       throw new Error("Suara tidak dihasilkan oleh server AI.");
@@ -1107,16 +1136,31 @@ ${humanized}
         return;
       }
 
-      // Process in safe chunks grouped by effective speaker voice (so multi-character dialogue keeps distinct voices!)
+      // Process in safe chunks grouped by effective speaker voice (Gemini OR ElevenLabs!) so multi-character dialogue keeps distinct voices!
       const CHUNK_SIZE = ttsMode === "chatterbox" ? 3 : 12;
-      const chunks: { voice: VoiceName; scenes: SceneItem[] }[] = [];
+      const chunks: {
+        groupKey: string;
+        voice: VoiceName;
+        elevenId?: string;
+        displayLabel: string;
+        scenes: SceneItem[];
+      }[] = [];
       for (const sc of targetScenes) {
         const scVoice: VoiceName = sc.speakerVoice || project.voiceName;
+        const scEleven = ttsMode === "elevenlabs" ? resolveSceneElevenLabsVoice(sc) : null;
+        const groupKey = scEleven ? `el:${scEleven.id}` : `gm:${scVoice}`;
+        const displayLabel = scEleven ? scEleven.name : scVoice;
         const last = chunks[chunks.length - 1];
-        if (last && last.voice === scVoice && last.scenes.length < CHUNK_SIZE) {
+        if (last && last.groupKey === groupKey && last.scenes.length < CHUNK_SIZE) {
           last.scenes.push(sc);
         } else {
-          chunks.push({ voice: scVoice, scenes: [sc] });
+          chunks.push({
+            groupKey,
+            voice: scVoice,
+            elevenId: scEleven?.id,
+            displayLabel,
+            scenes: [sc],
+          });
         }
       }
 
@@ -1130,7 +1174,7 @@ ${humanized}
         const chunkVoice = chunkGroup.voice;
         if (totalChunks > 1) {
           setVoiceNotice(
-            `Membuat suara ${chunkVoice} ${
+            `Membuat suara ${chunkGroup.displayLabel} ${
               ttsMode === "chatterbox"
                 ? "(Chatterbox)"
                 : ttsMode === "elevenlabs"
@@ -1157,7 +1201,7 @@ ${humanized}
           ttsMode,
           chatterboxPreset,
           referenceAudioDataUrl: ttsMode === "chatterbox" ? project.voiceSampleDataUrl : undefined,
-          elevenLabsVoiceId: ttsMode === "elevenlabs" ? activeElevenLabsVoiceId : undefined,
+          elevenLabsVoiceId: ttsMode === "elevenlabs" ? chunkGroup.elevenId || activeElevenLabsVoiceId : undefined,
         });
         lastRes = res;
 
@@ -2236,22 +2280,43 @@ ${humanized}
                     </label>
                     <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#070912] px-3 py-1.5 text-[11px] font-bold text-[#94a3b8]">
                       <span className="shrink-0">Suara</span>
-                      <select
-                        value={scene.speakerVoice || ""}
-                        onChange={(e) =>
-                          updateScene(scene.id, {
-                            speakerVoice: (e.target.value || undefined) as VoiceName | undefined,
-                          })
-                        }
-                        className="min-w-0 flex-1 bg-[#070912] text-xs font-extrabold text-[#00f0ff] focus:outline-none"
-                      >
-                        <option value="">Default ({project.voiceName})</option>
-                        {VOICE_OPTIONS.map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.label}
+                      {ttsMode === "elevenlabs" ? (
+                        <select
+                          value={scene.speakerElevenLabsVoiceId || ""}
+                          onChange={(e) =>
+                            updateScene(scene.id, {
+                              speakerElevenLabsVoiceId: e.target.value || undefined,
+                            })
+                          }
+                          className="min-w-0 flex-1 bg-[#070912] text-xs font-extrabold text-[#facc15] focus:outline-none"
+                        >
+                          <option value="">
+                            Auto ({resolveSceneElevenLabsVoice({ ...scene, speakerElevenLabsVoiceId: undefined }).name})
                           </option>
-                        ))}
-                      </select>
+                          {elevenLabsVoices.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <select
+                          value={scene.speakerVoice || ""}
+                          onChange={(e) =>
+                            updateScene(scene.id, {
+                              speakerVoice: (e.target.value || undefined) as VoiceName | undefined,
+                            })
+                          }
+                          className="min-w-0 flex-1 bg-[#070912] text-xs font-extrabold text-[#00f0ff] focus:outline-none"
+                        >
+                          <option value="">Default ({project.voiceName})</option>
+                          {VOICE_OPTIONS.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </label>
                   </div>
 
@@ -2435,22 +2500,43 @@ ${humanized}
                       <label className="mb-1 block text-[11px] font-extrabold text-[#94a3b8]">
                         Suara Tokoh
                       </label>
-                      <select
-                        value={scene.speakerVoice || ""}
-                        onChange={(e) =>
-                          updateScene(scene.id, {
-                            speakerVoice: (e.target.value || undefined) as VoiceName | undefined,
-                          })
-                        }
-                        className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-1.5 text-xs font-bold text-[#00f0ff] focus:border-[#00f0ff] focus:outline-none"
-                      >
-                        <option value="">Default ({project.voiceName})</option>
-                        {VOICE_OPTIONS.map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.label}
+                      {ttsMode === "elevenlabs" ? (
+                        <select
+                          value={scene.speakerElevenLabsVoiceId || ""}
+                          onChange={(e) =>
+                            updateScene(scene.id, {
+                              speakerElevenLabsVoiceId: e.target.value || undefined,
+                            })
+                          }
+                          className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-1.5 text-xs font-bold text-[#facc15] focus:border-[#facc15] focus:outline-none"
+                        >
+                          <option value="">
+                            Auto ({resolveSceneElevenLabsVoice({ ...scene, speakerElevenLabsVoiceId: undefined }).name})
                           </option>
-                        ))}
-                      </select>
+                          {elevenLabsVoices.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <select
+                          value={scene.speakerVoice || ""}
+                          onChange={(e) =>
+                            updateScene(scene.id, {
+                              speakerVoice: (e.target.value || undefined) as VoiceName | undefined,
+                            })
+                          }
+                          className="w-full rounded-xl border border-white/15 bg-[#070912] px-3 py-1.5 text-xs font-bold text-[#00f0ff] focus:border-[#00f0ff] focus:outline-none"
+                        >
+                          <option value="">Default ({project.voiceName})</option>
+                          {VOICE_OPTIONS.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </div>
                   </div>
 
