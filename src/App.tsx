@@ -10,7 +10,6 @@ import { MemberCheckoutModal, PENDING_GATEWAY_ORDER_KEY } from "./components/Mem
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { ProjectsDrawer } from "./components/ProjectsDrawer";
 import { PromoVideoPage } from "./components/PromoVideoPage";
-import { PWAInstallButton } from "./components/PWAInstallButton";
 import { StepPreviewExport } from "./components/StepPreviewExport";
 import { StepScriptAudio } from "./components/StepScriptAudio";
 import { StepTopicIdeas } from "./components/StepTopicIdeas";
@@ -873,12 +872,13 @@ export default function App() {
           <button
             type="button"
             onClick={openBerandaView}
-            className="flex min-w-0 items-center gap-1.5 font-[var(--font-display)] text-[15px] font-extrabold tracking-tight text-[#f1f5f9] whitespace-nowrap sm:gap-2.5 sm:text-xl"
+            aria-label="Galore Motion"
+            className="flex min-w-0 shrink-0 items-center gap-1.5 font-[var(--font-display)] text-[15px] font-extrabold tracking-tight text-[#f1f5f9] whitespace-nowrap sm:gap-2.5 sm:text-xl"
           >
             <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] border border-[#00f0ff]/60 bg-[#00f0ff] text-[#060913] shadow-[0_0_14px_rgba(0,240,255,0.55)] sm:h-8 sm:w-8 sm:rounded-[10px]">
               <Play className="h-3.5 w-3.5 fill-current translate-x-0.5 sm:h-4 sm:w-4" />
             </span>
-            <span className="truncate">Galore Motion</span>
+            <span className="hidden truncate min-[480px]:inline sm:inline">Galore Motion</span>
           </button>
 
           {/* Zone 2: Beranda / Subpage Links OR 4-Step Studio Tabs */}
@@ -936,14 +936,13 @@ export default function App() {
             </nav>
           )}
 
-          {/* Zone 3: Primary Action + PWA Install + Signed-in Profile Menu */}
-          <div className="flex items-center gap-1.5 shrink-0 sm:gap-2">
-            <PWAInstallButton />
+          {/* Zone 3: Primary Action + Token + Signed-in Profile Menu */}
+          <div className="flex min-w-0 items-center gap-1.5 shrink-0 sm:gap-2">
             {view === "studio" && !showTrialExpiredScreen ? (
               <button
                 type="button"
                 onClick={() => setDrawerOpen(true)}
-                className="galore-btn inline-flex items-center gap-1 rounded-xl border-[#00f0ff]/35 bg-[#141c31] px-2 py-1.5 text-[11px] font-extrabold text-[#f1f5f9] hover:border-[#00f0ff] whitespace-nowrap shrink-0 sm:gap-2 sm:px-4 sm:py-2 sm:text-xs"
+                className="galore-btn inline-flex items-center gap-1 rounded-xl border-[#00f0ff]/35 bg-[#141c31] px-2.5 py-1.5 text-[11px] font-extrabold text-[#f1f5f9] hover:border-[#00f0ff] whitespace-nowrap shrink-0 sm:gap-2 sm:px-4 sm:py-2 sm:text-xs"
               >
                 <FolderOpen className="h-3.5 w-3.5 text-[#00f0ff] sm:h-4 sm:w-4" />
                 Proyek Saya
@@ -971,19 +970,21 @@ export default function App() {
               </button>
             )}
 
-            {/* Afiliasi Button */}
-            <button
-              type="button"
-              onClick={() => setAffiliateModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-gradient-to-r from-emerald-950/70 to-[#071c14] px-2 py-1 text-xs font-black text-emerald-400 transition hover:border-emerald-400 hover:bg-emerald-950/90 hover:shadow-[0_0_16px_rgba(16,185,129,0.35)] shrink-0 sm:px-2.5"
-              title="Program Afiliasi - Komisi s.d 40%"
-            >
-              <Handshake className="h-3.5 w-3.5 text-emerald-400" />
-              <span className="hidden sm:inline text-[11px] font-bold text-emerald-300">Afiliasi</span>
-              <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.2 text-[10px] font-extrabold text-emerald-300">
-                40%
-              </span>
-            </button>
+            {/* Afiliasi Button (only outside member/studio menu) */}
+            {view !== "studio" && tier !== "member" && (
+              <button
+                type="button"
+                onClick={() => setAffiliateModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-gradient-to-r from-emerald-950/70 to-[#071c14] px-2 py-1 text-xs font-black text-emerald-400 transition hover:border-emerald-400 hover:bg-emerald-950/90 hover:shadow-[0_0_16px_rgba(16,185,129,0.35)] shrink-0 sm:px-2.5"
+                title="Program Afiliasi - Komisi s.d 40%"
+              >
+                <Handshake className="h-3.5 w-3.5 text-emerald-400" />
+                <span className="hidden sm:inline text-[11px] font-bold text-emerald-300">Afiliasi</span>
+                <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.2 text-[10px] font-extrabold text-emerald-300">
+                  40%
+                </span>
+              </button>
+            )}
 
             {/* Token AI Pill Button (next to Profile) */}
             <button

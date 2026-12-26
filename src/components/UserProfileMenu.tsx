@@ -208,7 +208,7 @@ export function UserProfileMenu({
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
           aria-haspopup="menu"
-          className={`inline-flex items-center gap-2 rounded-full border px-1.5 py-1 pr-3 text-xs font-extrabold transition ${
+          className={`inline-flex items-center gap-1.5 rounded-full border px-1 py-1 text-xs font-extrabold transition min-[380px]:pr-2.5 sm:gap-2 sm:px-1.5 sm:pr-3 ${
             open
               ? "border-[#00f0ff] bg-[#141c31] text-[#f1f5f9] shadow-[0_0_16px_rgba(0,240,255,0.35)]"
               : "border-white/20 bg-[#0b1020] text-[#f1f5f9] hover:border-[#00f0ff]/70"
@@ -223,7 +223,7 @@ export function UserProfileMenu({
           >
             {initials}
           </span>
-          <span className={tier === "member" ? "text-[#00f0ff]" : "text-[#facc15]"}>
+          <span className={`hidden min-[380px]:inline ${tier === "member" ? "text-[#00f0ff]" : "text-[#facc15]"}`}>
             {tier === "member" ? "Pro" : "Trial"}
           </span>
         </button>
