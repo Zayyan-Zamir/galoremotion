@@ -1744,19 +1744,27 @@ async function synthesizeElevenLabsTts(params: {
       : 0.12;
 
   const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`;
-  const callTts = async (modelId: "eleven_flash_v2_5" | "eleven_multilingual_v2") => {
+  const primaryModel = process.env.ELEVENLABS_MODEL_ID?.trim() || "eleven_v4";
+
+  const callTts = async (modelId: string, includeLanguageCode: boolean) => {
+    const isV4OrV3 = /^eleven_v[34]/i.test(modelId);
     const bodyPayload: Record<string, unknown> = {
       text,
       model_id: modelId,
-      voice_settings: {
-        stability,
-        similarity_boost: 0.78,
-        style: styleBoost,
-        use_speaker_boost: true,
-      },
+      voice_settings: isV4OrV3
+        ? {
+            // eleven_v4 does not support legacy `style` or `use_speaker_boost` parameters
+            stability,
+            similarity_boost: 0.78,
+          }
+        : {
+            stability,
+            similarity_boost: 0.78,
+            style: styleBoost,
+            use_speaker_boost: true,
+          },
     };
-    // eleven_flash_v2_5 explicitly locks pronunciation to Bahasa Indonesia ("id")
-    if (modelId === "eleven_flash_v2_5") {
+    if (includeLanguageCode && modelId !== "eleven_multilingual_v2") {
       bodyPayload.language_code = "id";
     }
     return fetch(url, {
@@ -1771,26 +1779,45 @@ async function synthesizeElevenLabsTts(params: {
     });
   };
 
-  let resp = await callTts("eleven_flash_v2_5");
+  let resp = await callTts(primaryModel, true);
+
+  // If primaryModel (e.g. eleven_v4) rejects `language_code` specifically, retry v4 without it (native ID detection)
+  if (!resp.ok && (resp.status === 400 || resp.status === 422)) {
+    const errPreview = await resp.clone().text().catch(() => "");
+    if (/language_code|language_override/i.test(errPreview) && !/model/i.test(errPreview)) {
+      resp = await callTts(primaryModel, false);
+    }
+  }
 
   // If the selected Indonesian shared library voice isn't in the account yet, resolve owner if missing, add once & retry
   if (!resp.ok && (resp.status === 404 || resp.status === 400)) {
-    if (!elevenLabsSharedVoiceOwners.has(voiceId)) {
-      await fetchElevenLabsVoicesFromServer(true).catch(() => null);
-    }
-    if (elevenLabsSharedVoiceOwners.has(voiceId)) {
-      const added = await addSharedElevenLabsVoiceToAccount(apiKey, voiceId);
-      if (added) {
-        resp = await callTts("eleven_flash_v2_5");
+    const errPreview = await resp.clone().text().catch(() => "");
+    if (!/model/i.test(errPreview)) {
+      if (!elevenLabsSharedVoiceOwners.has(voiceId)) {
+        await fetchElevenLabsVoicesFromServer(true).catch(() => null);
+      }
+      if (elevenLabsSharedVoiceOwners.has(voiceId)) {
+        const added = await addSharedElevenLabsVoiceToAccount(apiKey, voiceId);
+        if (added) {
+          resp = await callTts(primaryModel, false);
+        }
       }
     }
   }
 
-  // Fallback to eleven_multilingual_v2 only if account/tier rejects flash_v2_5
+  // Fallback to eleven_flash_v2_5 (with explicit `language_code: "id"`) if account/tier rejects eleven_v4
+  if (!resp.ok && primaryModel !== "eleven_flash_v2_5" && (resp.status === 400 || resp.status === 422 || resp.status === 404)) {
+    const errPreview = await resp.clone().text().catch(() => "");
+    if (/model|unsupported|not_found|permission|tier/i.test(errPreview)) {
+      resp = await callTts("eleven_flash_v2_5", true);
+    }
+  }
+
+  // Final fallback to eleven_multilingual_v2 only if flash_v2_5 is also rejected
   if (!resp.ok && (resp.status === 400 || resp.status === 422)) {
     const errPreview = await resp.clone().text().catch(() => "");
     if (/model|language_code|unsupported/i.test(errPreview)) {
-      resp = await callTts("eleven_multilingual_v2");
+      resp = await callTts("eleven_multilingual_v2", false);
     }
   }
 
