@@ -29,8 +29,8 @@ export function TrialExpiredView({
   const lifetimePlan = config?.plans.find((p) => p.id === "yearly");
   const monthlyPlan = config?.plans.find((p) => p.id === "monthly");
 
-  const lifetimePrice = lifetimePlan?.price ?? 149000;
-  const monthlyPrice = monthlyPlan?.price ?? 47000;
+  const lifetimePrice = lifetimePlan?.price ?? 99000;
+  const monthlyPrice = monthlyPlan?.price ?? 39000;
 
   const formatShortRp = (val: number) =>
     val % 1000 === 0 ? `Rp${Math.round(val / 1000)}rb` : `Rp${val.toLocaleString("id-ID")}`;

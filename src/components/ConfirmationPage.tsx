@@ -87,7 +87,7 @@ export function ConfirmationPage({
   const [whatsapp, setWhatsapp] = useState(prefill?.whatsapp || "");
   const [paymentMethod, setPaymentMethod] = useState("Transfer Bank BCA");
   const [amountPaid, setAmountPaid] = useState(
-    prefill?.amountPaid ? String(prefill.amountPaid) : "47000"
+    prefill?.amountPaid ? String(prefill.amountPaid) : "39000"
   );
   const [transferDate, setTransferDate] = useState(todayIso);
   const [notes, setNotes] = useState("");

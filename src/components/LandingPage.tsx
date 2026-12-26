@@ -1141,7 +1141,7 @@ export function LandingPage({
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-[#cbd5e1]">
-                  Ajak teman & kreator lain pakai Galore Motion. Dapatkan <strong className="text-emerald-400">Rp44.700</strong> (Lifetime 30%) atau <strong className="text-emerald-400">Rp22.800</strong> (Bulanan 40% tiap bayar & perpanjang).
+                  Ajak teman & kreator lain pakai Galore Motion. Dapatkan <strong className="text-emerald-400">Rp29.700</strong> (Lifetime 30%) atau <strong className="text-emerald-400">Rp15.600</strong> (Bulanan 40% tiap bayar & perpanjang).
                 </p>
               </div>
             </div>

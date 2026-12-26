@@ -1728,8 +1728,8 @@ interface StoredMembershipOrder {
 }
 
 function getMembershipPlans() {
-  const monthlyPrice = Math.max(10000, Number(process.env.MEMBER_PRICE_MONTHLY) || 57000);
-  const lifetimePrice = Math.max(50000, Number(process.env.MEMBER_PRICE_YEARLY) || 149000);
+  const monthlyPrice = Math.max(10000, Number(process.env.MEMBER_PRICE_MONTHLY) || 39000);
+  const lifetimePrice = Math.max(50000, Number(process.env.MEMBER_PRICE_YEARLY) || 99000);
   return [
     {
       id: "yearly" as const,
@@ -2010,7 +2010,7 @@ async function getGatewayChannels(): Promise<GatewayChannelInfo[]> {
     }
 
     if (cfg.provider === "duitku") {
-      const amount = String(getMembershipPlans()[0]?.price || 149000);
+      const amount = String(getMembershipPlans()[0]?.price || 99000);
       const datetime = getJakartaDateTimeString();
       const signature = crypto
         .createHash("sha256")
@@ -2452,11 +2452,11 @@ function calculateAffiliateCommission(
   basePrice: number
 ): { rate: number; amount: number } {
   if (planId === "yearly") {
-    // Lifetime 30% (misal 30% dari Rp149.000 = Rp44.700)
+    // Lifetime 30% (misal 30% dari Rp99.000 = Rp29.700)
     return { rate: 0.3, amount: Math.round(basePrice * 0.3) };
   }
   if (planId === "monthly") {
-    // Bulanan 40% (misal 40% dari Rp57.000 = Rp22.800)
+    // Bulanan 40% (misal 40% dari Rp39.000 = Rp15.600)
     return { rate: 0.4, amount: Math.round(basePrice * 0.4) };
   }
   if (String(planId).startsWith("token_")) {

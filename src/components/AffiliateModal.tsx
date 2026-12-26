@@ -216,18 +216,18 @@ export function AffiliateModal({
           <div className="mt-3.5 grid grid-cols-2 gap-3 text-left">
             {/* Left Card: Lifetime 30% */}
             <div className="rounded-2xl border border-[#10b981]/30 bg-[#0c1f1d] p-3.5 transition hover:border-[#10b981]/60">
-              <p className="text-[11px] font-bold text-[#94a3b8]">Lifetime Rp149rb · 30%</p>
+              <p className="text-[11px] font-bold text-[#94a3b8]">Lifetime Rp99rb · 30%</p>
               <p className="mt-1 font-[var(--font-display)] text-lg sm:text-xl font-black text-[#10b981] tabular-nums">
-                Rp44.700
+                Rp29.700
               </p>
               <p className="text-[10px] text-[#94a3b8]">per penjualan</p>
             </div>
 
             {/* Right Card: Bulanan 40% */}
             <div className="rounded-2xl border border-[#10b981]/30 bg-[#0c1f1d] p-3.5 transition hover:border-[#10b981]/60">
-              <p className="text-[11px] font-bold text-[#94a3b8]">Bulanan Rp57rb · 40%</p>
+              <p className="text-[11px] font-bold text-[#94a3b8]">Bulanan Rp39rb · 40%</p>
               <p className="mt-1 font-[var(--font-display)] text-lg sm:text-xl font-black text-[#10b981] tabular-nums">
-                Rp22.800
+                Rp15.600
               </p>
               <p className="text-[10px] text-[#94a3b8]">tiap bayar &amp; perpanjang</p>
             </div>

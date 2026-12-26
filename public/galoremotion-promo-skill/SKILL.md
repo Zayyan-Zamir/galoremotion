@@ -25,10 +25,10 @@ Skill ini membekali AI agent dengan **pengetahuan produk, alur kerja 4 langkah, 
   6. Pemula total (tanpa skill editing)
 - **Penawaran & Harga Resmi** (sesuaikan dengan promo aktif jika user memberi info terbaru):
   - **Trial Gratis (3 hari)**: akses studio 4 langkah lengkap, 1 proyek, 1 kali ekspor 720p HD.
-  - **Bulanan (`Rp57.000`, coret `Rp99.000`)**: aktif 30 hari, proyek & ekspor 1080p unlimited.
-  - **Lifetime (`Rp149.000`, coret `Rp249.000`)**: sekali bayar, akses selamanya, proyek & ekspor 1080p unlimited, update fitur baru.
+  - **Bulanan (`Rp39.000`, coret `Rp99.000`)**: aktif 30 hari, proyek & ekspor 1080p unlimited.
+  - **Lifetime (`Rp99.000`, coret `Rp249.000`)**: sekali bayar, akses selamanya, proyek & ekspor 1080p unlimited, update fitur baru.
   - **Paket Kredit**: `10 Kredit (+2 bonus) = Rp10.000` (6 ekspor) / `20 Kredit (+6 bonus) = Rp20.000` (13 ekspor), 1 export = 2 kredit.
-  - **Program Afiliasi**: komisi hingga 40% (`Rp44.700` untuk Lifetime 30% atau `Rp22.800` untuk Bulanan 40% tiap bayar & perpanjang).
+  - **Program Afiliasi**: komisi hingga 40% (`Rp29.700` untuk Lifetime 30% atau `Rp15.600` untuk Bulanan 40% tiap bayar & perpanjang).
   - **Aktivasi**: pembayaran & konfirmasi di `galoremotion.xyz/konfirmasi`.
 - **Pilar Fitur Unggulan** (pilih 1–3 pilar per video agar fokus, jangan dijejal semua):
   - Studio 4 langkah di browser (HP & laptop, proyek tersimpan otomatis)
@@ -81,7 +81,7 @@ Struktur **Promo 7 Scene (30 dtk)** yang terbukti efektif:
 3. **Scene 3 — Step 1 & 2 (Ide + Naskah)**: tulis topik → hook & naskah per scene jadi otomatis.
 4. **Scene 4 — Step 3 (Suara + SFX)**: 1 klik suara narator Indonesia + SFX swoosh/ding/pop.
 5. **Scene 5 — Step 4 (Gaya Visual / Karakter)**: 30+ gaya estetik (Futuristik, Sobekan Kertas, 3D Blocky, dll.).
-6. **Scene 6 — Proof / Nilai Tambah**: export 1080p di HP/laptop tanpa spek berat + harga ramah (mulai Rp57rb/bln atau Lifetime Rp149rb).
+6. **Scene 6 — Proof / Nilai Tambah**: export 1080p di HP/laptop tanpa spek berat + harga ramah (mulai Rp39rb/bln atau Lifetime Rp99rb).
 7. **Scene 7 — CTA Tegas**: ajak coba Trial Gratis / buka `galoremotion.xyz` sekarang.
 
 **Aturan Output JSON (Siap Tempel ke AI Relay Tab Naskah)**:
@@ -184,8 +184,8 @@ Saat user hanya memberi perintah singkat (mis. *"Bikin video promo Galore Motion
 2. **No-Laptop / Pemula Total**: *"Gak punya laptop spek dewa & nol skill editing? Tetap bisa upload video 1080p tiap hari."*
 3. **UMKM Foto Produk**: *"Foto produk di HP bisa langsung jadi video iklan bergerak lengkap suara & subtitle."*
 4. **Showcase Gaya Visual**: *"1 naskah, bisa ganti jadi Sobekan Kertas, Blueprint, Futuristik, sampai 3D Blocky Story."*
-5. **Lifetime Deal / Hemat**: *"Stop bayar editor mahal tiap bulan — sekali bayar Rp149rb, produksi konten sepuasnya."*
-6. **Affiliate Hustle**: *"Ajak kreator pakai Galore Motion, komisi sampai 40% (Rp44.700 per Lifetime / Rp22.800 per Bulanan)."*
+5. **Lifetime Deal / Hemat**: *"Stop bayar editor mahal tiap bulan — sekali bayar Rp99rb, produksi konten sepuasnya."*
+6. **Affiliate Hustle**: *"Ajak kreator pakai Galore Motion, komisi sampai 40% (Rp29.700 per Lifetime / Rp15.600 per Bulanan)."*
 
 ---
 
