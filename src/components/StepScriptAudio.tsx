@@ -395,6 +395,7 @@ ${humanized}
   const [isPreviewingVoice, setIsPreviewingVoice] = useState(false);
   const [elevenLabsVoices, setElevenLabsVoices] = useState<ElevenLabsVoiceOption[]>(ELEVENLABS_DEFAULT_VOICES);
   const [isLoadingElevenVoices, setIsLoadingElevenVoices] = useState(false);
+  const [elevenVoicesNotice, setElevenVoicesNotice] = useState<string | null>(null);
   const elevenVoicesFetchedRef = useRef(false);
 
   const ttsMode: TtsEngineMode = project.ttsEngine || "auto";
@@ -402,7 +403,7 @@ ${humanized}
   const activeElevenLabsVoiceId =
     project.elevenLabsVoiceId && elevenLabsVoices.some((v) => v.id === project.elevenLabsVoiceId)
       ? project.elevenLabsVoiceId
-      : elevenLabsVoices[0]?.id || "21m00Tcm4TlvDq8ikWAM";
+      : elevenLabsVoices[0]?.id || ELEVENLABS_DEFAULT_VOICES[0].id;
   const selectedElevenVoiceName =
     elevenLabsVoices.find((v) => v.id === activeElevenLabsVoiceId)?.name || "ElevenLabs";
 
@@ -415,27 +416,54 @@ ${humanized}
   const studioAudioCtxRef = useRef<AudioContext | null>(null);
   const audioPreviewRef = useRef<HTMLAudioElement | null>(null);
 
+  const loadElevenLabsVoices = async (isManualRefresh = false) => {
+    setIsLoadingElevenVoices(true);
+    try {
+      const res = await getJson<{
+        configured: boolean;
+        voices: ElevenLabsVoiceOption[];
+        source?: "indonesian" | "account_fallback" | "unconfigured";
+        sharedError?: string;
+      }>(`/api/elevenlabs/voices?refresh=1&t=${Date.now()}`);
+
+      if (!res?.configured) {
+        setElevenLabsVoices(ELEVENLABS_DEFAULT_VOICES);
+        setElevenVoicesNotice(
+          "ELEVENLABS_API_KEY belum aktif di server — menampilkan preset Indonesia dasar."
+        );
+        return;
+      }
+
+      if (Array.isArray(res.voices) && res.voices.length > 0) {
+        setElevenLabsVoices(res.voices);
+        if (res.source === "indonesian") {
+          elevenVoicesFetchedRef.current = true;
+          setElevenVoicesNotice(null);
+        } else {
+          setElevenVoicesNotice(
+            `Voice Library Indonesia belum termuat (${res.sharedError || "periksa izin API key ElevenLabs"}) — sementara menampilkan suara akun.`
+          );
+        }
+      } else {
+        setElevenLabsVoices(ELEVENLABS_DEFAULT_VOICES);
+        setElevenVoicesNotice(
+          res.sharedError
+            ? `Daftar suara Indonesia gagal dimuat (${res.sharedError}) — menampilkan preset dasar.`
+            : "Belum ada suara Indonesia ditemukan — menampilkan preset dasar."
+        );
+      }
+    } catch {
+      if (isManualRefresh) {
+        setElevenVoicesNotice("Gagal menyegarkan daftar suara ElevenLabs dari server.");
+      }
+    } finally {
+      setIsLoadingElevenVoices(false);
+    }
+  };
+
   useEffect(() => {
     if (ttsMode !== "elevenlabs" || elevenVoicesFetchedRef.current) return;
-    let cancelled = false;
-    setIsLoadingElevenVoices(true);
-    getJson<{ configured: boolean; voices: ElevenLabsVoiceOption[] }>("/api/elevenlabs/voices?refresh=1")
-      .then((res) => {
-        if (cancelled) return;
-        elevenVoicesFetchedRef.current = true;
-        if (Array.isArray(res?.voices) && res.voices.length > 0) {
-          setElevenLabsVoices(res.voices);
-        }
-      })
-      .catch(() => {
-        // Keep curated default ElevenLabs voices as fallback
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoadingElevenVoices(false);
-      });
-    return () => {
-      cancelled = true;
-    };
+    void loadElevenLabsVoices(false);
   }, [ttsMode]);
 
   useEffect(() => {
@@ -1651,6 +1679,16 @@ ${humanized}
                   </select>
                   <button
                     type="button"
+                    onClick={() => void loadElevenLabsVoices(true)}
+                    disabled={isLoadingElevenVoices}
+                    title="Muat ulang daftar suara Indonesia ElevenLabs"
+                    aria-label="Muat ulang daftar suara Indonesia ElevenLabs"
+                    className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border border-white/15 bg-[#070912] text-[#cbd5e1] transition hover:border-[#00f0ff]/60 hover:text-[#00f0ff] disabled:opacity-50"
+                  >
+                    <RotateCcw className={`h-3.5 w-3.5 ${isLoadingElevenVoices ? "animate-spin" : ""}`} />
+                  </button>
+                  <button
+                    type="button"
                     onClick={handlePreviewSelectedVoice}
                     title="Putar contoh suara ElevenLabs terpilih"
                     aria-label="Putar contoh suara ElevenLabs"
@@ -1667,6 +1705,11 @@ ${humanized}
                     )}
                   </button>
                 </div>
+                {elevenVoicesNotice && (
+                  <p className="mt-1.5 text-[11px] font-semibold leading-snug text-[#fbbf24]">
+                    {elevenVoicesNotice}
+                  </p>
+                )}
               </div>
             ) : (
               <div className="min-w-0">

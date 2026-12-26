@@ -711,22 +711,38 @@ export interface ElevenLabsVoiceOption {
 }
 
 export const ELEVENLABS_DEFAULT_VOICES: ElevenLabsVoiceOption[] = [
-  { id: "21m00Tcm4TlvDq8ikWAM", name: "Rachel", label: "Rachel — Tenang & Jelas (Narator)" },
-  { id: "pNInz6obpgDQGcFmaJgB", name: "Adam", label: "Adam — Dalam & Berwibawa (Pria)" },
-  { id: "ErXwobaYiN019PkySvjV", name: "Antoni", label: "Antoni — Ramah & Mengalir (Pria)" },
-  { id: "EXAVITQu4vr4xnSDxMaL", name: "Bella", label: "Bella — Lembut & Hangat (Wanita)" },
-  { id: "TxGEqnHWrfWFTfGW9XjX", name: "Josh", label: "Josh — Muda & Enerjik (Pria)" },
-  { id: "VR6AewLTigWG4xSOukaG", name: "Arnold", label: "Arnold — Tegas & Sinematik (Pria)" },
-  { id: "AZnzlk1XvdvUeBnXmlld", name: "Domi", label: "Domi — Kuat & Ekspresif (Wanita)" },
-  { id: "MF3mGyEYCl7XYWbV9V6O", name: "Elli", label: "Elli — Cerah & Emosional (Wanita)" },
-  { id: "yoZ06aMxZJJ28mfd3POQ", name: "Sam", label: "Sam — Serius & Edukatif (Pria)" },
-  { id: "TX3LPaxmHKxFdv7VOQHJ", name: "Liam", label: "Liam — Natural & Conversational (Pria)" },
-  { id: "XB0fDUnXU5powFXDhCwa", name: "Charlotte", label: "Charlotte — Elegan & Storyteller (Wanita)" },
-  { id: "onwK4e9ZLuTAKqWW03F9", name: "Daniel", label: "Daniel — Berita & Dokumenter (Pria)" },
-  { id: "Xb7hH8MSUJpSbSDYk0k2", name: "Alice", label: "Alice — Percaya Diri & Edukasi (Wanita)" },
-  { id: "IKne3meq5aSn9XLyUdCD", name: "Charlie", label: "Charlie — Santai & Akrab (Pria)" },
-  { id: "JBFqnCBsd6RMkjVDRZzb", name: "George", label: "George — Hangat & Bercerita (Pria)" },
-  { id: "jsCqWAovK2LkecY7zXl4", name: "Freya", label: "Freya — Halus & Intim (Wanita)" },
+  {
+    id: "ktuV36QFA8RfcsGzO0Ss",
+    name: "Aries",
+    label: "🇮🇩 Aries — Indonesia · Pria · Santai & Jelas",
+    category: "library",
+    gender: "male",
+    language: "id",
+  },
+  {
+    id: "ffTJE9l3Kt2ipEM32UOc",
+    name: "Aita",
+    label: "🇮🇩 Aita — Indonesia · Wanita · Ekspresif & Muda",
+    category: "library",
+    gender: "female",
+    language: "id",
+  },
+  {
+    id: "RPwoahKEr9WZSgNHBLbp",
+    name: "Dito",
+    label: "🇮🇩 Dito — Indonesia · Pria · Narator Tenang",
+    category: "library",
+    gender: "male",
+    language: "id",
+  },
+  {
+    id: "zmTMXWr9TzPTCLvo0Uqr",
+    name: "Finn",
+    label: "🇮🇩 Finn — Indonesia · Pria · Enerjik & Iklan",
+    category: "library",
+    gender: "male",
+    language: "id",
+  },
 ];
 
 export const SPEAKING_STYLES: { id: string; label: string }[] = [
