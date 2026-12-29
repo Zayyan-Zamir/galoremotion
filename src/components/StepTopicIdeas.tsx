@@ -1,7 +1,6 @@
 import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
-  AudioLines,
   Check,
   ChevronDown,
   ChevronRight,
@@ -13,7 +12,6 @@ import {
   ImagePlus,
   Loader2,
   Palette,
-  Play,
   Sparkles,
   Trash2,
   User,
@@ -38,7 +36,6 @@ import { loadStep1SubTab, saveStep1SubTab, Step1SubTab } from "../utils/audioDra
 import { AiRelayPanel } from "./AiRelayPanel";
 import { AudioToScenesPanel } from "./AudioToScenesPanel";
 import { CharacterPickerModal, CharacterThumbCanvas } from "./CharacterPickerModal";
-import { MotionPreviewPlayer } from "./MotionPreviewPlayer";
 import { StylePickerModal } from "./StylePickerModal";
 
 interface StepTopicIdeasProps {
@@ -294,115 +291,8 @@ export function StepTopicIdeas({
 
   const selectedIdea = project.ideas.find((i) => i.id === project.selectedIdeaId) || null;
 
-  const scrollToWorkspace = () => {
-    document.getElementById("studio-topic-card")?.scrollIntoView({ behavior: "smooth" });
-  };
-
   return (
     <div className="min-w-0 space-y-6 sm:space-y-8">
-      {/* Galore Hero Split */}
-      <section className="grid min-w-0 items-center gap-6 py-1 sm:gap-8 sm:py-2 lg:grid-cols-[1.15fr_0.85fr]">
-        <div className="min-w-0 space-y-4">
-          <p className="text-xs font-extrabold tracking-wide text-[#00f0ff]">
-            Tanpa skill edit video · 4 langkah cepat · Ekspor hingga 1080p
-          </p>
-
-          <h1 className="font-[var(--font-display)] text-2xl font-extrabold leading-[1.12] text-[#f1f5f9] sm:text-3xl lg:text-4xl [text-wrap:balance]">
-            Video animasi pendek,{" "}
-            <span className="galore-hl mt-1">langsung jadi.</span>
-          </h1>
-
-          <p className="max-w-xl text-[13px] leading-relaxed text-[#94a3b8] sm:text-sm">
-            Tulis satu topik atau salin prompt ke AI favoritmu. Galore Motion bantu racik{" "}
-            <strong className="text-[#f1f5f9]">ide</strong>, <strong className="text-[#f1f5f9]">naskah</strong>,{" "}
-            <strong className="text-[#f1f5f9]">suara narator</strong>, <strong className="text-[#f1f5f9]">subtitle</strong>, sampai{" "}
-            <strong className="text-[#f1f5f9]">animasi Full HD</strong> siap upload ke TikTok, Reels, dan Shorts.
-          </p>
-
-          <div className="flex flex-wrap items-center gap-3 pt-1 sm:gap-3.5">
-            <button
-              type="button"
-              onClick={scrollToWorkspace}
-              className="galore-btn inline-flex items-center gap-2 rounded-2xl border-[#00f0ff]/70 bg-[#00f0ff] px-4 py-2.5 text-xs font-extrabold text-[#060913] shadow-[0_0_22px_rgba(0,240,255,0.4)] whitespace-nowrap shrink-0 sm:px-5 sm:py-3 sm:text-sm"
-            >
-              <Sparkles className="h-4 w-4" />
-              Mulai Tulis Topik
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setSubTab("audio");
-                scrollToWorkspace();
-              }}
-              className="galore-btn inline-flex items-center gap-2 rounded-2xl border-[#22ff88]/55 bg-[#0b231b] px-4 py-2.5 text-xs font-extrabold text-[#22ff88] hover:bg-[#22ff88] hover:text-[#060913] whitespace-nowrap shrink-0 sm:px-5 sm:py-3 sm:text-sm"
-            >
-              <AudioLines className="h-4 w-4" />
-              Dari Audio Sendiri
-            </button>
-
-            {project.scenes.length > 0 && (
-              <button
-                type="button"
-                onClick={onJumpPreview}
-                className="galore-btn inline-flex items-center gap-2 rounded-2xl border-white/20 bg-[#141c31] px-4 py-2.5 text-xs font-extrabold text-[#f1f5f9] hover:border-[#00f0ff] whitespace-nowrap shrink-0 sm:px-5 sm:py-3 sm:text-sm"
-              >
-                <Play className="h-4 w-4 text-[#00f0ff]" />
-                Buka Player Video
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Tilted Live Phone Preview */}
-        <div className="flex w-full min-w-0 flex-col items-center justify-center">
-          {project.scenes.length > 0 ? (
-            <MotionPreviewPlayer project={project} style={activeStyle} compact tilted />
-          ) : (
-            <div className="galore-card flex aspect-[9/16] w-[220px] flex-col items-center justify-center bg-gradient-to-br from-[#0e172d] to-[#1a0f2e] p-5 text-center sm:w-[250px] sm:rotate-[1.5deg] sm:p-6">
-              <span className="font-[var(--font-display)] text-lg font-extrabold text-[#00f0ff] sm:text-xl">
-                Preview Animasi
-              </span>
-              <p className="mt-2 font-[var(--font-hand)] text-base leading-snug text-[#cbd5e1] sm:text-lg">
-                Tulis topik di bawah, lalu lihat hasilnya langsung bergerak di sini.
-              </p>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* Galore Neon Marquee Feature Strip */}
-      <div
-        aria-hidden="true"
-        className="overflow-hidden border-y border-[#00f0ff]/35 bg-[#0a0f1e] py-2.5 text-[#00f0ff] shadow-[0_0_24px_rgba(0,240,255,0.12)] sm:-mx-2 sm:py-3 sm:-rotate-[0.6deg]"
-      >
-        <div className="galore-ticker-track items-center gap-7 font-[var(--font-display)] text-lg font-extrabold">
-          <span>Ide otomatis</span>
-          <span className="text-[#ff2e93]">✦</span>
-          <span>Salin prompt ke AI</span>
-          <span className="text-[#22ff88]">✦</span>
-          <span>Naskah per scene</span>
-          <span className="text-[#ff2e93]">✦</span>
-          <span>Suara narator AI</span>
-          <span className="text-[#22ff88]">✦</span>
-          <span>Subtitle bergaya</span>
-          <span className="text-[#ff2e93]">✦</span>
-          <span>Render 1080p Full HD</span>
-          <span className="text-[#22ff88]">✦</span>
-          <span>Ide otomatis</span>
-          <span className="text-[#ff2e93]">✦</span>
-          <span>Salin prompt ke AI</span>
-          <span className="text-[#22ff88]">✦</span>
-          <span>Naskah per scene</span>
-          <span className="text-[#ff2e93]">✦</span>
-          <span>Suara narator AI</span>
-          <span className="text-[#22ff88]">✦</span>
-          <span>Subtitle bergaya</span>
-          <span className="text-[#ff2e93]">✦</span>
-          <span>Render 1080p Full HD</span>
-          <span className="text-[#22ff88]">✦</span>
-        </div>
-      </div>
 
       {/* Main Step 1 Studio Card with Atur | Pilih Ide Tabs */}
       <section id="studio-topic-card" className="galore-card min-w-0 overflow-hidden p-4 sm:p-7">
