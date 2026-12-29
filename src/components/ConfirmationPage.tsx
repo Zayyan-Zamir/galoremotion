@@ -10,6 +10,7 @@ import {
   MessageCircle,
   Search,
   Send,
+  ShieldCheck,
   Sparkles,
   Upload,
   X,
@@ -261,304 +262,45 @@ export function ConfirmationPage({
       {/* Title Block */}
       <section className="max-w-2xl space-y-2">
         <p className="text-[11px] font-extrabold tracking-wide text-[#00f0ff] sm:text-xs">
-          Konfirmasi Pembayaran · /konfirmasi
+          Status Pembayaran Otomatis · Fintar
         </p>
         <h1 className="font-[var(--font-display)] text-2xl font-extrabold text-[#f1f5f9] sm:text-3xl [text-wrap:balance]">
-          Konfirmasi Pembayaran Paid Member
+          Pembayaran Otomatis via Fintar
         </h1>
         <p className="text-xs leading-relaxed text-[#94a3b8] sm:text-sm">
-          Setelah melakukan transfer, kirim data pembayaran dan bukti transfer melalui formulir di bawah ini. Admin
-          akan memverifikasi dan mengirimkan <strong className="text-[#f1f5f9]">Kode Akses Member</strong> ke
-          WhatsApp atau email Anda.
+          Pembayaran manual (transfer rekening & upload bukti) sudah dinonaktifkan. Semua pembelian paket Member dan Isi
+          Token diproses otomatis melalui <strong className="text-[#f1f5f9]">Fintar</strong> (QRIS, Virtual Account, &
+          E-Wallet) dan langsung aktif begitu terbayar.
         </p>
-        {config?.gateway?.configured && config.gateway.provider !== "manual" && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#22ff88]/40 bg-[#081d18] px-4 py-3 text-xs text-[#d1fae5]">
-            <span>
-              <strong className="text-[#22ff88]">
-                Pembayaran Otomatis ({config.gateway.provider.toUpperCase()}
-                {config.gateway.sandbox ? " Sandbox" : ""}) Aktif!
-              </strong>{" "}
-              Order baru via modal Paket Member atau Isi Token AI langsung teraktivasi otomatis tanpa konfirmasi manual di sini.
-            </span>
-            <button
-              type="button"
-              onClick={onOpenRegisterModal}
-              className="shrink-0 rounded-xl border border-[#22ff88]/60 bg-[#22ff88] px-3 py-1.5 text-[11px] font-extrabold text-[#060913] transition hover:brightness-110"
-            >
-              Bayar Otomatis Sekarang
-            </button>
-          </div>
-        )}
       </section>
 
       <div className="grid items-start gap-6 lg:grid-cols-[1.2fr_0.8fr]">
-        {/* Left: Payment Confirmation Form OR Sent State */}
-        <section className="galore-card min-w-0 p-5 sm:p-7">
-          {confirmedOrder ? (
-            <div className="space-y-5">
-              <div className="flex items-start gap-3 rounded-2xl border border-[#22ff88]/50 bg-[#091f17] p-4">
-                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#22ff88]" />
-                <div className="min-w-0 space-y-1 text-xs">
-                  <p className="font-[var(--font-display)] text-base font-extrabold text-[#22ff88]">
-                    Konfirmasi Pembayaran Terkirim
-                  </p>
-                  <p className="leading-relaxed text-[#d1fae5]">
-                    Status order <strong className="font-mono tabular-nums">{confirmedOrder.orderCode}</strong>{" "}
-                    sekarang <strong className="text-[#facc15]">Menunggu Verifikasi Admin</strong>. Akses Paid Member
-                    otomatis aktif setelah pembayaran terverifikasi.
-                  </p>
-                </div>
-              </div>
-
-              <div className="space-y-2 rounded-2xl border border-white/10 bg-[#080c17] p-4 text-xs">
-                <div className="flex justify-between gap-3">
-                  <span className="text-[#94a3b8]">Kode Order</span>
-                  <span className="font-mono font-bold text-[#00f0ff] tabular-nums">
-                    {confirmedOrder.orderCode}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <span className="text-[#94a3b8]">Email Terdaftar</span>
-                  <span className="font-semibold text-[#f1f5f9]">{confirmedOrder.email}</span>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <span className="text-[#94a3b8]">Nama Pengirim</span>
-                  <span className="font-semibold text-[#f1f5f9]">{confirmedOrder.senderName}</span>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <span className="text-[#94a3b8]">Nominal Konfirmasi</span>
-                  <span className="font-mono font-bold text-[#facc15] tabular-nums">
-                    {formatRupiah(confirmedOrder.amountPaid || confirmedOrder.exactAmount)}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <span className="text-[#94a3b8]">Metode</span>
-                  <span className="font-semibold text-[#cbd5e1]">{confirmedOrder.paymentMethod}</span>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-3">
-                {waHref && (
-                  <a
-                    href={waHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="galore-btn inline-flex items-center gap-2 rounded-xl border-[#22ff88]/70 bg-[#22ff88] px-4 py-2.5 text-xs font-extrabold text-[#060913]"
-                  >
-                    <MessageCircle className="h-4 w-4" />
-                    Kabari Admin via WhatsApp
-                  </a>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setConfirmedOrder(null)}
-                  className="galore-btn rounded-xl border-white/20 bg-[#141c31] px-4 py-2.5 text-xs font-extrabold text-[#f1f5f9]"
-                >
-                  Kirim Konfirmasi Lain
-                </button>
-              </div>
+        {/* Left: Fintar automated payment notice */}
+        <section className="galore-card min-w-0 space-y-5 p-5 sm:p-7">
+          <div className="flex items-start gap-3 rounded-2xl border border-[#22ff88]/45 bg-[#081d18] p-4">
+            <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#22ff88]" />
+            <div className="min-w-0 space-y-1 text-xs">
+              <p className="font-[var(--font-display)] text-base font-extrabold text-[#22ff88]">
+                Aktivasi Otomatis Tanpa Konfirmasi Manual
+              </p>
+              <p className="leading-relaxed text-[#d1fae5]">
+                Buat order langsung dari menu <strong className="text-white">Daftar Member</strong> atau{" "}
+                <strong className="text-white">Isi Token</strong>. Setelah Anda menyelesaikan pembayaran di halaman
+                Fintar, akses Anda otomatis aktif dalam beberapa detik tanpa perlu upload bukti transfer.
+              </p>
             </div>
-          ) : (
-            <form onSubmit={handleConfirmSubmit} className="space-y-4">
-              <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                <h2 className="font-[var(--font-display)] text-lg font-extrabold text-[#f1f5f9]">
-                  Formulir Konfirmasi Transfer
-                </h2>
-                <span className="text-[11px] font-semibold text-[#94a3b8]">
-                  Proses manual terverifikasi
-                </span>
-              </div>
+          </div>
 
-              {submitError && (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-[#ff2e93]/55 bg-[#2a0c1d] px-4 py-3 text-xs font-bold text-[#ff8ac2]"
-                >
-                  {submitError}
-                </div>
-              )}
-
-              {prefill?.planLabel && (
-                <div className="flex items-center gap-2 rounded-xl border border-[#00f0ff]/40 bg-[#08182b] px-3.5 py-2.5 text-xs text-[#a5f3fc]">
-                  <Sparkles className="h-4 w-4 shrink-0 text-[#00f0ff]" />
-                  <span>
-                    Konfirmasi Pesanan: <strong className="text-[#f1f5f9]">{prefill.planLabel}</strong>
-                  </span>
-                </div>
-              )}
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold text-[#cbd5e1]">
-                    Kode Order (jika ada)
-                  </label>
-                  <input
-                    type="text"
-                    value={orderCode}
-                    onChange={(e) => setOrderCode(e.target.value.toUpperCase())}
-                    placeholder="GLM-123456"
-                    className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 font-mono text-sm text-[#00f0ff] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold text-[#cbd5e1]">
-                    Email Terdaftar *
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="nama@email.com"
-                    className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold text-[#cbd5e1]">
-                    Nama Pemilik Rekening / Pengirim *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={senderName}
-                    onChange={(e) => setSenderName(e.target.value)}
-                    placeholder="Sesuai mutasi transfer"
-                    className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold text-[#cbd5e1]">
-                    Nomor WhatsApp *
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    value={whatsapp}
-                    onChange={(e) => setWhatsapp(e.target.value)}
-                    placeholder="0812xxxxxxxx"
-                    className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold text-[#cbd5e1]">
-                    Tujuan Pembayaran *
-                  </label>
-                  <select
-                    value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
-                    className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
-                  >
-                    <option value={`Transfer ${config?.payment.bankName || "Bank BCA"}`}>
-                      Transfer {config?.payment.bankName || "Bank BCA"}
-                    </option>
-                    <option value="QRIS / E-Wallet (GoPay, Dana, OVO, ShopeePay)">
-                      QRIS / E-Wallet (GoPay, Dana, OVO, ShopeePay)
-                    </option>
-                    <option value="Transfer Bank Mandiri / BRI / BNI">
-                      Transfer Bank Mandiri / BRI / BNI
-                    </option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold text-[#cbd5e1]">
-                    Nominal Transfer (Rp) *
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min={1000}
-                    value={amountPaid}
-                    onChange={(e) => setAmountPaid(e.target.value)}
-                    className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 font-mono text-sm text-[#facc15] tabular-nums focus:border-[#00f0ff] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold text-[#cbd5e1]">
-                    Tanggal Transfer *
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={transferDate}
-                    onChange={(e) => setTransferDate(e.target.value)}
-                    className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2.5 text-sm text-[#f1f5f9] focus:border-[#00f0ff] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold text-[#cbd5e1]">
-                    Upload Bukti Transfer (JPG/PNG)
-                  </label>
-                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-dashed border-[#00f0ff]/45 bg-[#070912] px-3.5 py-2.5 text-xs font-bold text-[#cbd5e1] transition hover:border-[#00f0ff]">
-                    <span className="inline-flex items-center gap-2 truncate">
-                      <Upload className="h-4 w-4 shrink-0 text-[#00f0ff]" />
-                      <span className="truncate">{proofFileName || "Pilih screenshot bukti"}</span>
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      onChange={handleProofSelect}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-              </div>
-
-              {proofDataUrl && (
-                <div className="relative flex items-center gap-3 rounded-xl border border-white/15 bg-[#070912] p-2.5">
-                  <img
-                    src={proofDataUrl}
-                    alt="Pratinjau bukti transfer"
-                    className="h-16 w-16 rounded-lg object-cover"
-                  />
-                  <div className="min-w-0 flex-1 text-xs">
-                    <p className="truncate font-bold text-[#f1f5f9]">{proofFileName}</p>
-                    <p className="text-[#22ff88]">Siap dikirim bersama konfirmasi</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProofDataUrl("");
-                      setProofFileName("");
-                    }}
-                    aria-label="Hapus bukti transfer"
-                    className="rounded-lg p-1.5 text-[#94a3b8] hover:bg-white/10 hover:text-[#ff8ac2]"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              )}
-
-              <div>
-                <label className="mb-1 block text-xs font-extrabold text-[#cbd5e1]">
-                  Catatan Tambahan (opsional)
-                </label>
-                <textarea
-                  rows={2}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Contoh: Transfer dari m-banking a.n. pasangan / info tambahan"
-                  className="w-full rounded-xl border border-white/15 bg-[#070912] px-3.5 py-2 text-sm text-[#f1f5f9] placeholder:text-[#64748b] focus:border-[#00f0ff] focus:outline-none"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="galore-btn flex w-full items-center justify-center gap-2 rounded-xl border-[#00f0ff]/75 bg-[#00f0ff] px-5 py-3 text-sm font-extrabold text-[#060913] shadow-[0_0_20px_rgba(0,240,255,0.4)] disabled:opacity-50"
-              >
-                {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                {isSubmitting ? "Mengirim Konfirmasi..." : "Kirim Konfirmasi Pembayaran"}
-              </button>
-            </form>
-          )}
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={onOpenRegisterModal}
+              className="galore-btn inline-flex items-center justify-center gap-2 rounded-xl border-[#00f0ff]/75 bg-[#00f0ff] px-5 py-3 text-sm font-extrabold text-[#060913] shadow-[0_0_20px_rgba(0,240,255,0.35)]"
+            >
+              <Crown className="h-4 w-4" />
+              Bayar Otomatis via Fintar
+            </button>
+          </div>
         </section>
 
         {/* Right: Status Check + Member Pass Activation */}

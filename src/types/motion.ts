@@ -346,6 +346,7 @@ export type CharacterArchetype =
   | "cewek_modis"
   | "cewek_berhijab"
   | "cewek_bercadar"
+  | "dino_kostum"
   | "stick_kurus"
   | "stick_berisi"
   | "stick_samping";
@@ -359,6 +360,7 @@ export interface CharacterPreset {
   secondaryColor: string;
   skinColor: string;
   hairOrHeadwearColor?: string;
+  renderStyle?: "2d" | "3d_blocky";
   isCustom?: boolean;
 }
 

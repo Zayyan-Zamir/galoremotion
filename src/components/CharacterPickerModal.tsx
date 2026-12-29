@@ -19,6 +19,7 @@ import {
   CharacterPose,
   drawFacelessCharacter,
 } from "../engine/characterRenderer";
+import { BlockyAction, renderBlocky3dCharacterThumb } from "../engine/blocky3dEngine";
 import { CharacterArchetype, CharacterPreset } from "../types/motion";
 
 const ARCHETYPE_OPTIONS: {
@@ -107,6 +108,16 @@ const ARCHETYPE_OPTIONS: {
     },
   },
   {
+    id: "dino_kostum",
+    label: "Kostum Dino (3D Blocky)",
+    defaults: {
+      primaryColor: "#22C55E",
+      secondaryColor: "#16A34A",
+      skinColor: "#F3C6A5",
+      hairOrHeadwearColor: "#15803D",
+    },
+  },
+  {
     id: "stick_kurus",
     label: "Stick man kurus",
     defaults: {
@@ -185,10 +196,34 @@ export function CharacterThumbCanvas({
     let rafId = 0;
     const start = performance.now();
 
+    const is3dBlocky = character.renderStyle === "3d_blocky" || character.archetype === "dino_kostum";
+    const poseToBlockyAction = (p: CharacterPose): BlockyAction => {
+      if (p === "melambai") return "melambai";
+      if (p === "berpikir") return "berpikir";
+      if (p === "main_hp") return "main_hp";
+      if (p === "melompat_girang") return "tertawa";
+      if (p === "duduk_laptop_samping") return "bicara";
+      return "idle";
+    };
+
     const drawFrame = (now: number) => {
       const t = animate ? (now - start) / 1000 : 0.35;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
+
+      if (is3dBlocky) {
+        const ok3d = renderBlocky3dCharacterThumb(ctx, width, height, character, t, {
+          action: poseToBlockyAction(pose),
+          expression: pose === "berpikir" ? "curiga" : pose === "main_hp" ? "normal" : "senang",
+          background: variant === "blueprint" ? "studio" : "warm",
+        });
+        if (ok3d) {
+          if (animate) {
+            rafId = requestAnimationFrame(drawFrame);
+          }
+          return;
+        }
+      }
 
       if (variant === "blueprint") {
         const bg = ctx.createRadialGradient(
@@ -297,6 +332,7 @@ export function CharacterPickerModal({
   const [draftSecondaryColor, setDraftSecondaryColor] = useState("#1F2937");
   const [draftSkinColor, setDraftSkinColor] = useState("#F5D0B5");
   const [draftHeadColor, setDraftHeadColor] = useState("#0B0F19");
+  const [draftRenderStyle, setDraftRenderStyle] = useState<"2d" | "3d_blocky">("2d");
   const [formError, setFormError] = useState<string | null>(null);
 
   const poseChipsContainerRef = useRef<HTMLDivElement | null>(null);
@@ -368,6 +404,7 @@ export function CharacterPickerModal({
       secondaryColor: draftSecondaryColor,
       skinColor: draftSkinColor,
       hairOrHeadwearColor: draftHeadColor,
+      renderStyle: draftRenderStyle,
       isCustom: true,
     }),
     [
@@ -379,6 +416,7 @@ export function CharacterPickerModal({
       draftSecondaryColor,
       draftSkinColor,
       draftHeadColor,
+      draftRenderStyle,
     ]
   );
 
@@ -411,6 +449,7 @@ export function CharacterPickerModal({
     setDraftSecondaryColor(def?.secondaryColor || "#F48FB1");
     setDraftSkinColor(def?.skinColor || "#F5D0B5");
     setDraftHeadColor(def?.hairOrHeadwearColor || "#F48FB1");
+    setDraftRenderStyle("2d");
     setFormError(null);
     setBuilderOpen(true);
   };
@@ -424,12 +463,16 @@ export function CharacterPickerModal({
     setDraftSecondaryColor(ch.secondaryColor);
     setDraftSkinColor(ch.skinColor);
     setDraftHeadColor(ch.hairOrHeadwearColor || ch.secondaryColor);
+    setDraftRenderStyle(ch.renderStyle === "3d_blocky" ? "3d_blocky" : "2d");
     setFormError(null);
     setBuilderOpen(true);
   };
 
   const handleArchetypeChange = (nextArch: CharacterArchetype) => {
     setDraftArchetype(nextArch);
+    if (nextArch === "dino_kostum") {
+      setDraftRenderStyle("3d_blocky");
+    }
     const found = ARCHETYPE_OPTIONS.find((a) => a.id === nextArch);
     if (found) {
       setDraftPrimaryColor(found.defaults.primaryColor);
@@ -460,6 +503,7 @@ export function CharacterPickerModal({
       secondaryColor: draftSecondaryColor,
       skinColor: draftSkinColor,
       hairOrHeadwearColor: draftHeadColor,
+      renderStyle: draftRenderStyle,
       isCustom: true,
     };
 
@@ -764,9 +808,75 @@ export function CharacterPickerModal({
               )}
             </div>
 
-            {/* Built-in Presets */}
-            <div className="space-y-1.5 pt-1">
-              {BUILTIN_CHARACTERS.map((ch) => {
+            {/* Built-in 3D Blocky Presets (Komedi Harian) */}
+            <div className="space-y-1.5 pt-2">
+              <div className="flex items-center justify-between px-1 pb-0.5">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#00f0ff]">
+                  KARAKTER 3D BLOCKY (KOMEDI HARIAN)
+                </p>
+                <span className="text-[10px] font-bold text-[#94a3b8]">
+                  Three.js 3D · Ekspresif
+                </span>
+              </div>
+              {BUILTIN_CHARACTERS.filter((ch) => ch.renderStyle === "3d_blocky").map((ch) => {
+                const selected = selectedCharacterId === ch.id;
+                return (
+                  <div
+                    key={ch.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => onSelectCharacter(ch.id)}
+                    onKeyDown={(e) => e.key === "Enter" && onSelectCharacter(ch.id)}
+                    className={`flex cursor-pointer items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 transition ${
+                      selected
+                        ? "border-[#00f0ff]/80 bg-[#00f0ff]/12"
+                        : "border-[#00f0ff]/20 bg-[#081224] hover:border-[#00f0ff]/50"
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <CharacterThumbCanvas character={ch} variant="blueprint" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="truncate text-sm font-extrabold text-[#f1f5f9]">
+                            {ch.name}
+                          </p>
+                          <span className="rounded bg-[#00f0ff]/20 px-1.5 py-0.5 text-[10px] font-extrabold text-[#00f0ff]">
+                            3D
+                          </span>
+                          {selected && (
+                            <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#22ff88] text-[#060913]">
+                              <Check className="h-2.5 w-2.5 stroke-[3]" />
+                            </span>
+                          )}
+                        </div>
+                        <p className="line-clamp-2 text-xs text-[#94a3b8]">{ch.description}</p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openDemoForChar(ch);
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#00f0ff]/35 bg-[#10203a] px-3 py-1.5 text-xs font-extrabold text-[#00f0ff] transition hover:bg-[#00f0ff] hover:text-[#060913]"
+                    >
+                      <Play className="h-3 w-3" />
+                      Demo
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Built-in 2D & Stickman Presets */}
+            <div className="space-y-1.5 pt-3">
+              <div className="px-1 pb-0.5">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#94a3b8]">
+                  KARAKTER 2D & STICKMAN
+                </p>
+              </div>
+              {BUILTIN_CHARACTERS.filter((ch) => ch.renderStyle !== "3d_blocky").map((ch) => {
                 const selected = selectedCharacterId === ch.id;
                 return (
                   <div
@@ -972,6 +1082,32 @@ export function CharacterPickerModal({
                             ))}
                           </select>
                         </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-bold text-[#cbd5e1]">Gaya render:</span>
+                        <button
+                          type="button"
+                          onClick={() => setDraftRenderStyle("2d")}
+                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
+                            draftRenderStyle === "2d"
+                              ? "border-[#ff6a13] bg-[#ff6a13]/20 text-[#ff9b61]"
+                              : "border-white/15 bg-[#070912] text-[#94a3b8]"
+                          }`}
+                        >
+                          2D Siluet
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDraftRenderStyle("3d_blocky")}
+                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
+                            draftRenderStyle === "3d_blocky"
+                              ? "border-[#00f0ff] bg-[#00f0ff]/20 text-[#00f0ff]"
+                              : "border-white/15 bg-[#070912] text-[#94a3b8]"
+                          }`}
+                        >
+                          3D Blocky
+                        </button>
                       </div>
 
                       <div>

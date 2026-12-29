@@ -105,6 +105,34 @@ function formatClock(sec: number): string {
   return `${m}:${String(rem).padStart(2, "0")}`;
 }
 
+function buildFallbackSeoFromScenes(title: string, scenes: SceneItem[]): VideoSeoMetadata {
+  const cleanTitle = (title || "Video Motion Baru").trim().slice(0, 72);
+  const snippetLines = scenes
+    .map((s) => (s.narasi || s.headline || "").trim())
+    .filter(Boolean);
+  const hook = snippetLines[0] || cleanTitle;
+  const summary = snippetLines.slice(0, 3).join(" ").slice(0, 260);
+  const wordPool = `${cleanTitle} ${summary}`
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !/^(yang|dengan|untuk|dari|pada|atau|akan|juga|buat|bisa|kalau|kita|kamu|saya|udah|sudah|tidak|jadi|karena|tapi)$/.test(w));
+  const uniqueTags = Array.from(new Set(wordPool)).slice(0, 6);
+  const hashtags = [
+    ...uniqueTags.slice(0, 3).map((t) => `#${t}`),
+    "#kontenindonesia",
+    "#shorts",
+    "#reels",
+  ].slice(0, 6);
+  return {
+    title: cleanTitle,
+    short: `${hook.slice(0, 140)} ${hashtags.slice(0, 4).join(" ")}`.trim(),
+    description: `${summary || cleanTitle}\n\n${hashtags.join(" ")}`.trim(),
+    hashtags,
+    tags: uniqueTags.length > 0 ? uniqueTags : ["galoremotion", "video", "reels"],
+  };
+}
+
 export function AudioToScenesPanel({
   project,
   activeStyle,
@@ -742,7 +770,7 @@ export function AudioToScenesPanel({
         scenes: builtScenes,
         sceneCount: builtScenes.length,
         durationPreset: formatDurationLabel(Math.round(selectedDur)),
-        ...(seoPatch ? { seo: seoPatch } : {}),
+        seo: seoPatch || buildFallbackSeoFromScenes(suggestedTitle, builtScenes),
       });
       setGeneratedScenes(builtScenes);
     } catch (err) {
@@ -924,7 +952,7 @@ export function AudioToScenesPanel({
         scenes: builtScenes,
         sceneCount: builtScenes.length,
         durationPreset: formatDurationLabel(Math.round(selectedDur)),
-        ...(res.seo ? { seo: res.seo } : {}),
+        seo: res.seo || buildFallbackSeoFromScenes(cleanTitle, builtScenes),
       };
 
       onUpdateProject(patch);

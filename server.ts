@@ -1501,60 +1501,92 @@ async function fetchSharedIndonesianVoices(apiKey: string): Promise<{
   }>;
   error?: string;
 }> {
-  const candidateUrls = [
-    "https://api.elevenlabs.io/v1/shared-voices?language=id&page_size=50&sort=usage_character_count_1y",
-    "https://api.elevenlabs.io/v1/shared-voices?language=id&page_size=50",
-    "https://api.elevenlabs.io/v1/shared-voices?language=indonesian&page_size=50",
-    "https://api.elevenlabs.io/v1/shared-voices?search=Indonesian&page_size=50",
+  type SharedVoiceRaw = {
+    voice_id?: string;
+    public_owner_id?: string;
+    name?: string;
+    gender?: string;
+    accent?: string;
+    description?: string;
+    use_case?: string;
+    category?: string;
+    language?: string;
+  };
+  const baseStrategies: Array<{ baseUrl: string; isSearchFallback: boolean }> = [
+    {
+      baseUrl: "https://api.elevenlabs.io/v1/shared-voices?language=id&page_size=100&sort=usage_character_count_1y",
+      isSearchFallback: false,
+    },
+    {
+      baseUrl: "https://api.elevenlabs.io/v1/shared-voices?language=id&page_size=100",
+      isSearchFallback: false,
+    },
+    {
+      baseUrl: "https://api.elevenlabs.io/v1/shared-voices?language=indonesian&page_size=100",
+      isSearchFallback: false,
+    },
+    {
+      baseUrl: "https://api.elevenlabs.io/v1/shared-voices?search=Indonesian&page_size=100",
+      isSearchFallback: true,
+    },
   ];
+  const MAX_PAGES = 10; // up to 1,000 Indonesian narrators
   let lastError: string | undefined;
 
-  for (const url of candidateUrls) {
-    try {
-      const resp = await fetch(url, {
-        headers: { "xi-api-key": apiKey, Accept: "application/json" },
-        signal: AbortSignal.timeout(12000),
-      });
-      if (!resp.ok) {
-        lastError = `HTTP ${resp.status}`;
-        // If auth/permission fails (401/403), don't waste time retrying alternate params
-        if (resp.status === 401 || resp.status === 403) {
-          const detail = await resp.text().catch(() => "");
-          if (/missing_permissions|voices_read|shared/i.test(detail)) {
-            lastError = `HTTP ${resp.status} (API key tidak memiliki izin baca Voice Library)`;
+  for (const strategy of baseStrategies) {
+    const collected: SharedVoiceRaw[] = [];
+    const seen = new Set<string>();
+    let authFailed = false;
+
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const pageUrl = `${strategy.baseUrl}&page=${page}`;
+      try {
+        const resp = await fetch(pageUrl, {
+          headers: { "xi-api-key": apiKey, Accept: "application/json" },
+          signal: AbortSignal.timeout(12000),
+        });
+        if (!resp.ok) {
+          lastError = `HTTP ${resp.status}`;
+          if (resp.status === 401 || resp.status === 403) {
+            const detail = await resp.text().catch(() => "");
+            if (/missing_permissions|voices_read|shared/i.test(detail)) {
+              lastError = `HTTP ${resp.status} (API key tidak memiliki izin baca Voice Library)`;
+            }
+            authFailed = true;
           }
           break;
         }
-        continue;
+        const json = (await resp.json()) as {
+          voices?: SharedVoiceRaw[];
+          has_more?: boolean;
+        };
+        const rawVoices = Array.isArray(json.voices) ? json.voices : [];
+        if (rawVoices.length === 0) break;
+
+        for (const v of rawVoices) {
+          const vid = String(v.voice_id || "").trim();
+          if (!vid || seen.has(vid)) continue;
+          if (strategy.isSearchFallback) {
+            const blob = [v.name, v.language, v.accent, v.description, v.use_case]
+              .filter(Boolean)
+              .join(" ");
+            if (!isIndonesianVoiceHint(blob)) continue;
+          }
+          seen.add(vid);
+          collected.push(v);
+        }
+
+        if (!json.has_more || rawVoices.length < 50) break;
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : "Network error";
+        break;
       }
-      const json = (await resp.json()) as {
-        voices?: Array<{
-          voice_id?: string;
-          public_owner_id?: string;
-          name?: string;
-          gender?: string;
-          accent?: string;
-          description?: string;
-          use_case?: string;
-          category?: string;
-          language?: string;
-        }>;
-      };
-      const rawVoices = Array.isArray(json.voices) ? json.voices : [];
-      const isSearchFallback = url.includes("search=Indonesian");
-      const filtered = isSearchFallback
-        ? rawVoices.filter((v) =>
-            isIndonesianVoiceHint(
-              [v.name, v.language, v.accent, v.description, v.use_case].filter(Boolean).join(" ")
-            )
-          )
-        : rawVoices;
-      if (filtered.length > 0) {
-        return { voices: filtered };
-      }
-    } catch (err) {
-      lastError = err instanceof Error ? err.message : "Network error";
     }
+
+    if (collected.length > 0) {
+      return { voices: collected };
+    }
+    if (authFailed) break;
   }
 
   return { voices: [], ...(lastError ? { error: lastError } : {}) };
@@ -2063,15 +2095,8 @@ function getPaymentDestination() {
 }
 
 function getGatewayRuntimeConfig() {
-  const rawProvider = (process.env.PAYMENT_GATEWAY || "manual").trim().toLowerCase();
-  const provider: GatewayProvider =
-    rawProvider === "tripay"
-      ? "tripay"
-      : rawProvider === "duitku"
-        ? "duitku"
-        : rawProvider === "fintar"
-          ? "fintar"
-          : "manual";
+  // Manual payment is disabled: Galore Motion exclusively uses automated Fintar checkout
+  const provider = "fintar" as GatewayProvider;
   const rawSandbox = (process.env.PAYMENT_GATEWAY_SANDBOX || "true").trim().toLowerCase() !== "false";
 
   const tripayMerchantCode = process.env.TRIPAY_MERCHANT_CODE?.trim() || "";
@@ -2084,22 +2109,16 @@ function getGatewayRuntimeConfig() {
   const fintarWebhookSecret = (process.env.FINTAR_WEBHOOK_SECRET || process.env.FINTAR_PRIVATE_KEY || "").trim();
   const fintarCustomBaseUrl = process.env.FINTAR_BASE_URL?.trim().replace(/\/+$/, "") || "";
 
-  const sandbox =
-    provider === "fintar" && fintarApiKey
-      ? fintarApiKey.startsWith("ft_test_")
-        ? true
-        : fintarApiKey.startsWith("ft_live_")
-          ? false
-          : rawSandbox
-      : rawSandbox;
+  const sandbox = fintarApiKey
+    ? fintarApiKey.startsWith("ft_test_")
+      ? true
+      : fintarApiKey.startsWith("ft_live_")
+        ? false
+        : rawSandbox
+    : rawSandbox;
 
-  const tripayReady = Boolean(tripayMerchantCode && tripayApiKey && tripayPrivateKey);
-  const duitkuReady = Boolean(duitkuMerchantCode && duitkuApiKey);
   const fintarReady = Boolean(fintarApiKey);
-  const configured =
-    (provider === "tripay" && tripayReady) ||
-    (provider === "duitku" && duitkuReady) ||
-    (provider === "fintar" && fintarReady);
+  const configured = fintarReady;
 
   return {
     provider,
@@ -5529,7 +5548,7 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
       plans: getMembershipPlans(),
       payment: getPaymentDestination(),
       gateway: {
-        provider: gatewayCfg.configured ? gatewayCfg.provider : "manual",
+        provider: "fintar",
         configured: gatewayCfg.configured,
         sandbox: gatewayCfg.sandbox,
         channels,
@@ -5643,189 +5662,66 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
       writeAffiliates(affiliates);
     }
 
-    const wantsGateway = Boolean(
-      gatewayCfg.configured && paymentChannel !== "MANUAL" && (paymentChannel || gatewayCfg.provider === "fintar")
-    );
-    const effectiveChannel = paymentChannel || (gatewayCfg.provider === "fintar" ? "ALL" : "");
-
-    if (gatewayCfg.configured && wantsGateway && effectiveChannel) {
-      try {
-        const invoice = await createGatewayInvoice({
-          orderCode,
-          fullName,
-          email,
-          whatsapp,
-          planId: selectedPlan.id,
-          planName: selectedPlan.name,
-          amount: selectedPlan.price,
-          channelCode: effectiveChannel,
-          appBaseUrl: resolvePublicAppBaseUrl(req),
-        });
-
-        const newOrder: StoredMembershipOrder = {
-          orderCode,
-          fullName,
-          email,
-          whatsapp,
-          planId: selectedPlan.id,
-          planLabel: selectedPlan.name,
-          basePrice: selectedPlan.price,
-          uniqueCode: 0,
-          exactAmount: selectedPlan.price,
-          status: "awaiting_payment",
-          createdAt: Date.now(),
-          ...(creditsGranted ? { creditsGranted, creditsRemaining: creditsGranted } : {}),
-          ...(tokensGranted ? { tokensGranted, tokensRemaining: tokensGranted } : {}),
-          ...(validReferralCode ? { referralCode: validReferralCode, commissionRate, commissionAmount, commissionCredited: false } : {}),
-          ...invoice,
-        };
-
-        orders.unshift(newOrder);
-        writeOrders(orders);
-        res.json({ order: toPublicOrderSummary(newOrder) });
-        return;
-      } catch (gwErr) {
-        console.warn("[RegisterOrder] Gateway invoice creation failed, falling back to manual transfer:", gwErr);
-      }
-    }
-
-    const uniqueCode = crypto.randomInt(105, 995);
-    const newOrder: StoredMembershipOrder = {
-      orderCode,
-      fullName,
-      email,
-      whatsapp,
-      planId: selectedPlan.id,
-      planLabel: selectedPlan.name,
-      basePrice: selectedPlan.price,
-      uniqueCode,
-      exactAmount: selectedPlan.price + uniqueCode,
-      status: "awaiting_payment",
-      createdAt: Date.now(),
-      gatewayProvider: "manual",
-      ...(creditsGranted ? { creditsGranted, creditsRemaining: creditsGranted } : {}),
-      ...(tokensGranted ? { tokensGranted, tokensRemaining: tokensGranted } : {}),
-      ...(validReferralCode ? { referralCode: validReferralCode, commissionRate, commissionAmount, commissionCredited: false } : {}),
-    };
-
-    orders.unshift(newOrder);
-    writeOrders(orders);
-    res.json({ order: toPublicOrderSummary(newOrder) });
-  });
-
-  // 7. Submit Payment Confirmation (/konfirmasi)
-  app.post("/api/membership/confirm", (req: Request, res: Response) => {
-    const body = req.body ?? {};
-    const rawOrderCode = String(body.orderCode || "").trim().toUpperCase();
-    const email = String(body.email || "").trim().toLowerCase();
-    const senderName = String(body.senderName || "").trim();
-    const whatsapp = String(body.whatsapp || "").replace(/[^\d+]/g, "").trim();
-    const paymentMethod = String(body.paymentMethod || "").trim();
-    const amountPaid = Number(body.amountPaid);
-    const transferDate = String(body.transferDate || "").trim();
-    const notes = String(body.notes || "").trim().slice(0, 400);
-    const proofDataUrl = typeof body.proofDataUrl === "string" ? body.proofDataUrl.trim() : "";
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      res.status(400).json({ error: "Format email terdaftar tidak valid." });
-      return;
-    }
-    if (senderName.length < 2 || senderName.length > 80) {
-      res.status(400).json({ error: "Isi nama pemilik rekening / pengirim." });
-      return;
-    }
-    if (whatsapp.replace(/\D/g, "").length < 9) {
-      res.status(400).json({ error: "Isi nomor WhatsApp aktif." });
-      return;
-    }
-    if (!paymentMethod) {
-      res.status(400).json({ error: "Pilih metode atau bank tujuan transfer." });
-      return;
-    }
-    if (!Number.isFinite(amountPaid) || amountPaid < 1000) {
-      res.status(400).json({ error: "Nominal transfer tidak valid." });
-      return;
-    }
-    if (!transferDate) {
-      res.status(400).json({ error: "Pilih tanggal transfer." });
-      return;
-    }
-    if (proofDataUrl) {
-      if (!/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(proofDataUrl)) {
-        res.status(400).json({ error: "Bukti transfer harus berupa gambar JPG, PNG, atau WebP." });
-        return;
-      }
-      if (proofDataUrl.length > 3_600_000) {
-        res.status(400).json({ error: "Ukuran file bukti transfer maksimal 2,5 MB." });
-        return;
-      }
-    }
-
-    const orders = readOrders();
-    let idx = -1;
-    if (rawOrderCode) {
-      idx = orders.findIndex((o) => o.orderCode.toUpperCase() === rawOrderCode);
-    }
-    if (idx === -1) {
-      idx = orders.findIndex(
-        (o) => o.email === email && (o.status === "awaiting_payment" || o.status === "rejected")
-      );
-    }
-
-    if (idx !== -1 && orders[idx].status === "active") {
-      res.json({ order: toPublicOrderSummary(orders[idx]) });
+    if (!gatewayCfg.configured) {
+      res.status(503).json({
+        error: "Pembayaran otomatis Fintar belum aktif di server (FINTAR_API_KEY belum diatur). Pembayaran manual sudah dinonaktifkan.",
+      });
       return;
     }
 
-    const now = Date.now();
-    if (idx !== -1) {
-      orders[idx] = {
-        ...orders[idx],
+    const effectiveChannel =
+      paymentChannel && paymentChannel !== "MANUAL" ? paymentChannel : "ALL";
+
+    try {
+      const invoice = await createGatewayInvoice({
+        orderCode,
+        fullName,
         email,
         whatsapp,
-        senderName,
-        paymentMethod,
-        amountPaid,
-        transferDate,
-        notes,
-        proofDataUrl: proofDataUrl || orders[idx].proofDataUrl,
-        status: "pending_verification",
-        confirmedAt: now,
-        rejectionReason: undefined,
+        planId: selectedPlan.id,
+        planName: selectedPlan.name,
+        amount: selectedPlan.price,
+        channelCode: effectiveChannel,
+        appBaseUrl: resolvePublicAppBaseUrl(req),
+      });
+
+      const newOrder: StoredMembershipOrder = {
+        orderCode,
+        fullName,
+        email,
+        whatsapp,
+        planId: selectedPlan.id,
+        planLabel: selectedPlan.name,
+        basePrice: selectedPlan.price,
+        uniqueCode: 0,
+        exactAmount: selectedPlan.price,
+        status: "awaiting_payment",
+        createdAt: Date.now(),
+        ...(creditsGranted ? { creditsGranted, creditsRemaining: creditsGranted } : {}),
+        ...(tokensGranted ? { tokensGranted, tokensRemaining: tokensGranted } : {}),
+        ...(validReferralCode ? { referralCode: validReferralCode, commissionRate, commissionAmount, commissionCredited: false } : {}),
+        ...invoice,
       };
+
+      orders.unshift(newOrder);
       writeOrders(orders);
-      res.json({ order: toPublicOrderSummary(orders[idx]) });
+      res.json({ order: toPublicOrderSummary(newOrder) });
+      return;
+    } catch (gwErr) {
+      console.warn("[RegisterOrder] Fintar invoice creation failed:", gwErr);
+      const errMsg = gwErr instanceof Error ? gwErr.message : "Gagal membuat tagihan otomatis Fintar.";
+      res.status(502).json({
+        error: `Gagal membuat tagihan otomatis Fintar: ${errMsg}`,
+      });
       return;
     }
+  });
 
-    // Allow direct payment confirmation on /konfirmasi even if user didn't pre-register
-    const plans = getMembershipPlans();
-    const matchedPlan =
-      amountPaid >= plans[1].price - 5000 ? plans[1] : plans[0];
-    const orderCode = generateUniqueOrderCode(orders);
-    const created: StoredMembershipOrder = {
-      orderCode,
-      fullName: senderName,
-      email,
-      whatsapp,
-      planId: matchedPlan.id,
-      planLabel: matchedPlan.name,
-      basePrice: matchedPlan.price,
-      uniqueCode: 0,
-      exactAmount: amountPaid,
-      status: "pending_verification",
-      createdAt: now,
-      confirmedAt: now,
-      senderName,
-      paymentMethod,
-      amountPaid,
-      transferDate,
-      proofDataUrl: proofDataUrl || undefined,
-      notes,
-    };
-    orders.unshift(created);
-    writeOrders(orders);
-    res.json({ order: toPublicOrderSummary(created) });
+  // 7. Submit Payment Confirmation (/konfirmasi) — disabled, Fintar automated checkout only
+  app.post("/api/membership/confirm", (_req: Request, res: Response) => {
+    res.status(410).json({
+      error: "Pembayaran manual telah dinonaktifkan. Silakan lakukan pembayaran otomatis melalui Fintar pada menu Paket Member atau Isi Token.",
+    });
   });
 
   // 8. Public Order Status Lookup

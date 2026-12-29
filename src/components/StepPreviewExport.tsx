@@ -339,6 +339,38 @@ export function StepPreviewExport({
   );
   const hasPresetCharacter = charSpec.mode === "preset" && Boolean(charSpec.preset);
 
+  const effectiveSeo = useMemo(() => {
+    if (project.seo && (project.seo.title || project.seo.short || project.seo.description)) {
+      return project.seo;
+    }
+    if (project.scenes.length === 0) return null;
+    const cleanTitle = (project.title || "Video Motion Baru").trim().slice(0, 72);
+    const snippetLines = project.scenes
+      .map((s) => (s.narasi || s.headline || "").trim())
+      .filter(Boolean);
+    const hook = snippetLines[0] || cleanTitle;
+    const summary = snippetLines.slice(0, 3).join(" ").slice(0, 260);
+    const wordPool = `${cleanTitle} ${summary}`
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, " ")
+      .split(/\s+/)
+      .filter((w) => w.length >= 4 && !/^(yang|dengan|untuk|dari|pada|atau|akan|juga|buat|bisa|kalau|kita|kamu|saya|udah|sudah|tidak|jadi|karena|tapi)$/.test(w));
+    const uniqueTags = Array.from(new Set(wordPool)).slice(0, 6);
+    const hashtags = [
+      ...uniqueTags.slice(0, 3).map((t) => `#${t}`),
+      "#kontenindonesia",
+      "#shorts",
+      "#reels",
+    ].slice(0, 6);
+    return {
+      title: cleanTitle,
+      short: `${hook.slice(0, 140)} ${hashtags.slice(0, 4).join(" ")}`.trim(),
+      description: `${summary || cleanTitle}\n\n${hashtags.join(" ")}`.trim(),
+      hashtags,
+      tags: uniqueTags.length > 0 ? uniqueTags : ["galoremotion", "video", "reels"],
+    };
+  }, [project.seo, project.scenes, project.title]);
+
   const isSceneVisualReady = (s: SceneItem) => isSceneVisualGenerated(s);
 
   const animatedCount = useMemo(
@@ -1975,7 +2007,7 @@ export function StepPreviewExport({
           )}
 
           {/* Ready-to-Upload SEO & Caption Pack */}
-          {project.seo && (
+          {effectiveSeo && (
             <div className="mt-6 rounded-2xl border border-white/15 bg-[#0a0f1e] p-5">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
                 <div>
@@ -1992,11 +2024,11 @@ export function StepPreviewExport({
                     handleCopyText(
                       "all-seo",
                       [
-                        project.seo?.short || project.seo?.title || "",
+                        effectiveSeo.short || effectiveSeo.title || "",
                         "",
-                        project.seo?.description || "",
+                        effectiveSeo.description || "",
                         "",
-                        (project.seo?.hashtags || []).join(" "),
+                        (effectiveSeo.hashtags || []).join(" "),
                       ]
                         .filter((v, i, arr) => v !== "" || (i > 0 && arr[i - 1] !== ""))
                         .join("\n")
@@ -2010,57 +2042,57 @@ export function StepPreviewExport({
               </div>
 
               <div className="mt-4 space-y-3 text-xs">
-                {project.seo.title && (
+                {effectiveSeo.title && (
                   <div className="rounded-xl border border-white/10 bg-[#070912] p-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-extrabold text-[#cbd5e1]">Judul YouTube</span>
                       <button
                         type="button"
-                        onClick={() => handleCopyText("title", project.seo?.title || "")}
+                        onClick={() => handleCopyText("title", effectiveSeo.title || "")}
                         className="font-bold text-[#00f0ff] hover:underline"
                       >
                         {copiedField === "title" ? "Tersalin" : "Salin"}
                       </button>
                     </div>
-                    <p className="mt-1 font-semibold text-[#f1f5f9]">{project.seo.title}</p>
+                    <p className="mt-1 font-semibold text-[#f1f5f9]">{effectiveSeo.title}</p>
                   </div>
                 )}
 
-                {project.seo.short && (
+                {effectiveSeo.short && (
                   <div className="rounded-xl border border-white/10 bg-[#070912] p-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-extrabold text-[#cbd5e1]">Caption TikTok / Reels</span>
                       <button
                         type="button"
-                        onClick={() => handleCopyText("short", project.seo?.short || "")}
+                        onClick={() => handleCopyText("short", effectiveSeo.short || "")}
                         className="font-bold text-[#00f0ff] hover:underline"
                       >
                         {copiedField === "short" ? "Tersalin" : "Salin"}
                       </button>
                     </div>
-                    <p className="mt-1 leading-relaxed text-[#f1f5f9]">{project.seo.short}</p>
+                    <p className="mt-1 leading-relaxed text-[#f1f5f9]">{effectiveSeo.short}</p>
                   </div>
                 )}
 
-                {project.seo.description && (
+                {effectiveSeo.description && (
                   <div className="rounded-xl border border-white/10 bg-[#070912] p-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-extrabold text-[#cbd5e1]">Deskripsi YouTube</span>
                       <button
                         type="button"
-                        onClick={() => handleCopyText("desc", project.seo?.description || "")}
+                        onClick={() => handleCopyText("desc", effectiveSeo.description || "")}
                         className="font-bold text-[#00f0ff] hover:underline"
                       >
                         {copiedField === "desc" ? "Tersalin" : "Salin"}
                       </button>
                     </div>
                     <p className="mt-1 whitespace-pre-line leading-relaxed text-[#cbd5e1]">
-                      {project.seo.description}
+                      {effectiveSeo.description}
                     </p>
                   </div>
                 )}
 
-                {(project.seo.hashtags.length > 0 || project.seo.tags.length > 0) && (
+                {(effectiveSeo.hashtags.length > 0 || effectiveSeo.tags.length > 0) && (
                   <div className="rounded-xl border border-white/10 bg-[#070912] p-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-extrabold text-[#cbd5e1]">Hashtag & Kata Kunci</span>
@@ -2069,9 +2101,9 @@ export function StepPreviewExport({
                         onClick={() =>
                           handleCopyText(
                             "tags",
-                            project.seo?.hashtags.length
-                              ? project.seo.hashtags.join(" ")
-                              : project.seo?.tags.join(", ") || ""
+                            effectiveSeo.hashtags.length
+                              ? effectiveSeo.hashtags.join(" ")
+                              : effectiveSeo.tags.join(", ") || ""
                           )
                         }
                         className="font-bold text-[#00f0ff] hover:underline"
@@ -2079,12 +2111,12 @@ export function StepPreviewExport({
                         {copiedField === "tags" ? "Tersalin" : "Salin"}
                       </button>
                     </div>
-                    {project.seo.hashtags.length > 0 && (
-                      <p className="mt-1 font-semibold text-[#22ff88]">{project.seo.hashtags.join(" ")}</p>
+                    {effectiveSeo.hashtags.length > 0 && (
+                      <p className="mt-1 font-semibold text-[#22ff88]">{effectiveSeo.hashtags.join(" ")}</p>
                     )}
-                    {project.seo.tags.length > 0 && (
+                    {effectiveSeo.tags.length > 0 && (
                       <p className="mt-1 text-[11px] text-[#94a3b8]">
-                        Tags: {project.seo.tags.join(" · ")}
+                        Tags: {effectiveSeo.tags.join(" · ")}
                       </p>
                     )}
                   </div>

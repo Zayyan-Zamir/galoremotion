@@ -185,7 +185,7 @@ export function MemberCheckoutModal({
 
   if (!open) return null;
 
-  const isGatewayActive = Boolean(config?.gateway?.configured && config.gateway.provider !== "manual");
+  const isGatewayActive = Boolean(config?.gateway?.configured && config.gateway.provider === "fintar");
   const gatewayChannels = config?.gateway?.channels || [];
 
   const basePlans = config?.plans || [
@@ -530,30 +530,37 @@ export function MemberCheckoutModal({
               )}
             </div>
 
+            {!isGatewayActive && config && (
+              <div className="rounded-xl border border-[#facc15]/45 bg-[#241f0b] px-3.5 py-2.5 text-xs font-semibold text-[#fde68a]">
+                Pembayaran otomatis Fintar sedang belum aktif di server. Pembayaran manual sudah dinonaktifkan.
+              </div>
+            )}
+
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || (Boolean(config) && !isGatewayActive)}
               className="galore-btn flex w-full items-center justify-center gap-2 rounded-xl border-[#00f0ff]/75 bg-[#00f0ff] px-5 py-3 text-sm font-extrabold text-[#060913] shadow-[0_0_20px_rgba(0,240,255,0.4)] disabled:opacity-50"
             >
               {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Crown className="h-4 w-4" />}
               {isSubmitting
-                ? "Menyiapkan Tagihan..."
-                : isGatewayActive
-                  ? "Bayar Sekarang · Aktivasi Otomatis"
-                  : "Lanjut ke Instruksi Pembayaran"}
+                ? "Menyiapkan Tagihan Fintar..."
+                : "Bayar Otomatis via Fintar"}
             </button>
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3 text-xs text-[#94a3b8]">
-              <span>Sudah transfer sebelumnya?</span>
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#22ff88]" />
+                Aktivasi otomatis via Fintar (QRIS, VA & E-Wallet)
+              </span>
               <button
                 type="button"
                 onClick={() => {
                   onClose();
                   onGoConfirmation();
                 }}
-                className="font-extrabold text-[#22ff88] underline hover:text-[#00f0ff]"
+                className="font-extrabold text-[#00f0ff] underline hover:text-[#22ff88]"
               >
-                Buka Halaman Konfirmasi →
+                Cek Status Order →
               </button>
             </div>
           </form>
@@ -667,96 +674,21 @@ export function MemberCheckoutModal({
 
         {tab === "register" && createdOrder && !isGatewayInvoice && (
           <div className="mt-5 space-y-4">
-            <div className="rounded-2xl border border-[#22ff88]/45 bg-[#091c16] p-4 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-extrabold text-[#22ff88]">
-                  Order dibuat · Menunggu Pembayaran
-                </span>
-                <span className="font-mono font-bold text-[#f1f5f9] tabular-nums">
-                  {createdOrder.orderCode}
-                </span>
-              </div>
-              <p className="mt-1 text-[#cbd5e1]">
-                Transfer sesuai nominal tepat (termasuk 3 digit kode unik) agar verifikasi lebih cepat.
+            <div className="rounded-2xl border border-[#ff2e93]/45 bg-[#2a0c1d] p-4 text-xs">
+              <p className="font-extrabold text-[#ff8ac2]">
+                Pembayaran manual telah dinonaktifkan
+              </p>
+              <p className="mt-1 text-[#f1f5f9]/85">
+                Order baru wajib menggunakan pembayaran otomatis Fintar agar akses Member langsung aktif tanpa verifikasi manual.
               </p>
             </div>
-
-            <div className="space-y-3 rounded-2xl border border-white/15 bg-[#080c17] p-4 text-xs">
-              <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
-                <div>
-                  <span className="text-[#94a3b8]">Total Transfer Tepat</span>
-                  <p className="mt-0.5 font-[var(--font-display)] text-xl font-extrabold text-[#facc15] tabular-nums">
-                    {formatRupiah(createdOrder.exactAmount)}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleCopy("amount", String(createdOrder.exactAmount))}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-[#141c31] px-3 py-1.5 font-extrabold text-[#f1f5f9] hover:border-[#00f0ff]"
-                >
-                  <Copy className="h-3.5 w-3.5 text-[#00f0ff]" />
-                  {copiedField === "amount" ? "Tersalin" : "Salin Nominal"}
-                </button>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#94a3b8]">Bank / Tujuan</span>
-                  <span className="font-extrabold text-[#f1f5f9]">
-                    {config?.payment.bankName || "Bank BCA"} · {config?.payment.ewallet || "Transfer"}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#94a3b8]">Nomor Rekening</span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy("rek", config?.payment.accountNumber || "")}
-                    className="inline-flex items-center gap-1.5 font-mono font-bold text-[#00f0ff] tabular-nums hover:underline"
-                  >
-                    {config?.payment.accountNumber || "Hubungi Admin"}
-                    <Copy className="h-3 w-3" />
-                    {copiedField === "rek" && <span className="text-[#22ff88]">(Tersalin)</span>}
-                  </button>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#94a3b8]">Atas Nama</span>
-                  <span className="font-bold text-[#f1f5f9]">
-                    {config?.payment.accountHolder || "Galore Motion"}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#94a3b8]">Email Terdaftar</span>
-                  <span className="font-semibold text-[#cbd5e1]">{createdOrder.email}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2.5 sm:flex-row">
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onGoConfirmation({
-                    orderCode: createdOrder.orderCode,
-                    email: createdOrder.email,
-                    whatsapp: createdOrder.whatsapp,
-                    fullName: createdOrder.fullName,
-                    amountPaid: createdOrder.exactAmount,
-                  });
-                }}
-                className="galore-btn flex flex-1 items-center justify-center gap-2 rounded-xl border-[#22ff88]/70 bg-[#22ff88] px-5 py-3 text-sm font-extrabold text-[#060913]"
-              >
-                Sudah Transfer · Konfirmasi Pembayaran
-                <ArrowRight className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreatedOrder(null)}
-                className="galore-btn rounded-xl border-white/20 bg-[#141c31] px-4 py-3 text-xs font-extrabold text-[#cbd5e1]"
-              >
-                Ubah Paket
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setCreatedOrder(null)}
+              className="galore-btn w-full rounded-xl border-white/20 bg-[#141c31] px-4 py-3 text-xs font-extrabold text-[#cbd5e1]"
+            >
+              Kembali ke Pilihan Paket
+            </button>
           </div>
         )}
 
@@ -794,7 +726,7 @@ export function MemberCheckoutModal({
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3 text-xs text-[#94a3b8]">
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck className="h-3.5 w-3.5 text-[#22ff88]" />
-                Baru saja transfer dan belum kirim bukti?
+                Pembayaran & aktivasi otomatis via Fintar
               </span>
               <button
                 type="button"
@@ -802,9 +734,9 @@ export function MemberCheckoutModal({
                   onClose();
                   onGoConfirmation({ email: loginEmail });
                 }}
-                className="font-extrabold text-[#22ff88] underline hover:text-[#00f0ff]"
+                className="font-extrabold text-[#00f0ff] underline hover:text-[#22ff88]"
               >
-                Konfirmasi di /konfirmasi →
+                Cek Status Order →
               </button>
             </div>
           </form>

@@ -2157,8 +2157,19 @@ function inferFromScene(ctx: BlockyRenderContext): Required<BlockyDirectorInput>
         (a.role === "ibu" ? "#F43F5E" : "#1E1B18"),
     }));
   } else {
+    const heroRoleFromPreset: BlockyRoleId =
+      character?.id === "blocky_3d_ibu"
+        ? "ibu"
+        : character?.id === "blocky_3d_bapak"
+          ? "ayah"
+          : character?.archetype === "dino_kostum"
+            ? "dino"
+            : character?.id === "blocky_3d_cewek_modis"
+              ? "kakak"
+              : "hero";
+
     const heroActor: BlockyActorSpec = {
-      role: "hero",
+      role: heroRoleFromPreset,
       archetype: character?.archetype || "cowok_biasa",
       shirtColor: character?.primaryColor || "#0EA5E9",
       pantsColor: character?.secondaryColor || "#1E293B",
@@ -2539,3 +2550,120 @@ export function renderBlocky3dFrame(
 
   return ok;
 }
+
+/**
+ * Renders a crisp standalone 3D Blocky character portrait/demo thumbnail
+ * directly onto a caller-provided 2D canvas context.
+ */
+export function renderBlocky3dCharacterThumb(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  character: CharacterPreset,
+  globalTime = 0.35,
+  options?: {
+    action?: BlockyAction;
+    expression?: BlockyExpression;
+    background?: "studio" | "warm";
+  }
+): boolean {
+  if (w < 8 || h < 8) return false;
+  const eng = getEngine();
+  if (!eng || eng.contextLost) return false;
+
+  const rw = Math.max(96, Math.min(512, Math.round(w)));
+  const rh = Math.max(96, Math.min(512, Math.round(h)));
+  if (eng.glCanvas.width !== rw || eng.glCanvas.height !== rh) {
+    eng.renderer.setSize(rw, rh, false);
+  }
+
+  const threeScene = eng.scene;
+  const prevBg = threeScene.background;
+  const prevFog = threeScene.fog;
+  const prevActiveEnv = eng.activeEnvKey ? eng.envCache.get(eng.activeEnvKey) : undefined;
+  if (prevActiveEnv) prevActiveEnv.group.visible = false;
+
+  const bgHex = options?.background === "warm" ? "#262133" : "#10213A";
+  threeScene.background = new THREE.Color(bgHex);
+  threeScene.fog = null;
+
+  eng.hemiLight.intensity = 1.25;
+  eng.keyLight.intensity = 1.45;
+  eng.rimLight.intensity = 0.85;
+
+  const role: BlockyRoleId =
+    character.id === "blocky_3d_ibu"
+      ? "ibu"
+      : character.id === "blocky_3d_bapak"
+        ? "ayah"
+        : character.archetype === "dino_kostum"
+          ? "dino"
+          : character.id === "blocky_3d_cewek_modis"
+            ? "kakak"
+            : "hero";
+
+  const action: BlockyAction = options?.action || "melambai";
+  const expr: BlockyExpression = options?.expression || "senang";
+  const actorSpec: BlockyActorSpec = {
+    role,
+    archetype: character.archetype,
+    shirtColor: character.primaryColor,
+    pantsColor: character.secondaryColor,
+    skinColor: character.skinColor,
+    hairColor: character.hairOrHeadwearColor || "#1E1B18",
+    x: 0,
+    z: 0,
+    rotY: 0.24 + Math.sin(globalTime * 1.1) * 0.14,
+    action,
+    expression: expr,
+    prop: role === "ayah" ? "kopi" : role === "ibu" ? "none" : "none",
+  };
+
+  const actorsGroup = eng.actorsGroup;
+  const rig = buildBlockyActor(eng, actorSpec, 0, action === "bicara" ? Math.abs(Math.sin(globalTime * 11)) * 0.7 : 0, 0, 0.12);
+  rig.root.position.set(0, 0, 0);
+  rig.root.rotation.y = actorSpec.rotY ?? 0.22;
+  poseBlockyActor(rig, action, globalTime, 2.4, 0);
+  actorsGroup.add(rig.root);
+
+  const aspect = rw / rh;
+  const cam = eng.camera;
+  cam.fov = 36;
+  cam.aspect = aspect;
+  cam.updateProjectionMatrix();
+  cam.position.set(0.28, 1.38, aspect < 0.9 ? 3.5 : 2.95);
+  cam.lookAt(0, 1.06, 0);
+
+  let ok = false;
+  try {
+    eng.renderer.render(threeScene, cam);
+    if (!eng.contextLost) {
+      ctx.drawImage(eng.glCanvas, 0, 0, w, h);
+      ok = true;
+    }
+  } catch {
+    ok = false;
+  } finally {
+    actorsGroup.traverse((obj: THREE.Object3D) => {
+      if (obj instanceof THREE.Mesh) {
+        if (obj.geometry instanceof THREE.PlaneGeometry) {
+          obj.geometry.dispose();
+        }
+        if (Array.isArray(obj.material)) {
+          obj.material[4]?.dispose();
+        } else if (obj.material instanceof THREE.MeshBasicMaterial) {
+          obj.material.dispose();
+        } else if (obj.material instanceof THREE.Material && obj.material.userData?.disposePerFrame) {
+          obj.material.dispose();
+        }
+      }
+    });
+    actorsGroup.clear();
+    threeScene.background = prevBg;
+    threeScene.fog = prevFog;
+    if (prevActiveEnv) prevActiveEnv.group.visible = true;
+  }
+
+  return ok;
+}
+

@@ -2757,7 +2757,11 @@ export function renderMotionFrame(
   }
 
   // Built-in 3D Blocky Story renderer (Three.js WebGL composited onto 2D stage + subtitles + watermark)
-  if (effectiveStyle.pattern === "blocky_story_3d" || effectiveStyle.id === "blocky_story") {
+  if (
+    effectiveStyle.pattern === "blocky_story_3d" ||
+    effectiveStyle.id === "blocky_story" ||
+    data.character?.renderStyle === "3d_blocky"
+  ) {
     const rendered3d = renderBlocky3dFrame(ctx, w, h, {
       scene,
       sceneIndex: data.sceneIndex,
