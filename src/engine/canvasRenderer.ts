@@ -1,6 +1,7 @@
 import { CameraMotion, CharacterPreset, SceneItem, SubtitlePosition, SubtitleStyle, VisualStyle, WatermarkPosition } from "../types/motion";
 import { renderBlocky3dFrame } from "./blocky3dEngine";
 import { CharacterPose, drawFacelessCharacter, inferCharacterPoseForScene } from "./characterRenderer";
+import { isCustomEngineStyle, renderCustomStyleBackground } from "./customStylesEngine";
 import {
   clamp01,
   drawIllustration2d,
@@ -916,6 +917,9 @@ function drawBackground(
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+  } else if (isCustomEngineStyle(style)) {
+    const mood = resolveEffectiveMood(style, scene, sceneIndex);
+    renderCustomStyleBackground(ctx, w, h, style.pattern, mood, t);
   } else if (style.pattern === "cel_speedlines") {
     ctx.save();
     const sky = ctx.createLinearGradient(0, 0, 0, h);

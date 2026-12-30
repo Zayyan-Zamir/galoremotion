@@ -31,22 +31,22 @@ export const STYLE_CATEGORIES: StyleCategory[] = [
 export function getStyleCategories(st: VisualStyle): StyleCategory[] {
   if (st.isCustom) return ["Buatan Sendiri", "Rapi & Modern"];
   const cats: StyleCategory[] = [];
-  if (["sobekan", "papercut", "ukiyoe", "wayang", "rubberhose", "celanime", "minidoc", "editorial", "neon_line", "science_pixel", "mixed_collage", "blocky_story"].includes(st.id)) {
+  if (["sobekan", "papercut", "ukiyoe", "wayang", "rubberhose", "celanime", "minidoc", "editorial", "neon_line", "science_pixel", "mixed_collage", "blocky_story", "red_string", "chat_pov", "arsip_rahasia"].includes(st.id)) {
     cats.push("Cerita");
   }
-  if (["popart", "mangapop", "crayon", "pixelrpg", "retro", "blocky_story"].includes(st.id)) {
+  if (["popart", "mangapop", "crayon", "pixelrpg", "retro", "blocky_story", "chat_pov", "risograph"].includes(st.id)) {
     cats.push("Ceria & Energik");
   }
-  if (["modern3d", "uiweb", "glassdark", "neobrutal", "editorial", "isometric_edu"].includes(st.id)) {
+  if (["modern3d", "uiweb", "glassdark", "neobrutal", "editorial", "isometric_edu", "whiteboard", "risograph", "lowpoly_origami"].includes(st.id)) {
     cats.push("Rapi & Modern");
   }
-  if (["watercolor", "lightbox", "oneline", "papercut"].includes(st.id)) {
+  if (["watercolor", "lightbox", "oneline", "papercut", "risograph"].includes(st.id)) {
     cats.push("Tenang & Lembut");
   }
-  if (["futuristik", "blueprint", "uiweb", "glassdark", "pixelrpg", "neon_line", "science_pixel", "isometric_edu"].includes(st.id)) {
+  if (["futuristik", "blueprint", "uiweb", "glassdark", "pixelrpg", "neon_line", "science_pixel", "isometric_edu", "terminal_crt", "lowpoly_origami", "whiteboard"].includes(st.id)) {
     cats.push("Teknologi & Data");
   }
-  if (["scribble3d", "crayon", "chalkboard", "sketchnote", "oneline", "watercolor", "mixed_collage"].includes(st.id)) {
+  if (["scribble3d", "crayon", "chalkboard", "sketchnote", "oneline", "watercolor", "mixed_collage", "whiteboard", "red_string", "arsip_rahasia"].includes(st.id)) {
     cats.push("Gambar Tangan");
   }
   return cats.length > 0 ? cats : ["Rapi & Modern"];

@@ -2,6 +2,7 @@ import { VisualStyle } from "../types/motion";
 import { renderBlocky3dFrame } from "./blocky3dEngine";
 import { renderClaymationShowcase } from "./claymationPreview";
 import { renderMixedCollageShowcase } from "./collageShowcasePreview";
+import { isCustomEngineStyle, renderCustomStyleShowcase } from "./customStylesEngine";
 import { ISOMETRIC_DURATION_SEC, renderIsometricEduShowcase } from "./isometricShowcasePreview";
 import { renderBlueprintShowcase } from "./previews/blueprintPreview";
 import { renderCelanimeShowcase } from "./previews/celanimePreview";
@@ -71,7 +72,8 @@ export function hasCustomShowcasePreview(style: VisualStyle): boolean {
     style.id === "isometric_edu" ||
     style.pattern === "isometric_edu_3d" ||
     style.id === "blocky_story" ||
-    style.pattern === "blocky_story_3d"
+    style.pattern === "blocky_story_3d" ||
+    isCustomEngineStyle(style)
   );
 }
 
@@ -1292,6 +1294,9 @@ export function renderStyleShowcasePreview(
       ctx.restore();
     }
     return { handled: ok, durationSec: dur };
+  }
+  if (isCustomEngineStyle(style)) {
+    return renderCustomStyleShowcase(ctx, w, h, style, elapsedSec);
   }
   return { handled: false, durationSec: 5.0 };
 }

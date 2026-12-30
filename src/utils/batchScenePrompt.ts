@@ -305,6 +305,54 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
     activeStyle?.pattern === "blocky_story_3d" ||
     /blocky/i.test(activeStyle?.name || "");
 
+  const customStyleDirectorBlock = (() => {
+    const p = activeStyle?.pattern;
+    if (p === "whiteboard_marker" || project.styleId === "whiteboard") {
+      return `
+## Gaya Khusus: Whiteboard Spidol (Explainer Real-Time)
+- Latar papan putih porselen bersih (\`#F9FAFB\`) dengan tepi bingkai aluminium tipis & magnet sudut.
+- Gambar diagram/ilustrasi/ikon SEOLAH sedang digambar spidol hitam (\`#111827\`), merah (\`#E11D48\`), dan biru (\`#2563EB\`) secara bertahap (\`lineCap="round"\`, coretan stabilo kuning transparan untuk highlight).
+- Sertakan ujung spidol animatif yang mengikuti kurva gambar atau garis bawah judul, serta panah/lingkaran penegas tulisan tangan.`;
+    }
+    if (p === "terminal_crt" || project.styleId === "terminal_crt") {
+      return `
+## Gaya Khusus: Terminal CRT / Hacker
+- Layar tabung CRT hitam-hijau (\`#040A06\`), teks monospace (\`ui-monospace\`) berpendar fosfor hijau (\`#22FF88\`) atau amber (\`#FACC15\`).
+- Tampilkan efek ketik command line (\`> ...\`), bar progres blok ASCII, osiloskop/gelombang sinyal animatif, kursor blok berkedip, serta garis scanline tipis horizontal.`;
+    }
+    if (p === "red_string_board" || project.styleId === "red_string") {
+      return `
+## Gaya Khusus: Dinding Investigasi (Red String Detective Board)
+- Papan gabus cokelat gelap disorot lampu meja dari atas. Bangun adegan dari kartu bukti/polaroid putih krem miring tipis dengan paku payung merah/kuning.
+- WAJIB hubungkan kartu-kartu petunjuk memakai **benang merah (\`#DC2626\`) melengkung kendur (quadraticCurveTo)** yang menggambar bertahap antar paku, lengkap lingkaran spidol merah & stempel \`"TERUNGKAP"\`.`;
+    }
+    if (p === "chat_bubble_pov" || project.styleId === "chat_pov") {
+      return `
+## Gaya Khusus: Chat Bubble POV (Notifikasi & Obrolan)
+- Tampilan ruang obrolan HP gelap modern (header kontak + status \`online\` / \`mengetik...\`).
+- Munculkan bubble chat kiri (abu gelap \`#1F2C34\`) dan kanan (hijau \`#005C4B\` + centang biru \`✓✓\`) dengan ekor segitiga & pop spring bounce bergantian sesuai dialog, lengkap indikator \`• • •\` mengetik & banner notifikasi melayang.`;
+    }
+    if (p === "risograph_indie" || project.styleId === "risograph") {
+      return `
+## Gaya Khusus: Risograph Indie (3-Warna Misregister)
+- Kertas krem katun (\`#F5EFE0\`) + maksimal 3 warna tinta kontras: Biru Riso (\`#1D3FD9\`), Koral (\`#FF4F5E\`), dan Kuning (\`#F9C74F\`).
+- WAJIB gunakan \`globalCompositeOperation = "multiply"\` pada bentuk geometris/tipografi besar dengan geseran offset 3-5px (efek salah cetak/misregister estetik), pola titik halftone, dan grain kertas halus.`;
+    }
+    if (p === "classified_archive" || project.styleId === "arsip_rahasia") {
+      return `
+## Gaya Khusus: Arsip Rahasia / Kliping Lawas
+- Kertas dokumen tua menguning (\`#DFD1B4\`) dengan noda kopi, garis lipatan tengah, lubang binder, dan grain film klasik.
+- Gunakan font mesin tik monospace (\`BERKAS #...\`), kliping foto sepia terjepit paperclip, garis sensor blok hitam yang menyapu teks rahasia, dan stempel karet merah miring \`"RAHASIA"\` yang terbanting keras.`;
+    }
+    if (p === "lowpoly_origami" || project.styleId === "lowpoly_origami") {
+      return `
+## Gaya Khusus: Origami / Low-Poly 3D
+- Semua latar gunung, awan, maupun objek utama dibentuk dari bidang segitiga geometris tajam (faceted triangles) dengan pencahayaan directional tegas (sisi terang vs sisi bayangan).
+- Animasikan objek kristal/origami 3D berputar dengan depth-sort sederhana, garis tepi putih tipis (\`rgba(255,255,255,0.4)\`), dan debu berlian mengambang.`;
+    }
+    return "";
+  })();
+
   const styleBlock = buildStyleDirectiveBlock(project, activeStyle);
   const characterBlock = buildCharacterDirectiveBlock(project, isBlockyStoryStyle);
   const clayDirectorBlock = isClayShortMovie
@@ -463,6 +511,7 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
     mixedCollageDirectorBlock.trim(),
     isometricEduDirectorBlock.trim(),
     blockyStoryDirectorBlock.trim(),
+    customStyleDirectorBlock.trim(),
   ]
     .filter(Boolean)
     .join("\n\n");

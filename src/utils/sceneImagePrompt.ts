@@ -165,6 +165,36 @@ export function buildSceneImagePrompt(
       `3D Blocky Story Rule: Vibrant 3D CGI blocky-toy animated movie aesthetic (smooth beveled cube heads/torsos/limbs, crisp soft shadows, colorful stylized 3D room/street props, expressive blocky faces like viral Indonesian 3D storytelling shorts).`
     );
   }
+  const pat = activeStyle?.pattern;
+  if (pat === "whiteboard_marker" || project.styleId === "whiteboard") {
+    lines.push(
+      `Whiteboard Marker Style Rule: Clean porcelain white dry-erase board background with hand-drawn black, crimson red (#E11D48), and royal blue (#2563EB) marker sketches, subtle yellow highlighter swishes, clean diagrams and arrows (no dark backgrounds).`
+    );
+  } else if (pat === "terminal_crt" || project.styleId === "terminal_crt") {
+    lines.push(
+      `Terminal CRT Hacker Rule: Deep black curved CRT monitor screen (#040A06) glowing with phosphor green (#22FF88) and amber (#FACC15) retro tech wireframe graphics, subtle scanlines and phosphor bloom.`
+    );
+  } else if (pat === "red_string_board" || project.styleId === "red_string") {
+    lines.push(
+      `Red String Investigation Rule: Moody dark corkboard illuminated by a warm overhead desk lamp, pinned cream polaroid photos, pushpins, tape strips, and taut crimson yarn strings connecting clues.`
+    );
+  } else if (pat === "chat_bubble_pov" || project.styleId === "chat_pov") {
+    lines.push(
+      `Chat POV Style Rule: Sleek dark modern smartphone aesthetic (#0B141A) with subtle emerald green (#25D366) ambient lighting and clean minimal illustrated subject framing suitable for an overlaid chat narrative.`
+    );
+  } else if (pat === "risograph_indie" || project.styleId === "risograph") {
+    lines.push(
+      `Risograph Indie Print Rule: Tactile cream cotton paper (#F5EFE0) screenprint illustration using only 3 spot inks — royal blue (#1D3FD9), fluorescent coral (#FF4F5E), and sun yellow (#F9C74F) — with subtle halftone grain and intentional 3px misregistration ink overlap.`
+    );
+  } else if (pat === "classified_archive" || project.styleId === "arsip_rahasia") {
+    lines.push(
+      `Classified Archive Rule: Aged 1960s sepia manila folder aesthetic (#DFD1B4) with vintage film grain, halftone archival photography mood, paperclip details, subtle crease folds, and dark vignette.`
+    );
+  } else if (pat === "lowpoly_origami" || project.styleId === "lowpoly_origami") {
+    lines.push(
+      `Origami Low-Poly 3D Rule: Crisp faceted geometric triangle mesh 3D illustration, dramatic directional lighting between bright pastel and deep indigo facets, floating origami shapes and clean low-poly mountain silhouettes.`
+    );
+  }
 
   lines.push(
     ``,

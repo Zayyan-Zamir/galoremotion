@@ -45,6 +45,13 @@ const VALID_PATTERNS: Set<PatternType> = new Set([
   "mixed_media_collage",
   "isometric_edu_3d",
   "blocky_story_3d",
+  "whiteboard_marker",
+  "terminal_crt",
+  "red_string_board",
+  "chat_bubble_pov",
+  "risograph_indie",
+  "classified_archive",
+  "lowpoly_origami",
 ]);
 
 const VALID_STROKES: Set<StrokeStyle> = new Set([
@@ -82,6 +89,13 @@ function normalizePattern(val: unknown, artHint = ""): PatternType {
   if (raw.includes("collage") || raw.includes("kolase") || raw.includes("mixed")) return "mixed_media_collage";
   if (raw.includes("isometric") || raw.includes("isometrik")) return "isometric_edu_3d";
   if (raw.includes("blocky") || raw.includes("voxel") || artHint.includes("blocky")) return "blocky_story_3d";
+  if (raw.includes("whiteboard") || raw.includes("spidol") || artHint.includes("whiteboard")) return "whiteboard_marker";
+  if (raw.includes("terminal") || raw.includes("crt") || raw.includes("hacker")) return "terminal_crt";
+  if (raw.includes("red_string") || raw.includes("investigasi") || raw.includes("detektif")) return "red_string_board";
+  if (raw.includes("chat") || raw.includes("pov") || raw.includes("bubble")) return "chat_bubble_pov";
+  if (raw.includes("risograph") || raw.includes("riso")) return "risograph_indie";
+  if (raw.includes("arsip") || raw.includes("classified") || raw.includes("rahasia")) return "classified_archive";
+  if (raw.includes("origami") || raw.includes("lowpoly") || raw.includes("low-poly")) return "lowpoly_origami";
   if (raw.includes("pixel") || raw.includes("16-bit")) return "pixel_arcade";
   if (raw.includes("hud") || raw.includes("neon")) return "hud_scan";
   if (raw.includes("chalk")) return "chalkboard_dust";

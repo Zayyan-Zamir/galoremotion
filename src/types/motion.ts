@@ -40,7 +40,14 @@ export type PatternType =
   | "pixel_dither_lab"
   | "mixed_media_collage"
   | "isometric_edu_3d"
-  | "blocky_story_3d";
+  | "blocky_story_3d"
+  | "whiteboard_marker"
+  | "terminal_crt"
+  | "red_string_board"
+  | "chat_bubble_pov"
+  | "risograph_indie"
+  | "classified_archive"
+  | "lowpoly_origami";
 
 export type StrokeStyle =
   | "hand_drawn"
