@@ -43,9 +43,12 @@ export function MotionPreviewPlayer({
   const [videoDrawTick, setVideoDrawTick] = useState(0);
 
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
+  const preloadedNextRef = useRef<{ url: string; audio: HTMLAudioElement } | null>(null);
   const lastSpokenSceneRef = useRef<number>(-1);
+  const currentTimeRef = useRef<number>(0);
   const firedSfxRef = useRef<Set<string>>(new Set());
   const musicSynthRef = useRef<AmbientMusicSynth | null>(null);
+  currentTimeRef.current = currentTime;
 
   const dims = ASPECT_RATIO_DIMENSIONS[project.aspectRatio];
   const scenes = project.scenes;
@@ -53,7 +56,7 @@ export function MotionPreviewPlayer({
   const sceneRanges = useMemo(() => {
     let acc = 0;
     return scenes.map((sc) => {
-      const dur = Math.max(1, sc.durationSec || 4);
+      const dur = Math.max(0.5, Number(sc.durationSec) || 4);
       const start = acc;
       acc += dur;
       return { start, end: acc, duration: dur };
@@ -171,6 +174,7 @@ export function MotionPreviewPlayer({
 
   const stopAudioPlayback = () => {
     if (activeAudioRef.current) {
+      activeAudioRef.current.onended = null;
       activeAudioRef.current.pause();
       activeAudioRef.current = null;
     }
@@ -182,6 +186,7 @@ export function MotionPreviewPlayer({
   useEffect(() => {
     return () => {
       stopAudioPlayback();
+      preloadedNextRef.current = null;
     };
   }, []);
 
@@ -202,6 +207,7 @@ export function MotionPreviewPlayer({
       musicSynthRef.current.start(project.musicMood);
     }
 
+    const playbackSpeed = Math.max(0.5, Math.min(2.0, project.playbackSpeed || 1.0));
     let lastTs = performance.now();
     let rafId = 0;
 
@@ -210,7 +216,20 @@ export function MotionPreviewPlayer({
       lastTs = now;
 
       setCurrentTime((prev) => {
-        const next = prev + dt;
+        const audio = activeAudioRef.current;
+        const idx = lastSpokenSceneRef.current;
+        const range = idx >= 0 && idx < sceneRanges.length ? sceneRanges[idx] : null;
+
+        // Authoritative audio clock lock: eliminates drift across long (>1 min) multi-scene playback
+        let next = prev + dt * playbackSpeed;
+        if (!muted && audio && range && !audio.paused && !audio.ended && !audio.seeking && audio.readyState >= 2) {
+          const audioDrivenTime = range.start + Math.min(range.duration, Math.max(0, audio.currentTime));
+          // Follow audio clock strictly so subtitles & voice stay glued even after stalls or mid-video pauses
+          if (Math.abs(audioDrivenTime - prev) < Math.max(1.5, range.duration)) {
+            next = audioDrivenTime;
+          }
+        }
+
         if (next >= totalDuration) {
           setIsPlaying(false);
           firedSfxRef.current.clear();
@@ -226,9 +245,9 @@ export function MotionPreviewPlayer({
       cancelAnimationFrame(rafId);
       stopAudioPlayback();
     };
-  }, [isPlaying, totalDuration, muted, project.musicMood]);
+  }, [blankScreen, isPlaying, totalDuration, muted, project.musicMood, project.playbackSpeed, sceneRanges]);
 
-  // Narrator voice playback
+  // Narrator voice playback + next-scene preload for zero-gap transitions
   useEffect(() => {
     if (!isPlaying || muted || scenes.length === 0) return;
     const idx = activeSceneInfo.index;
@@ -236,22 +255,69 @@ export function MotionPreviewPlayer({
 
     lastSpokenSceneRef.current = idx;
     if (activeAudioRef.current) {
+      activeAudioRef.current.onended = null;
       activeAudioRef.current.pause();
       activeAudioRef.current = null;
     }
 
+    const playbackSpeed = Math.max(0.5, Math.min(2.0, project.playbackSpeed || 1.0));
     const sc = scenes[idx];
+    const range = sceneRanges[idx];
     if (sc?.audioDataUrl) {
-      const audio = new Audio(sc.audioDataUrl);
-      audio.playbackRate = project.playbackSpeed || 1.0;
-      const offsetWithinScene = Math.max(0, currentTime - (sceneRanges[idx]?.start ?? 0));
-      if (offsetWithinScene > 0.15) {
-        audio.currentTime = offsetWithinScene;
+      let audio: HTMLAudioElement;
+      if (preloadedNextRef.current && preloadedNextRef.current.url === sc.audioDataUrl) {
+        audio = preloadedNextRef.current.audio;
+        preloadedNextRef.current = null;
+      } else {
+        audio = new Audio(sc.audioDataUrl);
       }
-      audio.play().catch(() => {});
+      audio.preload = "auto";
+      audio.playbackRate = playbackSpeed;
+
+      const offsetWithinScene = Math.max(0, currentTimeRef.current - (range?.start ?? 0));
+      const seekAndPlay = () => {
+        if (offsetWithinScene > 0.12) {
+          try {
+            const safeMax = Number.isFinite(audio.duration) && audio.duration > 0.2 ? audio.duration - 0.05 : offsetWithinScene;
+            audio.currentTime = Math.min(offsetWithinScene, Math.max(0, safeMax));
+          } catch {
+            // ignore seek error before metadata
+          }
+        }
+        audio.play().catch(() => {});
+      };
+
+      if (audio.readyState >= 1 || offsetWithinScene <= 0.12) {
+        seekAndPlay();
+      } else {
+        audio.addEventListener("loadedmetadata", seekAndPlay, { once: true });
+      }
+
+      // Snap cleanly to next scene when audio ends early/late (prevents cumulative inter-scene drift)
+      audio.onended = () => {
+        if (activeAudioRef.current !== audio) return;
+        const nextIdx = idx + 1;
+        if (nextIdx < sceneRanges.length) {
+          setCurrentTime(sceneRanges[nextIdx].start + 0.005);
+        } else {
+          setIsPlaying(false);
+          firedSfxRef.current.clear();
+          setCurrentTime(0);
+        }
+      };
+
       activeAudioRef.current = audio;
     }
-  }, [isPlaying, muted, activeSceneInfo.index, scenes, currentTime, sceneRanges, project.playbackSpeed]);
+
+    // Preload next scene audio in the background so transitions fire instantaneously
+    const nextSc = scenes[idx + 1];
+    if (nextSc?.audioDataUrl && (!preloadedNextRef.current || preloadedNextRef.current.url !== nextSc.audioDataUrl)) {
+      const nextAudio = new Audio(nextSc.audioDataUrl);
+      nextAudio.preload = "auto";
+      nextAudio.load();
+      preloadedNextRef.current = { url: nextSc.audioDataUrl, audio: nextAudio };
+    }
+  }, [isPlaying, muted, activeSceneInfo.index, scenes, sceneRanges, project.playbackSpeed]);
 
   // Synchronized live SFX trigger
   useEffect(() => {

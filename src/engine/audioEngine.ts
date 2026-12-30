@@ -1,22 +1,194 @@
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { getExportDimensions, resolveCharacterSpec } from "../data/presets";
-import { ExportResolution, MotionProject, VisualStyle } from "../types/motion";
+import { ExportResolution, MotionProject, SceneItem, SceneWordTiming, VisualStyle } from "../types/motion";
 import { renderMotionFrame } from "./canvasRenderer";
+import { computeSceneWordTimings } from "./illustration2d";
 import { resolveSceneSfxCues, scheduleSfxInAudioContext } from "./sfxEngine";
 
-export function getAudioDurationSec(dataUrl: string): Promise<number> {
+function getAudioDurationViaElement(dataUrl: string): Promise<number> {
   return new Promise((resolve) => {
     const audio = new Audio();
-    audio.src = dataUrl;
+    let settled = false;
+    const finish = (val: number) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      audio.onloadedmetadata = null;
+      audio.onerror = null;
+      resolve(val);
+    };
+    const timer = window.setTimeout(() => finish(4.0), 6000);
+    audio.preload = "metadata";
     audio.onloadedmetadata = () => {
-      if (Number.isFinite(audio.duration) && audio.duration > 0.5) {
-        resolve(Math.round(audio.duration * 10) / 10);
+      if (Number.isFinite(audio.duration) && audio.duration > 0.2) {
+        finish(Number(audio.duration.toFixed(3)));
       } else {
-        resolve(4.0);
+        finish(4.0);
       }
     };
-    audio.onerror = () => resolve(4.0);
+    audio.onerror = () => finish(4.0);
+    audio.src = dataUrl;
   });
+}
+
+async function decodeDataUrlBuffer(dataUrl: string): Promise<AudioBuffer | null> {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+    const res = await fetch(dataUrl);
+    const arr = await res.arrayBuffer();
+    const ctx = new AudioCtx();
+    try {
+      return await ctx.decodeAudioData(arr);
+    } finally {
+      ctx.close().catch(() => {});
+    }
+  } catch {
+    return null;
+  }
+}
+
+export async function getAudioDurationSec(dataUrl: string): Promise<number> {
+  const buf = await decodeDataUrlBuffer(dataUrl);
+  if (buf && Number.isFinite(buf.duration) && buf.duration > 0.2) {
+    return Number(buf.duration.toFixed(3));
+  }
+  return getAudioDurationViaElement(dataUrl);
+}
+
+/**
+ * Measures sample-accurate audio duration and aligns subtitle word timings
+ * to actual speech activity (trimming leading/trailing silence and allocating
+ * word windows proportional to real spoken waveform energy so mid-video
+ * pauses never push subtitles ahead of the narrator).
+ */
+export async function analyzeAudioAndComputeWordTimings(
+  scene: SceneItem
+): Promise<{ durationSec: number; wordTimings: SceneWordTiming[]; measured: boolean }> {
+  const fallbackDur = Math.max(1.0, Number(scene.durationSec) || 4);
+  if (!scene.audioDataUrl) {
+    return {
+      durationSec: fallbackDur,
+      wordTimings: computeSceneWordTimings({ ...scene, durationSec: fallbackDur }, true),
+      measured: false,
+    };
+  }
+
+  const buf = await decodeDataUrlBuffer(scene.audioDataUrl);
+  if (!buf || !Number.isFinite(buf.duration) || buf.duration <= 0.2) {
+    const elemDur = await getAudioDurationViaElement(scene.audioDataUrl);
+    const safeDur = elemDur > 0.2 ? elemDur : fallbackDur;
+    return {
+      durationSec: safeDur,
+      wordTimings: computeSceneWordTimings({ ...scene, durationSec: safeDur }, true),
+      measured: elemDur > 0.2,
+    };
+  }
+
+  const exactDur = Number(buf.duration.toFixed(3));
+  const updatedScene: SceneItem = { ...scene, durationSec: exactDur };
+  const baseTimings = computeSceneWordTimings(updatedScene, true);
+  if (baseTimings.length === 0) {
+    return { durationSec: exactDur, wordTimings: [], measured: true };
+  }
+
+  // Build 25ms RMS energy envelope across all channels
+  const sr = buf.sampleRate;
+  const hop = Math.max(1, Math.floor(sr * 0.025));
+  const frameCount = Math.max(1, Math.ceil(buf.length / hop));
+  const channels: Float32Array[] = [];
+  for (let c = 0; c < buf.numberOfChannels; c++) channels.push(buf.getChannelData(c));
+
+  const rms = new Float32Array(frameCount);
+  let maxRms = 0;
+  for (let f = 0; f < frameCount; f++) {
+    const start = f * hop;
+    const end = Math.min(buf.length, start + hop);
+    let sumSq = 0;
+    const count = Math.max(1, end - start);
+    for (let i = start; i < end; i++) {
+      let sample = 0;
+      for (let c = 0; c < channels.length; c++) sample += channels[c][i];
+      sample /= channels.length;
+      sumSq += sample * sample;
+    }
+    const val = Math.sqrt(sumSq / count);
+    rms[f] = val;
+    if (val > maxRms) maxRms = val;
+  }
+
+  if (maxRms < 0.004) {
+    return { durationSec: exactDur, wordTimings: baseTimings, measured: true };
+  }
+
+  // Detect real speech start/end (threshold at ~7% of peak loudness)
+  const silenceThresh = maxRms * 0.07;
+  let firstSpeech = 0;
+  while (firstSpeech < frameCount - 1 && rms[firstSpeech] < silenceThresh) firstSpeech++;
+  let lastSpeech = frameCount - 1;
+  while (lastSpeech > firstSpeech && rms[lastSpeech] < silenceThresh) lastSpeech--;
+
+  // Convert RMS to "speech probability" weight: silence contributes almost 0 so subtitles wait across pauses
+  const activeWeight = new Float32Array(frameCount);
+  const cumWeight = new Float64Array(frameCount + 1);
+  for (let f = 0; f < frameCount; f++) {
+    let wVal = 0;
+    if (f >= firstSpeech && f <= lastSpeech) {
+      const normalized = rms[f] / maxRms;
+      wVal = normalized < 0.065 ? 0.08 : Math.min(1.0, Math.pow(normalized, 0.45));
+    }
+    activeWeight[f] = wVal;
+    cumWeight[f + 1] = cumWeight[f] + wVal;
+  }
+
+  const totalEnergy = cumWeight[frameCount];
+  if (totalEnergy <= 0.1) {
+    return { durationSec: exactDur, wordTimings: baseTimings, measured: true };
+  }
+
+  // Compute proportional character/punctuation weights for each word
+  const wordWeights = baseTimings.map((wt) => {
+    const cleanLen = Math.max(2, wt.text.replace(/[^a-zA-Z0-9\u0600-\u06ff]/g, "").length);
+    const punct = /[,;:]/.test(wt.text) ? 0.4 : /[.!?]/.test(wt.text) ? 0.65 : 0;
+    return cleanLen * 0.48 + 1.0 + punct;
+  });
+  const totalWordWeight = wordWeights.reduce((a, b) => a + b, 0) || 1;
+
+  // Map cumulative word weights onto cumulative speech energy timeline
+  const mapEnergyToSec = (targetEnergy: number): number => {
+    if (targetEnergy <= 0) return (firstSpeech * hop) / sr;
+    if (targetEnergy >= totalEnergy) return Math.min(exactDur, ((lastSpeech + 1) * hop) / sr);
+    let lo = firstSpeech;
+    let hi = lastSpeech + 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cumWeight[mid] < targetEnergy) lo = mid + 1;
+      else hi = mid;
+    }
+    const idx = Math.max(firstSpeech, Math.min(lastSpeech, lo - 1));
+    const segSpan = Math.max(1e-6, cumWeight[idx + 1] - cumWeight[idx]);
+    const frac = Math.max(0, Math.min(1, (targetEnergy - cumWeight[idx]) / segSpan));
+    return Math.min(exactDur, ((idx + frac) * hop) / sr);
+  };
+
+  let accW = 0;
+  const aligned: SceneWordTiming[] = baseTimings.map((wt, idx) => {
+    const startSec = mapEnergyToSec((accW / totalWordWeight) * totalEnergy);
+    accW += wordWeights[idx];
+    const endSec = mapEnergyToSec((accW / totalWordWeight) * totalEnergy);
+    const safeAt = Number(Math.max(0, Math.min(exactDur - 0.04, startSec)).toFixed(3));
+    const safeEnd = Number(Math.max(safeAt + 0.04, Math.min(exactDur, endSec)).toFixed(3));
+    return {
+      text: wt.text,
+      at: safeAt,
+      end: safeEnd,
+      key: wt.key,
+    };
+  });
+
+  return { durationSec: exactDur, wordTimings: aligned, measured: true };
 }
 
 export function base64ToBlob(base64: string, mimeType = "audio/wav"): Blob {
@@ -683,14 +855,16 @@ function scheduleProjectAudioTracks(
 ): OscillatorNode[] {
   const sfxEnabled = project.sfxEnabled !== false;
   const sfxMasterVol = Math.max(0.1, Math.min(1, project.sfxVolume ?? 0.65));
+  const playbackSpeed = Math.max(0.5, Math.min(2.0, project.playbackSpeed || 1.0));
 
   let offset = 0;
   project.scenes.forEach((sc, idx) => {
-    const sceneDur = Math.max(1, sc.durationSec);
+    const sceneDur = Math.max(0.5, Number(sc.durationSec) || 4) / playbackSpeed;
     const buf = decodedBuffers[idx];
     if (buf) {
       const src = ctx.createBufferSource();
       src.buffer = buf;
+      src.playbackRate.value = playbackSpeed;
       src.connect(dest);
       src.start(baseAudioTime + offset);
     }
@@ -721,11 +895,13 @@ function scheduleProjectAudioTracks(
 
 function resolveActiveSceneAt(
   scenes: MotionProject["scenes"],
-  elapsedSec: number
+  elapsedSec: number,
+  playbackSpeed = 1.0
 ): { index: number; localTime: number; dur: number } {
+  const safeSpeed = Math.max(0.5, Math.min(2.0, playbackSpeed || 1.0));
   let acc = 0;
   for (let i = 0; i < scenes.length; i++) {
-    const dur = Math.max(1, scenes[i].durationSec);
+    const dur = Math.max(0.5, Number(scenes[i].durationSec) || 4) / safeSpeed;
     if (elapsedSec < acc + dur || i === scenes.length - 1) {
       return {
         index: i,
@@ -735,7 +911,7 @@ function resolveActiveSceneAt(
     }
     acc += dur;
   }
-  return { index: 0, localTime: 0, dur: Math.max(1, scenes[0]?.durationSec || 1) };
+  return { index: 0, localTime: 0, dur: Math.max(0.5, Number(scenes[0]?.durationSec) || 4) / safeSpeed };
 }
 
 export async function exportProjectToVideo(
@@ -754,7 +930,8 @@ export async function exportProjectToVideo(
     throw new Error("Browser tidak mendukung Canvas 2D untuk export video.");
   }
 
-  const totalSec = project.scenes.reduce((acc, s) => acc + Math.max(1, s.durationSec), 0);
+  const exportPlaybackSpeed = Math.max(0.5, Math.min(2.0, project.playbackSpeed || 1.0));
+  const totalSec = project.scenes.reduce((acc, s) => acc + Math.max(0.5, Number(s.durationSec) || 4) / exportPlaybackSpeed, 0);
   if (totalSec <= 0 || project.scenes.length === 0) {
     throw new Error("Belum ada scene untuk di-export.");
   }
@@ -1223,7 +1400,7 @@ export async function exportProjectToVideo(
             }
 
             const elapsedSec = Math.min(totalSec, frameIdx / chosenFps);
-            const { index: activeIdx, localTime, dur } = resolveActiveSceneAt(project.scenes, elapsedSec);
+            const { index: activeIdx, localTime, dur } = resolveActiveSceneAt(project.scenes, elapsedSec, exportPlaybackSpeed);
             const activeScene = project.scenes[activeIdx];
 
             if (activeScene.customVideoDataUrl) {
@@ -1427,7 +1604,7 @@ export async function exportProjectToVideo(
         return;
       }
 
-      const { index: activeIdx, localTime, dur } = resolveActiveSceneAt(project.scenes, elapsedSec);
+      const { index: activeIdx, localTime, dur } = resolveActiveSceneAt(project.scenes, elapsedSec, exportPlaybackSpeed);
       const activeScene = project.scenes[activeIdx];
       const activeVideoUrl = activeScene.customVideoDataUrl || null;
       if (activeVideoUrl !== lastActiveVideoUrl) {

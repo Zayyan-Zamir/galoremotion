@@ -4,6 +4,7 @@ import { CharacterPose, drawFacelessCharacter, inferCharacterPoseForScene } from
 import { isCustomEngineStyle, renderCustomStyleBackground } from "./customStylesEngine";
 import {
   clamp01,
+  computeSceneWordTimings,
   drawIllustration2d,
   drawLayeredDisc,
   drawPaperFoldCrease,

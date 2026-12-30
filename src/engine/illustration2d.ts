@@ -1335,25 +1335,32 @@ function cleanWordToken(w: string): string {
   return w.toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/gi, "");
 }
 
-export function computeSceneWordTimings(scene: SceneItem): SceneWordTiming[] {
-  const dur = Math.max(1.2, Number(scene.durationSec) || 4);
+export function computeSceneWordTimings(scene: SceneItem, forceRecompute = false): SceneWordTiming[] {
+  const dur = Math.max(1.0, Number(scene.durationSec) || 4);
   const rawText = (scene.narasi || scene.headline || "")
     .replace(/\((?:mendesah|tertawa|berbisik|sedih|batuk|marah|ngos-ngosan|jeda)\)/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
   if (!rawText) return [];
 
-  if (Array.isArray(scene.wordTimings) && scene.wordTimings.length > 0) {
-    return scene.wordTimings.map((wt) => ({
-      text: wt.text,
-      at: Number(wt.at),
-      end: Number(wt.end),
-      key: Boolean(wt.key),
-    }));
-  }
-
   const tokens = rawText.split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return [];
+
+  if (!forceRecompute && Array.isArray(scene.wordTimings) && scene.wordTimings.length === tokens.length) {
+    const lastEnd = Number(scene.wordTimings[scene.wordTimings.length - 1]?.end) || 0;
+    const isValid =
+      lastEnd > 0.2 &&
+      lastEnd <= dur + 0.35 &&
+      scene.wordTimings.every((wt, i) => Number.isFinite(Number(wt.at)) && Number.isFinite(Number(wt.end)) && (i === 0 || Number(wt.at) >= Number(scene.wordTimings![i - 1].at) - 0.05));
+    if (isValid) {
+      return scene.wordTimings.map((wt) => ({
+        text: wt.text,
+        at: Number(wt.at),
+        end: Number(wt.end),
+        key: Boolean(wt.key),
+      }));
+    }
+  }
 
   const emphSet = new Set(
     (scene.emphasis || "")

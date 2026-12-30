@@ -25,7 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { ASPECT_RATIO_DIMENSIONS, MUSIC_OPTIONS, getExportDimensions, resolveCharacterSpec } from "../data/presets";
-import { exportProjectToVideo, getAudioDurationSec } from "../engine/audioEngine";
+import { analyzeAudioAndComputeWordTimings, exportProjectToVideo } from "../engine/audioEngine";
 import { CHARACTER_POSES, inferCharacterPoseForScene } from "../engine/characterRenderer";
 import { computeSceneWordTimings, isAdvancedSceneCode } from "../engine/illustration2d";
 import { auth } from "../firebase";
@@ -405,7 +405,7 @@ export function StepPreviewExport({
       if (idx !== safeSceneIdx) return sc;
       const updated = { ...sc, ...patch };
       if ("narasi" in patch || "emphasis" in patch || "durationSec" in patch) {
-        updated.wordTimings = computeSceneWordTimings(updated);
+        updated.wordTimings = computeSceneWordTimings(updated, true);
       }
       return updated;
     });
@@ -733,25 +733,31 @@ export function StepPreviewExport({
     setIsSyncingSubtitles(true);
     setSyncNotice(null);
     try {
+      let adjustedCount = 0;
+      let totalWordsSynced = 0;
+      let measuredAudioCount = 0;
+
       const syncedScenes = await Promise.all(
         project.scenes.map(async (sc) => {
-          let dur = Math.max(1.5, Number(sc.durationSec) || 4);
-          if (sc.audioDataUrl) {
-            const measured = await getAudioDurationSec(sc.audioDataUrl);
-            if (Number.isFinite(measured) && measured > 0.8) {
-              dur = Number(measured.toFixed(2));
-            }
-          }
-          const updated: SceneItem = { ...sc, durationSec: dur };
+          const prevDur = Number(sc.durationSec) || 4;
+          const result = await analyzeAudioAndComputeWordTimings(sc);
+          if (result.measured) measuredAudioCount++;
+          if (Math.abs(result.durationSec - prevDur) >= 0.05) adjustedCount++;
+          totalWordsSynced += result.wordTimings.length;
           return {
-            ...updated,
-            wordTimings: computeSceneWordTimings(updated),
+            ...sc,
+            durationSec: result.durationSec,
+            wordTimings: result.wordTimings,
           };
         })
       );
+
       onUpdateProject({ scenes: syncedScenes });
-      setSyncNotice(`Timing subtitle ${syncedScenes.length} scene diselaraskan ke durasi suara!`);
-      setTimeout(() => setSyncNotice(null), 3500);
+      const totalDur = syncedScenes.reduce((acc, s) => acc + (Number(s.durationSec) || 4), 0);
+      setSyncNotice(
+        `Subtitle disinkronkan: ${totalWordsSynced} kata di ${syncedScenes.length} scene (${measuredAudioCount} audio dianalisis, ${adjustedCount} durasi dikoreksi, total ${totalDur.toFixed(1)} dtk).`
+      );
+      setTimeout(() => setSyncNotice(null), 5000);
     } finally {
       setIsSyncingSubtitles(false);
     }
