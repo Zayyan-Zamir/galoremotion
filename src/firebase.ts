@@ -20,7 +20,12 @@ import {
 } from "firebase/firestore";
 import firebaseConfig from "../firebase-applet-config.json";
 
-const app = initializeApp(firebaseConfig);
+const envAuthDomain = (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined)?.trim();
+const effectiveFirebaseConfig = envAuthDomain
+  ? { ...firebaseConfig, authDomain: envAuthDomain }
+  : firebaseConfig;
+
+const app = initializeApp(effectiveFirebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 

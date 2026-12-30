@@ -4,6 +4,7 @@ import type { NextFunction, Request, Response } from "express";
 import path from "path";
 import fs from "fs";
 import crypto from "crypto";
+import https from "https";
 import { fileURLToPath } from "url";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import { buildCategoryIdeaInstructions } from "./src/utils/ideaPromptRules.ts";
@@ -2952,6 +2953,129 @@ function getFirebaseWebApiKey(): string {
   return "";
 }
 
+let cachedFirebaseAuthUpstreamHost: string | null = null;
+function getFirebaseAuthUpstreamHost(): string {
+  if (cachedFirebaseAuthUpstreamHost !== null) return cachedFirebaseAuthUpstreamHost;
+  try {
+    const cfgPath = path.resolve(__dirname, "firebase-applet-config.json");
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, "utf8")) as {
+        authDomain?: string;
+        projectId?: string;
+      };
+      const candidate = String(parsed.authDomain || "").trim().toLowerCase();
+      if (/^[a-z0-9-]+\.(firebaseapp\.com|web\.app)$/.test(candidate)) {
+        cachedFirebaseAuthUpstreamHost = candidate;
+        return cachedFirebaseAuthUpstreamHost;
+      }
+      const projectId = String(parsed.projectId || "").trim().toLowerCase();
+      if (/^[a-z0-9-]+$/.test(projectId)) {
+        cachedFirebaseAuthUpstreamHost = `${projectId}.firebaseapp.com`;
+        return cachedFirebaseAuthUpstreamHost;
+      }
+    }
+  } catch {
+    // ignore missing config
+  }
+  cachedFirebaseAuthUpstreamHost = "";
+  return "";
+}
+
+const HOP_BY_HOP_HEADERS = new Set([
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "te",
+  "trailers",
+  "transfer-encoding",
+  "upgrade",
+]);
+
+function proxyFirebaseAuthRequest(req: Request, res: Response, next: NextFunction): void {
+  const originalUrl = req.originalUrl || req.url || "";
+  const queryIdx = originalUrl.indexOf("?");
+  const pathname = queryIdx >= 0 ? originalUrl.slice(0, queryIdx) : originalUrl;
+
+  if (!pathname.startsWith("/__/auth/") && !pathname.startsWith("/__/firebase/")) {
+    next();
+    return;
+  }
+
+  let decodedPathname = pathname;
+  try {
+    decodedPathname = decodeURIComponent(pathname);
+  } catch {
+    res.status(400).send("Bad Request");
+    return;
+  }
+  if (
+    decodedPathname.includes("..") ||
+    decodedPathname.includes("\\") ||
+    (!decodedPathname.startsWith("/__/auth/") && !decodedPathname.startsWith("/__/firebase/"))
+  ) {
+    res.status(400).send("Invalid proxy path");
+    return;
+  }
+
+  const upstreamHost = getFirebaseAuthUpstreamHost();
+  if (!upstreamHost) {
+    res.status(503).send("Firebase auth upstream not configured");
+    return;
+  }
+
+  const outboundHeaders: Record<string, string | string[]> = {};
+  for (const [key, value] of Object.entries(req.headers)) {
+    if (value === undefined) continue;
+    const lowerKey = key.toLowerCase();
+    if (HOP_BY_HOP_HEADERS.has(lowerKey) || lowerKey === "host") continue;
+    outboundHeaders[lowerKey] = value;
+  }
+  outboundHeaders.host = upstreamHost;
+  const incomingHost = req.headers["x-forwarded-host"] || req.headers.host;
+  if (incomingHost) outboundHeaders["x-forwarded-host"] = incomingHost;
+  const incomingProto = req.headers["x-forwarded-proto"] || req.protocol || "https";
+  outboundHeaders["x-forwarded-proto"] = incomingProto;
+
+  const upstreamReq = https.request(
+    {
+      protocol: "https:",
+      hostname: upstreamHost,
+      port: 443,
+      method: req.method,
+      path: originalUrl,
+      headers: outboundHeaders,
+      timeout: 15000,
+    },
+    (upstreamRes) => {
+      const responseHeaders: Record<string, string | string[]> = {};
+      for (const [key, value] of Object.entries(upstreamRes.headers)) {
+        if (value === undefined) continue;
+        const lowerKey = key.toLowerCase();
+        if (HOP_BY_HOP_HEADERS.has(lowerKey)) continue;
+        responseHeaders[key] = value;
+      }
+      res.writeHead(upstreamRes.statusCode || 502, responseHeaders);
+      upstreamRes.pipe(res);
+    }
+  );
+
+  upstreamReq.on("timeout", () => {
+    upstreamReq.destroy(new Error("Upstream timeout"));
+  });
+
+  upstreamReq.on("error", (err) => {
+    console.error("[firebase-auth-proxy] error:", err.message);
+    if (!res.headersSent) {
+      res.status(502).send("Firebase auth proxy error");
+    } else {
+      res.end();
+    }
+  });
+
+  req.pipe(upstreamReq);
+}
+
 const VERIFIED_FIREBASE_TOKEN_CACHE = new Map<string, { email: string; expiresAt: number }>();
 
 async function verifyFirebaseIdTokenEmail(idToken: string): Promise<string | null> {
@@ -3107,6 +3231,8 @@ function generateUniqueOrderCode(existing: StoredMembershipOrder[]): string {
 
 async function createServer() {
   const app = express();
+  // Proxy Firebase Auth handler paths (/__/auth/* & /__/firebase/*) before body parsing
+  app.use(proxyFirebaseAuthRequest);
   app.use(
     express.json({
       limit: "16mb",
