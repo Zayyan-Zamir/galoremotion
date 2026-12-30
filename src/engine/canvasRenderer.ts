@@ -1549,9 +1549,51 @@ function renderSubtitleBody(
   }
   if (chunks.length === 0) return null;
 
+  // Balance trailing 1-word orphan chunk (e.g. [5, 5, 1] -> [5, 3, 3])
+  if (chunks.length >= 2) {
+    const last = chunks[chunks.length - 1];
+    const prev = chunks[chunks.length - 2];
+    if (last.words.length === 1 && prev.words.length >= 4 && prev.script === last.script) {
+      const combined = [...prev.words, ...last.words];
+      const splitIdx = Math.ceil(combined.length / 2);
+      prev.words = combined.slice(0, splitIdx);
+      last.words = combined.slice(splitIdx);
+    }
+  }
+
   const safeProgress = clamp01(Number.isFinite(data.progress) ? data.progress : 0);
   const totalWordCount = Math.max(1, words.length);
-  const targetWordPos = Math.min(totalWordCount - 0.0001, safeProgress * totalWordCount);
+  const sceneDur = Math.max(0.5, Number(data.scene?.durationSec) || 4);
+  const localSec = safeProgress * sceneDur;
+  const wordTimings = data.scene ? computeSceneWordTimings(data.scene) : [];
+
+  let targetWordPos = Math.min(totalWordCount - 0.0001, safeProgress * totalWordCount);
+  if (wordTimings.length === words.length && wordTimings.length > 0) {
+    const firstAt = wordTimings[0].at;
+    const lastEnd = wordTimings[wordTimings.length - 1].end;
+    if (localSec <= firstAt) {
+      targetWordPos = 0;
+    } else if (localSec >= lastEnd) {
+      targetWordPos = totalWordCount - 0.0001;
+    } else {
+      for (let i = 0; i < wordTimings.length; i++) {
+        const wt = wordTimings[i];
+        const nextWt = wordTimings[i + 1];
+        if (localSec < wt.end) {
+          const span = Math.max(0.02, wt.end - wt.at);
+          targetWordPos = i + clamp01((localSec - wt.at) / span);
+          break;
+        }
+        // During silence/breath gap between words, hold cleanly on the word just finished
+        if (!nextWt || localSec < nextWt.at) {
+          targetWordPos = i + 0.99;
+          break;
+        }
+      }
+    }
+    targetWordPos = Math.max(0, Math.min(totalWordCount - 0.0001, targetWordPos));
+  }
+
   let runningWords = 0;
   let activeIdx = 0;
   let chunkProgress = 0;

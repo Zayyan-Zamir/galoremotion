@@ -58,16 +58,246 @@ export async function getAudioDurationSec(dataUrl: string): Promise<number> {
   return getAudioDurationViaElement(dataUrl);
 }
 
+function countIndonesianSyllables(rawWord: string): number {
+  const w = rawWord.toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]/gi, "");
+  if (!w) return 1;
+  // Numbers take noticeably more time to speak in Indonesian than 1 digit char
+  if (/^\d+$/.test(w)) {
+    if (w.length === 1) return 1.6;
+    if (w.length === 2) return 2.8;
+    if (w.length === 3) return 4.0;
+    return Math.min(8, w.length * 1.45);
+  }
+  const vowelGroups = w.match(/[aiueo]+/gi);
+  const syl = vowelGroups ? vowelGroups.length : Math.max(1, Math.round(w.length / 2.5));
+  // Long words with consonant clusters ("struktur", "eksplorasi") run slightly longer
+  const clusterBonus = /[bcdfghjklmnpqrstvwxyz]{3,}/i.test(w) ? 0.35 : 0;
+  return Math.max(1, syl + clusterBonus);
+}
+
 /**
- * Measures sample-accurate audio duration and aligns subtitle word timings
- * to actual speech activity (trimming leading/trailing silence and allocating
- * word windows proportional to real spoken waveform energy so mid-video
- * pauses never push subtitles ahead of the narrator).
+ * Studio-grade binary-VAD + Indonesian syllable-weighted subtitle aligner.
+ * Uses adaptive p15/p95 noise/peak estimation, hangover smoothing, binary speech
+ * probability (so loud punchline words never steal time from soft words), and
+ * punctuation-to-pause snapping onto real breath valleys inside the waveform.
  */
+export function alignWordTimingsToAudioBuffer(
+  scene: SceneItem,
+  buf: AudioBuffer
+): { durationSec: number; wordTimings: SceneWordTiming[] } {
+  const exactDur = Number(Math.max(0.5, buf.duration).toFixed(3));
+  const updatedScene: SceneItem = { ...scene, durationSec: exactDur };
+  const baseTimings = computeSceneWordTimings(updatedScene, true);
+  if (baseTimings.length === 0) {
+    return { durationSec: exactDur, wordTimings: [] };
+  }
+
+  // Build 10ms RMS energy envelope across all channels
+  const sr = buf.sampleRate;
+  const hopSec = 0.01;
+  const hop = Math.max(1, Math.floor(sr * hopSec));
+  const frameCount = Math.max(1, Math.ceil(buf.length / hop));
+  const channels: Float32Array[] = [];
+  for (let c = 0; c < buf.numberOfChannels; c++) channels.push(buf.getChannelData(c));
+
+  const rms = new Float32Array(frameCount);
+  for (let f = 0; f < frameCount; f++) {
+    const start = f * hop;
+    const end = Math.min(buf.length, start + hop);
+    let sumSq = 0;
+    const count = Math.max(1, end - start);
+    for (let i = start; i < end; i++) {
+      let sample = 0;
+      for (let c = 0; c < channels.length; c++) sample += channels[c][i];
+      sample /= channels.length;
+      sumSq += sample * sample;
+    }
+    rms[f] = Math.sqrt(sumSq / count);
+  }
+
+  // Adaptive threshold using p15 noise floor and p95 speech level (immune to pop/SFX spikes)
+  const sorted = Array.from(rms).sort((a, b) => a - b);
+  const p15 = sorted[Math.floor(sorted.length * 0.15)] ?? 0;
+  const p95 = sorted[Math.floor(sorted.length * 0.95)] ?? 0;
+  if (p95 < 0.004) {
+    return { durationSec: exactDur, wordTimings: baseTimings };
+  }
+  const thresh = Math.max(p15 * 2.2, p15 + (p95 - p15) * 0.13);
+
+  // Raw binary speech mask (1 = speech, 0 = silence)
+  const active = new Uint8Array(frameCount);
+  for (let f = 0; f < frameCount; f++) {
+    active[f] = rms[f] >= thresh ? 1 : 0;
+  }
+
+  // Hangover smoothing: bridge consonant gaps <= 70ms (7 frames) inside words
+  let gapStart = -1;
+  for (let f = 0; f < frameCount; f++) {
+    if (active[f] === 0) {
+      if (gapStart < 0) gapStart = f;
+    } else if (gapStart >= 0) {
+      if (gapStart > 0 && f - gapStart <= 7) {
+        for (let k = gapStart; k < f; k++) active[k] = 1;
+      }
+      gapStart = -1;
+    }
+  }
+
+  // Drop isolated noise blips <= 40ms (4 frames)
+  let runStart = -1;
+  for (let f = 0; f < frameCount; f++) {
+    if (active[f] === 1) {
+      if (runStart < 0) runStart = f;
+    } else if (runStart >= 0) {
+      if (f - runStart <= 4) {
+        for (let k = runStart; k < f; k++) active[k] = 0;
+      }
+      runStart = -1;
+    }
+  }
+
+  let firstSpeech = 0;
+  while (firstSpeech < frameCount - 1 && active[firstSpeech] === 0) firstSpeech++;
+  let lastSpeech = frameCount - 1;
+  while (lastSpeech > firstSpeech && active[lastSpeech] === 0) lastSpeech--;
+
+  // Cumulative binary speech time (pure speech seconds; pauses count as 0!)
+  const cumSpeech = new Float64Array(frameCount + 1);
+  for (let f = 0; f < frameCount; f++) {
+    cumSpeech[f + 1] = cumSpeech[f] + (f >= firstSpeech && f <= lastSpeech ? active[f] : 0);
+  }
+  const totalSpeechFrames = cumSpeech[frameCount];
+  if (totalSpeechFrames < 10) {
+    return { durationSec: exactDur, wordTimings: baseTimings };
+  }
+
+  // Collect real internal silence valleys (>= 140ms) for punctuation-to-pause snapping
+  const pauseValleys: { startFrame: number; endFrame: number; speechPos: number; len: number }[] = [];
+  let pStart = -1;
+  for (let f = firstSpeech; f <= lastSpeech; f++) {
+    if (active[f] === 0) {
+      if (pStart < 0) pStart = f;
+    } else if (pStart >= 0) {
+      const len = f - pStart;
+      if (len >= 14) {
+        pauseValleys.push({ startFrame: pStart, endFrame: f, speechPos: cumSpeech[pStart], len });
+      }
+      pStart = -1;
+    }
+  }
+
+  // Syllable weights (NO double-counted punctuation!)
+  const wordWeights = baseTimings.map((wt) => countIndonesianSyllables(wt.text));
+  const totalWeight = wordWeights.reduce((a, b) => a + b, 0) || 1;
+
+  // Compute ideal word boundary speech-positions, then gently snap clause punctuation to real pause valleys
+  const numWords = baseTimings.length;
+  const wordEndSpeechPos = new Float64Array(numWords);
+  let accW = 0;
+  for (let i = 0; i < numWords; i++) {
+    accW += wordWeights[i];
+    wordEndSpeechPos[i] = (accW / totalWeight) * totalSpeechFrames;
+  }
+
+  // Anchor punctuation word ends to nearby real pauses (monotonically, within ±450ms of speech time)
+  const usedValleys = new Set<number>();
+  let lastAnchorSpeech = 0;
+  const anchors: { wordIdx: number; speechPos: number }[] = [];
+  for (let i = 0; i < numWords - 1; i++) {
+    if (!/[,;:—–.!?]/.test(baseTimings[i].text)) continue;
+    const est = wordEndSpeechPos[i];
+    let bestVIdx = -1;
+    let bestDist = 45; // ±45 frames (~450ms) of speech time
+    for (let v = 0; v < pauseValleys.length; v++) {
+      if (usedValleys.has(v)) continue;
+      const pv = pauseValleys[v];
+      if (pv.speechPos <= lastAnchorSpeech + 12) continue;
+      const d = Math.abs(pv.speechPos - est);
+      // Slightly prefer longer pauses for full-stop sentences
+      const score = /[.!?]/.test(baseTimings[i].text) ? d - Math.min(12, pv.len * 0.25) : d;
+      if (d <= 45 && score < bestDist) {
+        bestDist = score;
+        bestVIdx = v;
+      }
+    }
+    if (bestVIdx >= 0) {
+      usedValleys.add(bestVIdx);
+      const pv = pauseValleys[bestVIdx];
+      anchors.push({ wordIdx: i, speechPos: pv.speechPos });
+      lastAnchorSpeech = pv.speechPos;
+    }
+  }
+
+  // Helper: map a speech-frame position back to real wall-clock seconds
+  const speechFrameToSec = (targetSpeech: number, preferEnd: boolean): number => {
+    if (targetSpeech <= 0) return firstSpeech * hopSec;
+    if (targetSpeech >= totalSpeechFrames) return Math.min(exactDur, (lastSpeech + 1) * hopSec);
+    let lo = firstSpeech;
+    let hi = lastSpeech + 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cumSpeech[mid] < targetSpeech) lo = mid + 1;
+      else hi = mid;
+    }
+    if (preferEnd) {
+      // Return the end of the last spoken frame before any pause
+      const idx = Math.max(firstSpeech, Math.min(lastSpeech, lo - 1));
+      return Math.min(exactDur, (idx + 1) * hopSec);
+    }
+    // Skip forward past silence so the next word lights up right as speech resumes
+    let startIdx = Math.max(firstSpeech, Math.min(lastSpeech, lo));
+    while (startIdx < lastSpeech && active[startIdx] === 0) startIdx++;
+    return Math.min(exactDur, startIdx * hopSec);
+  };
+
+  // Build piecewise-linear warped speech boundaries across anchored clause pauses
+  const segAnchors: { wordIdx: number; speechPos: number }[] = [
+    { wordIdx: -1, speechPos: 0 },
+    ...anchors,
+    { wordIdx: numWords - 1, speechPos: totalSpeechFrames },
+  ];
+
+  const finalWordStart = new Float64Array(numWords);
+  const finalWordEnd = new Float64Array(numWords);
+
+  for (let s = 0; s < segAnchors.length - 1; s++) {
+    const aStart = segAnchors[s];
+    const aEnd = segAnchors[s + 1];
+    const iFrom = aStart.wordIdx + 1;
+    const iTo = aEnd.wordIdx;
+    let segWeightSum = 0;
+    for (let i = iFrom; i <= iTo; i++) segWeightSum += wordWeights[i];
+    const segSpan = Math.max(1, aEnd.speechPos - aStart.speechPos);
+    let curSpeech = aStart.speechPos;
+    for (let i = iFrom; i <= iTo; i++) {
+      const nextSpeech = i === iTo ? aEnd.speechPos : curSpeech + (wordWeights[i] / (segWeightSum || 1)) * segSpan;
+      finalWordStart[i] = speechFrameToSec(curSpeech, false);
+      finalWordEnd[i] = speechFrameToSec(nextSpeech, true);
+      curSpeech = nextSpeech;
+    }
+  }
+
+  let prevEnd = 0;
+  const aligned: SceneWordTiming[] = baseTimings.map((wt, idx) => {
+    const rawAt = Math.max(prevEnd, finalWordStart[idx]);
+    const safeAt = Number(Math.max(0, Math.min(exactDur - 0.04, rawAt)).toFixed(3));
+    const safeEnd = Number(Math.max(safeAt + 0.04, Math.min(exactDur, finalWordEnd[idx])).toFixed(3));
+    prevEnd = safeEnd;
+    return {
+      text: wt.text,
+      at: safeAt,
+      end: safeEnd,
+      key: wt.key,
+    };
+  });
+
+  return { durationSec: exactDur, wordTimings: aligned };
+}
+
 export async function analyzeAudioAndComputeWordTimings(
   scene: SceneItem
 ): Promise<{ durationSec: number; wordTimings: SceneWordTiming[]; measured: boolean }> {
-  const fallbackDur = Math.max(1.0, Number(scene.durationSec) || 4);
+  const fallbackDur = Math.max(0.5, Number(scene.durationSec) || 4);
   if (!scene.audioDataUrl) {
     return {
       durationSec: fallbackDur,
@@ -87,108 +317,8 @@ export async function analyzeAudioAndComputeWordTimings(
     };
   }
 
-  const exactDur = Number(buf.duration.toFixed(3));
-  const updatedScene: SceneItem = { ...scene, durationSec: exactDur };
-  const baseTimings = computeSceneWordTimings(updatedScene, true);
-  if (baseTimings.length === 0) {
-    return { durationSec: exactDur, wordTimings: [], measured: true };
-  }
-
-  // Build 25ms RMS energy envelope across all channels
-  const sr = buf.sampleRate;
-  const hop = Math.max(1, Math.floor(sr * 0.025));
-  const frameCount = Math.max(1, Math.ceil(buf.length / hop));
-  const channels: Float32Array[] = [];
-  for (let c = 0; c < buf.numberOfChannels; c++) channels.push(buf.getChannelData(c));
-
-  const rms = new Float32Array(frameCount);
-  let maxRms = 0;
-  for (let f = 0; f < frameCount; f++) {
-    const start = f * hop;
-    const end = Math.min(buf.length, start + hop);
-    let sumSq = 0;
-    const count = Math.max(1, end - start);
-    for (let i = start; i < end; i++) {
-      let sample = 0;
-      for (let c = 0; c < channels.length; c++) sample += channels[c][i];
-      sample /= channels.length;
-      sumSq += sample * sample;
-    }
-    const val = Math.sqrt(sumSq / count);
-    rms[f] = val;
-    if (val > maxRms) maxRms = val;
-  }
-
-  if (maxRms < 0.004) {
-    return { durationSec: exactDur, wordTimings: baseTimings, measured: true };
-  }
-
-  // Detect real speech start/end (threshold at ~7% of peak loudness)
-  const silenceThresh = maxRms * 0.07;
-  let firstSpeech = 0;
-  while (firstSpeech < frameCount - 1 && rms[firstSpeech] < silenceThresh) firstSpeech++;
-  let lastSpeech = frameCount - 1;
-  while (lastSpeech > firstSpeech && rms[lastSpeech] < silenceThresh) lastSpeech--;
-
-  // Convert RMS to "speech probability" weight: silence contributes almost 0 so subtitles wait across pauses
-  const activeWeight = new Float32Array(frameCount);
-  const cumWeight = new Float64Array(frameCount + 1);
-  for (let f = 0; f < frameCount; f++) {
-    let wVal = 0;
-    if (f >= firstSpeech && f <= lastSpeech) {
-      const normalized = rms[f] / maxRms;
-      wVal = normalized < 0.065 ? 0.08 : Math.min(1.0, Math.pow(normalized, 0.45));
-    }
-    activeWeight[f] = wVal;
-    cumWeight[f + 1] = cumWeight[f] + wVal;
-  }
-
-  const totalEnergy = cumWeight[frameCount];
-  if (totalEnergy <= 0.1) {
-    return { durationSec: exactDur, wordTimings: baseTimings, measured: true };
-  }
-
-  // Compute proportional character/punctuation weights for each word
-  const wordWeights = baseTimings.map((wt) => {
-    const cleanLen = Math.max(2, wt.text.replace(/[^a-zA-Z0-9\u0600-\u06ff]/g, "").length);
-    const punct = /[,;:]/.test(wt.text) ? 0.4 : /[.!?]/.test(wt.text) ? 0.65 : 0;
-    return cleanLen * 0.48 + 1.0 + punct;
-  });
-  const totalWordWeight = wordWeights.reduce((a, b) => a + b, 0) || 1;
-
-  // Map cumulative word weights onto cumulative speech energy timeline
-  const mapEnergyToSec = (targetEnergy: number): number => {
-    if (targetEnergy <= 0) return (firstSpeech * hop) / sr;
-    if (targetEnergy >= totalEnergy) return Math.min(exactDur, ((lastSpeech + 1) * hop) / sr);
-    let lo = firstSpeech;
-    let hi = lastSpeech + 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (cumWeight[mid] < targetEnergy) lo = mid + 1;
-      else hi = mid;
-    }
-    const idx = Math.max(firstSpeech, Math.min(lastSpeech, lo - 1));
-    const segSpan = Math.max(1e-6, cumWeight[idx + 1] - cumWeight[idx]);
-    const frac = Math.max(0, Math.min(1, (targetEnergy - cumWeight[idx]) / segSpan));
-    return Math.min(exactDur, ((idx + frac) * hop) / sr);
-  };
-
-  let accW = 0;
-  const aligned: SceneWordTiming[] = baseTimings.map((wt, idx) => {
-    const startSec = mapEnergyToSec((accW / totalWordWeight) * totalEnergy);
-    accW += wordWeights[idx];
-    const endSec = mapEnergyToSec((accW / totalWordWeight) * totalEnergy);
-    const safeAt = Number(Math.max(0, Math.min(exactDur - 0.04, startSec)).toFixed(3));
-    const safeEnd = Number(Math.max(safeAt + 0.04, Math.min(exactDur, endSec)).toFixed(3));
-    return {
-      text: wt.text,
-      at: safeAt,
-      end: safeEnd,
-      key: wt.key,
-    };
-  });
-
-  return { durationSec: exactDur, wordTimings: aligned, measured: true };
+  const aligned = alignWordTimingsToAudioBuffer(scene, buf);
+  return { ...aligned, measured: true };
 }
 
 export function base64ToBlob(base64: string, mimeType = "audio/wav"): Blob {
@@ -942,7 +1072,8 @@ export async function exportProjectToVideo(
     window.AudioContext ||
     (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
 
-  // Decode scene narrator audio buffers once up front
+  // Decode scene narrator audio buffers once up front, then auto-align scene durations & wordTimings
+  // directly to the decoded AudioBuffers so MP4 exports stay frame-accurate even without clicking "Samakan Subtitle"
   const decodeCtx = new AudioCtx();
   const decodedBuffers: (AudioBuffer | null)[] = [];
   try {
@@ -963,6 +1094,24 @@ export async function exportProjectToVideo(
   } finally {
     decodeCtx.close().catch(() => {});
   }
+
+  const alignedScenes = project.scenes.map((sc, idx) => {
+    const buf = decodedBuffers[idx];
+    if (buf && Number.isFinite(buf.duration) && buf.duration > 0.25) {
+      const aligned = alignWordTimingsToAudioBuffer(sc, buf);
+      return {
+        ...sc,
+        durationSec: aligned.durationSec,
+        wordTimings: aligned.wordTimings,
+      };
+    }
+    return sc;
+  });
+  const effectiveProject: MotionProject = { ...project, scenes: alignedScenes };
+  const effectiveTotalSec = alignedScenes.reduce(
+    (acc, s) => acc + Math.max(0.5, Number(s.durationSec) || 4) / exportPlaybackSpeed,
+    0
+  );
 
   // Ensure all uploaded scene images & photos are fully decoded before exporting frame 0
   const exportImages = new Map<string, HTMLImageElement>(loadedImages);
@@ -1270,9 +1419,9 @@ export async function exportProjectToVideo(
     let renderedAudio: AudioBuffer | null = null;
     try {
       onProgress(8, `Meracik audio & menyiapkan render ${chosenFps}fps presisi...`);
-      const totalAudioSamples = Math.max(1, Math.ceil(totalSec * SAMPLE_RATE));
+      const totalAudioSamples = Math.max(1, Math.ceil(effectiveTotalSec * SAMPLE_RATE));
       const offlineCtx = new OfflineAudioContext(2, totalAudioSamples, SAMPLE_RATE);
-      scheduleProjectAudioTracks(offlineCtx, offlineCtx.destination, 0.02, project, decodedBuffers, totalSec);
+      scheduleProjectAudioTracks(offlineCtx, offlineCtx.destination, 0, effectiveProject, decodedBuffers, effectiveTotalSec);
       renderedAudio = await offlineCtx.startRendering();
     } catch (audioRenderErr) {
       console.warn("[export] OfflineAudioContext failed, falling back to MediaRecorder:", audioRenderErr);
@@ -1295,7 +1444,7 @@ export async function exportProjectToVideo(
 
       const ch0 = renderedAudio.getChannelData(0);
       const ch1 = renderedAudio.numberOfChannels > 1 ? renderedAudio.getChannelData(1) : ch0;
-      const totalFrames = Math.max(1, Math.round(totalSec * chosenFps));
+      const totalFrames = Math.max(1, Math.round(effectiveTotalSec * chosenFps));
 
       for (let attemptIdx = 0; attemptIdx < encoderAttempts.length; attemptIdx++) {
         const attempt = encoderAttempts[attemptIdx];
@@ -1399,9 +1548,9 @@ export async function exportProjectToVideo(
               throw new Error(`VideoEncoder berhenti (state: ${videoEncoder.state}).`);
             }
 
-            const elapsedSec = Math.min(totalSec, frameIdx / chosenFps);
-            const { index: activeIdx, localTime, dur } = resolveActiveSceneAt(project.scenes, elapsedSec, exportPlaybackSpeed);
-            const activeScene = project.scenes[activeIdx];
+            const elapsedSec = Math.min(effectiveTotalSec, frameIdx / chosenFps);
+            const { index: activeIdx, localTime, dur } = resolveActiveSceneAt(alignedScenes, elapsedSec, exportPlaybackSpeed);
+            const activeScene = alignedScenes[activeIdx];
 
             if (activeScene.customVideoDataUrl) {
               const curVid = exportVideos.get(activeScene.customVideoDataUrl);
@@ -1582,10 +1731,11 @@ export async function exportProjectToVideo(
 
     recorder.start(250);
 
-    const baseAudioTime = audioCtx.currentTime + 0.05;
-    musicOscs = scheduleProjectAudioTracks(audioCtx, dest, baseAudioTime, project, decodedBuffers, totalSec);
+    const startDelaySec = 0.02;
+    const baseAudioTime = audioCtx.currentTime + startDelaySec;
+    musicOscs = scheduleProjectAudioTracks(audioCtx, dest, baseAudioTime, effectiveProject, decodedBuffers, effectiveTotalSec);
 
-    const startTime = performance.now();
+    const startTime = performance.now() + startDelaySec * 1000;
     const frameStepMs = 1000 / 30;
     let frameNum = 0;
     let lastActiveVideoUrl: string | null = null;
@@ -1595,8 +1745,8 @@ export async function exportProjectToVideo(
     const tick = () => {
       if (stopping) return;
       const now = performance.now();
-      const elapsedSec = (now - startTime) / 1000;
-      if (elapsedSec >= totalSec) {
+      const elapsedSec = Math.max(0, (now - startTime) / 1000);
+      if (elapsedSec >= effectiveTotalSec) {
         stopping = true;
         if (timerId !== null) window.clearTimeout(timerId);
         onProgress(99, "Menyelesaikan file video...");
@@ -1604,8 +1754,8 @@ export async function exportProjectToVideo(
         return;
       }
 
-      const { index: activeIdx, localTime, dur } = resolveActiveSceneAt(project.scenes, elapsedSec, exportPlaybackSpeed);
-      const activeScene = project.scenes[activeIdx];
+      const { index: activeIdx, localTime, dur } = resolveActiveSceneAt(alignedScenes, elapsedSec, exportPlaybackSpeed);
+      const activeScene = alignedScenes[activeIdx];
       const activeVideoUrl = activeScene.customVideoDataUrl || null;
       if (activeVideoUrl !== lastActiveVideoUrl) {
         if (lastActiveVideoUrl) {
@@ -1648,20 +1798,20 @@ export async function exportProjectToVideo(
         renderMotionFrame(ctx, dims.width, dims.height, {
           scene: activeScene,
           sceneIndex: activeIdx,
-          totalScenes: project.scenes.length,
+          totalScenes: alignedScenes.length,
           progress: localTime / dur,
           globalTime: elapsedSec,
           style,
           accentColor,
-          brandName: project.brandName,
-          subtitleStyle: project.subtitleStyle,
-          subtitlePosition: project.subtitlePosition,
-          subtitleScale: project.subtitleScale,
-          illustration2dEnabled: project.illustration2dEnabled,
+          brandName: effectiveProject.brandName,
+          subtitleStyle: effectiveProject.subtitleStyle,
+          subtitlePosition: effectiveProject.subtitlePosition,
+          subtitleScale: effectiveProject.subtitleScale,
+          illustration2dEnabled: effectiveProject.illustration2dEnabled,
           character: charSpec.preset,
-          watermarkText: project.watermarkText,
-          watermarkPosition: project.watermarkPosition,
-          speakerLabel: project.speakerLabel,
+          watermarkText: effectiveProject.watermarkText,
+          watermarkPosition: effectiveProject.watermarkPosition,
+          speakerLabel: effectiveProject.speakerLabel,
           loadedImages: exportImages,
           loadedVideos: exportVideos,
           loadedVideoSnapshots: videoSnapshots,
@@ -1675,8 +1825,8 @@ export async function exportProjectToVideo(
 
       if (now - lastUiUpdateMs >= 150) {
         lastUiUpdateMs = now;
-        const pct = Math.min(97, Math.round((elapsedSec / totalSec) * 95) + 5);
-        onProgress(pct, `Merender scene ${activeIdx + 1}/${project.scenes.length}...`);
+        const pct = Math.min(97, Math.round((elapsedSec / effectiveTotalSec) * 95) + 5);
+        onProgress(pct, `Merender scene ${activeIdx + 1}/${alignedScenes.length}...`);
       }
 
       frameNum += 1;

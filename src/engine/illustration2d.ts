@@ -1336,7 +1336,7 @@ function cleanWordToken(w: string): string {
 }
 
 export function computeSceneWordTimings(scene: SceneItem, forceRecompute = false): SceneWordTiming[] {
-  const dur = Math.max(1.0, Number(scene.durationSec) || 4);
+  const dur = Math.max(0.5, Number(scene.durationSec) || 4);
   const rawText = (scene.narasi || scene.headline || "")
     .replace(/\((?:mendesah|tertawa|berbisik|sedih|batuk|marah|ngos-ngosan|jeda)\)/gi, " ")
     .replace(/\s+/g, " ")
@@ -1370,21 +1370,27 @@ export function computeSceneWordTimings(scene: SceneItem, forceRecompute = false
   );
 
   const weights = tokens.map((tok) => {
-    const base = Math.max(2, tok.replace(/[^a-zA-Z0-9\u0600-\u06ff]/g, "").length);
-    const pause = /[,;:]/.test(tok) ? 1.8 : /[.!?]/.test(tok) ? 2.4 : 0;
-    return base * 0.45 + 1.1 + pause;
+    const clean = tok.toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]/gi, "");
+    const vowelGroups = clean.match(/[aiueo]+/gi);
+    const base = /^\d+$/.test(clean)
+      ? Math.min(8, Math.max(1.6, clean.length * 1.45))
+      : vowelGroups
+        ? Math.max(1, vowelGroups.length)
+        : Math.max(1, clean.length / 2.5);
+    const pause = /[,;:]/.test(tok) ? 0.9 : /[.!?]/.test(tok) ? 1.4 : 0;
+    return base + pause;
   });
   const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
-  const startOffset = Math.min(0.18, dur * 0.04);
-  const endLimit = Math.max(startOffset + 0.5, dur - Math.min(0.28, dur * 0.07));
+  const startOffset = Math.min(0.08, dur * 0.025);
+  const endLimit = Math.max(startOffset + 0.3, dur - Math.min(0.14, dur * 0.04));
   const usableSpan = endLimit - startOffset;
 
   let cursor = startOffset;
   return tokens.map((text, idx) => {
     const share = (weights[idx] / totalWeight) * usableSpan;
-    const at = Number(cursor.toFixed(2));
+    const at = Number(cursor.toFixed(3));
     cursor += share;
-    const end = Number(Math.min(dur, cursor).toFixed(2));
+    const end = Number(Math.min(dur, Math.max(at + 0.04, cursor)).toFixed(3));
     const clean = cleanWordToken(text);
     const key = clean.length > 0 && emphSet.has(clean);
     return { text, at, end, key };
