@@ -20,13 +20,32 @@ import {
 } from "firebase/firestore";
 import firebaseConfig from "../firebase-applet-config.json";
 
+const envApiKey = (import.meta.env.VITE_FIREBASE_API_KEY as string | undefined)?.trim();
 const envAuthDomain = (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined)?.trim();
-const effectiveFirebaseConfig = envAuthDomain
-  ? { ...firebaseConfig, authDomain: envAuthDomain }
-  : firebaseConfig;
+const envProjectId = (import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined)?.trim();
+const envStorageBucket = (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as string | undefined)?.trim();
+const envMessagingSenderId = (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as string | undefined)?.trim();
+const envAppId = (import.meta.env.VITE_FIREBASE_APP_ID as string | undefined)?.trim();
+const envDatabaseId = (import.meta.env.VITE_FIREBASE_DATABASE_ID as string | undefined)?.trim();
+
+const effectiveFirebaseConfig = {
+  ...firebaseConfig,
+  ...(envApiKey ? { apiKey: envApiKey } : {}),
+  ...(envAuthDomain ? { authDomain: envAuthDomain } : {}),
+  ...(envProjectId ? { projectId: envProjectId } : {}),
+  ...(envStorageBucket ? { storageBucket: envStorageBucket } : {}),
+  ...(envMessagingSenderId ? { messagingSenderId: envMessagingSenderId } : {}),
+  ...(envAppId ? { appId: envAppId } : {}),
+};
+
+const effectiveDatabaseId =
+  envDatabaseId || (envProjectId && envProjectId !== firebaseConfig.projectId ? "(default)" : firebaseConfig.firestoreDatabaseId);
 
 const app = initializeApp(effectiveFirebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db =
+  effectiveDatabaseId && effectiveDatabaseId !== "(default)"
+    ? getFirestore(app, effectiveDatabaseId)
+    : getFirestore(app);
 export const auth = getAuth(app);
 
 const googleProvider = new GoogleAuthProvider();

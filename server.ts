@@ -2956,6 +2956,13 @@ function getFirebaseWebApiKey(): string {
 let cachedFirebaseAuthUpstreamHost: string | null = null;
 function getFirebaseAuthUpstreamHost(): string {
   if (cachedFirebaseAuthUpstreamHost !== null) return cachedFirebaseAuthUpstreamHost;
+  const envUpstream = String(process.env.FIREBASE_AUTH_UPSTREAM_HOST || "")
+    .trim()
+    .toLowerCase();
+  if (/^[a-z0-9-]+\.(firebaseapp\.com|web\.app)$/.test(envUpstream)) {
+    cachedFirebaseAuthUpstreamHost = envUpstream;
+    return cachedFirebaseAuthUpstreamHost;
+  }
   try {
     const cfgPath = path.resolve(__dirname, "firebase-applet-config.json");
     if (fs.existsSync(cfgPath)) {
