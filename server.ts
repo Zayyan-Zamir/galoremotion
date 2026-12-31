@@ -27,6 +27,162 @@ const DATA_DIR = path.resolve(__dirname, "data");
 const MEMBERSHIPS_FILE = path.join(DATA_DIR, "memberships.json");
 const TOKEN_WALLETS_FILE = path.join(DATA_DIR, "token-wallets.json");
 const AFFILIATES_FILE = path.join(DATA_DIR, "affiliates.json");
+const ANALYTICS_FILE = path.join(DATA_DIR, "analytics.json");
+
+interface StoredAnalyticsDay {
+  pageviews: number;
+  uniqueVisitors: number;
+  visitorHashes?: string[];
+  pages: Record<string, number>;
+  referrers: Record<string, number>;
+  devices: { mobile: number; desktop: number };
+}
+
+interface StoredAnalyticsDb {
+  salt: string;
+  days: Record<string, StoredAnalyticsDay>;
+  updatedAt: number;
+}
+
+const ANALYTICS_BOT_RE =
+  /bot|crawl|spider|slurp|mediapartners|facebookexternalhit|whatsapp|telegrambot|twitterbot|linkedinbot|discordbot|bingpreview|google-structured-data|lighthouse|headlesschrome|curl|wget|python-requests|go-http-client|uptime|pingdom|gtmetrix/i;
+const ANALYTICS_ALLOWED_PATHS = new Set(["/", "/app", "/promo", "/konfirmasi"]);
+const analyticsRateMap = new Map<string, { count: number; resetAt: number }>();
+let analyticsDbCache: StoredAnalyticsDb | null = null;
+let analyticsFlushTimer: NodeJS.Timeout | null = null;
+
+function getWibDateKey(offsetDays = 0): string {
+  const wibMs = Date.now() + 7 * 60 * 60 * 1000 + offsetDays * 86_400_000;
+  return new Date(wibMs).toISOString().slice(0, 10);
+}
+
+function getAnalyticsDb(): StoredAnalyticsDb {
+  if (analyticsDbCache) return analyticsDbCache;
+  try {
+    if (fs.existsSync(ANALYTICS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(ANALYTICS_FILE, "utf8")) as Partial<StoredAnalyticsDb>;
+      if (parsed && typeof parsed === "object" && parsed.days && typeof parsed.days === "object") {
+        analyticsDbCache = {
+          salt: typeof parsed.salt === "string" && parsed.salt.length >= 16
+            ? parsed.salt
+            : crypto.randomBytes(24).toString("hex"),
+          days: parsed.days,
+          updatedAt: Number(parsed.updatedAt) || Date.now(),
+        };
+        return analyticsDbCache;
+      }
+    }
+  } catch {
+    // start fresh if file corrupted
+  }
+  analyticsDbCache = {
+    salt: crypto.randomBytes(24).toString("hex"),
+    days: {},
+    updatedAt: Date.now(),
+  };
+  return analyticsDbCache;
+}
+
+function pruneAnalyticsDb(db: StoredAnalyticsDb): void {
+  const cutoffDay = getWibDateKey(-89);
+  const hashKeepCutoff = getWibDateKey(-3);
+  for (const dateKey of Object.keys(db.days)) {
+    if (dateKey < cutoffDay) {
+      delete db.days[dateKey];
+      continue;
+    }
+    if (dateKey < hashKeepCutoff && db.days[dateKey].visitorHashes) {
+      delete db.days[dateKey].visitorHashes;
+    }
+  }
+}
+
+function flushAnalyticsDbNow(): void {
+  if (!analyticsDbCache) return;
+  try {
+    pruneAnalyticsDb(analyticsDbCache);
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    const tmpFile = `${ANALYTICS_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(analyticsDbCache), "utf8");
+    fs.renameSync(tmpFile, ANALYTICS_FILE);
+  } catch (err) {
+    console.warn("[analytics] Gagal menyimpan analytics.json:", err);
+  }
+}
+
+function scheduleAnalyticsFlush(): void {
+  if (analyticsFlushTimer) return;
+  analyticsFlushTimer = setTimeout(() => {
+    analyticsFlushTimer = null;
+    flushAnalyticsDbNow();
+  }, 5000);
+  if (typeof analyticsFlushTimer.unref === "function") {
+    analyticsFlushTimer.unref();
+  }
+}
+
+function normalizeAnalyticsPath(rawPath: unknown): string | null {
+  const clean = String(rawPath || "/")
+    .split("?")[0]
+    .split("#")[0]
+    .toLowerCase()
+    .replace(/\/+$/, "") || "/";
+  if (clean.startsWith("/api") || clean.startsWith("/__") || clean === "/admingaloremotion") {
+    return null;
+  }
+  if (ANALYTICS_ALLOWED_PATHS.has(clean)) return clean;
+  return "/";
+}
+
+function normalizeAnalyticsReferrer(rawRef: unknown, reqHost: string): string {
+  const str = String(rawRef || "").trim();
+  if (!str) return "Direct / Ketik Langsung";
+  try {
+    const parsed = new URL(str);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return "Direct / Ketik Langsung";
+    }
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "").slice(0, 64);
+    const ownHost = reqHost.toLowerCase().split(":")[0].replace(/^www\./, "");
+    if (!host || host === ownHost || host === "galoremotion.xyz" || host === "localhost" || host === "127.0.0.1") {
+      return "Direct / Ketik Langsung";
+    }
+    if (host.includes("google.")) return "Google Search";
+    if (host.includes("bing.") || host.includes("duckduckgo.") || host.includes("yahoo.")) return "Bing / Pencarian Lain";
+    if (host.includes("tiktok.")) return "TikTok";
+    if (host.includes("instagram.") || host === "l.instagram.com") return "Instagram";
+    if (host.includes("facebook.") || host === "fb.com" || host === "l.facebook.com" || host === "lm.facebook.com") return "Facebook";
+    if (host.includes("t.co") || host.includes("twitter.") || host === "x.com") return "X / Twitter";
+    if (host.includes("youtube.") || host === "youtu.be") return "YouTube";
+    if (host.includes("whatsapp.")) return "WhatsApp";
+    if (host.includes("t.me") || host.includes("telegram.")) return "Telegram";
+    if (host.includes("threads.")) return "Threads";
+    if (host.includes("chatgpt.") || host.includes("perplexity.") || host.includes("gemini.google")) return "AI Search";
+    if (host === "__proto__" || host === "constructor" || host === "prototype") return "Lainnya";
+    return host;
+  } catch {
+    return "Direct / Ketik Langsung";
+  }
+}
+
+function checkAnalyticsRateLimit(clientKey: string): boolean {
+  const now = Date.now();
+  if (analyticsRateMap.size > 5000) {
+    for (const [k, v] of analyticsRateMap.entries()) {
+      if (v.resetAt <= now) analyticsRateMap.delete(k);
+    }
+  }
+  const existing = analyticsRateMap.get(clientKey);
+  if (!existing || existing.resetAt <= now) {
+    analyticsRateMap.set(clientKey, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (existing.count >= 30) return false;
+  existing.count += 1;
+  return true;
+}
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -6709,6 +6865,164 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
 
     writeAffiliates(affiliates);
     res.json({ ok: true, affiliate });
+  });
+
+  // Public lightweight traffic tracker (no raw IP or PII stored; bots ignored)
+  app.post("/api/analytics/track", (req: Request, res: Response) => {
+    const userAgent = String(req.header("user-agent") || "").slice(0, 300);
+    if (!userAgent || ANALYTICS_BOT_RE.test(userAgent)) {
+      res.status(204).end();
+      return;
+    }
+
+    const rawIp =
+      String(req.header("cf-connecting-ip") || "").trim() ||
+      String(req.header("x-forwarded-for") || "").split(",")[0].trim() ||
+      String(req.ip || "unknown");
+    const safeIp = rawIp.slice(0, 64);
+    if (!checkAnalyticsRateLimit(safeIp)) {
+      res.status(204).end();
+      return;
+    }
+
+    const trackedPath = normalizeAnalyticsPath(req.body?.path);
+    if (!trackedPath) {
+      res.status(204).end();
+      return;
+    }
+
+    const db = getAnalyticsDb();
+    const dateKey = getWibDateKey(0);
+    if (!db.days[dateKey]) {
+      db.days[dateKey] = {
+        pageviews: 0,
+        uniqueVisitors: 0,
+        visitorHashes: [],
+        pages: {},
+        referrers: {},
+        devices: { mobile: 0, desktop: 0 },
+      };
+    }
+
+    const day = db.days[dateKey];
+    day.pageviews += 1;
+    day.pages[trackedPath] = (day.pages[trackedPath] || 0) + 1;
+
+    const reqHost = String(req.header("x-forwarded-host") || req.header("host") || "");
+    const refLabel = normalizeAnalyticsReferrer(req.body?.referrer, reqHost);
+    if (Object.prototype.hasOwnProperty.call(day.referrers, refLabel) || Object.keys(day.referrers).length < 40) {
+      const prevCount = Object.prototype.hasOwnProperty.call(day.referrers, refLabel) ? day.referrers[refLabel] : 0;
+      day.referrers[refLabel] = prevCount + 1;
+    } else {
+      day.referrers["Lainnya"] = (day.referrers["Lainnya"] || 0) + 1;
+    }
+
+    const isMobile = /android|iphone|ipad|ipod|mobile|opera mini|iemobile/i.test(userAgent);
+    if (isMobile) {
+      day.devices.mobile += 1;
+    } else {
+      day.devices.desktop += 1;
+    }
+
+    const visitorHash = crypto
+      .createHash("sha256")
+      .update(`${dateKey}|${safeIp}|${userAgent}|${db.salt}`)
+      .digest("hex")
+      .slice(0, 16);
+
+    if (!Array.isArray(day.visitorHashes)) day.visitorHashes = [];
+    if (!day.visitorHashes.includes(visitorHash)) {
+      if (day.visitorHashes.length < 25000) {
+        day.visitorHashes.push(visitorHash);
+      }
+      day.uniqueVisitors += 1;
+    }
+
+    db.updatedAt = Date.now();
+    scheduleAnalyticsFlush();
+    res.status(204).end();
+  });
+
+  // Admin: Aggregated daily web traffic analytics
+  app.get("/api/admin/analytics", (req: Request, res: Response) => {
+    if (!requireAdminKey(req, res)) return;
+    if (analyticsFlushTimer) {
+      clearTimeout(analyticsFlushTimer);
+      analyticsFlushTimer = null;
+      flushAnalyticsDbNow();
+    }
+    const db = getAnalyticsDb();
+    const daily: Array<{ date: string; pageviews: number; uniqueVisitors: number }> = [];
+    const pageTotals: Record<string, number> = {};
+    const refTotals: Record<string, number> = {};
+    let mobileTotal = 0;
+    let desktopTotal = 0;
+    let pv7 = 0;
+    let uv7 = 0;
+    let pv30 = 0;
+    let uv30 = 0;
+
+    for (let offset = -29; offset <= 0; offset += 1) {
+      const dateKey = getWibDateKey(offset);
+      const day = db.days[dateKey];
+      const pv = day?.pageviews || 0;
+      const uv = day?.uniqueVisitors || 0;
+      daily.push({ date: dateKey, pageviews: pv, uniqueVisitors: uv });
+      pv30 += pv;
+      uv30 += uv;
+      if (offset >= -6) {
+        pv7 += pv;
+        uv7 += uv;
+      }
+      if (day) {
+        for (const [k, v] of Object.entries(day.pages || {})) {
+          pageTotals[k] = (pageTotals[k] || 0) + (Number(v) || 0);
+        }
+        for (const [k, v] of Object.entries(day.referrers || {})) {
+          refTotals[k] = (refTotals[k] || 0) + (Number(v) || 0);
+        }
+        mobileTotal += Number(day.devices?.mobile) || 0;
+        desktopTotal += Number(day.devices?.desktop) || 0;
+      }
+    }
+
+    let allPv = 0;
+    let allUv = 0;
+    for (const day of Object.values(db.days)) {
+      allPv += day?.pageviews || 0;
+      allUv += day?.uniqueVisitors || 0;
+    }
+
+    const toRanked = (map: Record<string, number>, limit: number) =>
+      Object.entries(map)
+        .map(([label, count]) => ({ label, count }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, limit);
+
+    const today = daily[daily.length - 1] || { date: getWibDateKey(0), pageviews: 0, uniqueVisitors: 0 };
+    const yesterday = daily[daily.length - 2] || { date: getWibDateKey(-1), pageviews: 0, uniqueVisitors: 0 };
+
+    res.json({
+      timezone: "Asia/Jakarta (WIB)",
+      today,
+      yesterday,
+      last7Days: { pageviews: pv7, uniqueVisitors: uv7 },
+      last30Days: { pageviews: pv30, uniqueVisitors: uv30 },
+      allTime: { pageviews: allPv, uniqueVisitors: allUv },
+      daily,
+      topPages: toRanked(pageTotals, 8),
+      topReferrers: toRanked(refTotals, 10),
+      devices: { mobile: mobileTotal, desktop: desktopTotal },
+      updatedAt: db.updatedAt,
+    });
+  });
+
+  process.once("exit", () => {
+    if (analyticsFlushTimer) {
+      clearTimeout(analyticsFlushTimer);
+      analyticsFlushTimer = null;
+      flushAnalyticsDbNow();
+    }
   });
 
   // Never let unmatched /api routes fall through to SPA HTML or search indexing

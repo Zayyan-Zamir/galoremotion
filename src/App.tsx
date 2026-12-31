@@ -436,6 +436,47 @@ export default function App() {
     canonical.setAttribute("href", canonicalUrl);
   }, [view]);
 
+  // Lightweight privacy-first daily traffic beacon (skips admin route & duplicate rapid fires)
+  useEffect(() => {
+    if (typeof window === "undefined" || view === "admin") return;
+    const pathMap: Record<AppView, string> = {
+      beranda: "/",
+      studio: "/app",
+      promo: "/promo",
+      konfirmasi: "/konfirmasi",
+      admin: "/admingaloremotion",
+    };
+    const trackedPath = pathMap[view] || "/";
+    try {
+      const storageKey = `gm_tr_${trackedPath}`;
+      const lastSent = Number(sessionStorage.getItem(storageKey) || "0");
+      if (Date.now() - lastSent < 10_000) return;
+      sessionStorage.setItem(storageKey, String(Date.now()));
+    } catch {
+      // ignore storage errors
+    }
+
+    const payload = JSON.stringify({
+      path: trackedPath,
+      referrer: typeof document !== "undefined" ? document.referrer || "" : "",
+    });
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+        const blob = new Blob([payload], { type: "application/json" });
+        navigator.sendBeacon("/api/analytics/track", blob);
+        return;
+      }
+    } catch {
+      // fallback to fetch below
+    }
+    fetch("/api/analytics/track", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: payload,
+      keepalive: true,
+    }).catch(() => {});
+  }, [view]);
+
   // Re-validate stored Paid Member pass with server on startup
   useEffect(() => {
     if (!memberSession) return;

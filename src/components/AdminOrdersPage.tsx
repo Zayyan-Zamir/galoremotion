@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ArrowLeft,
+  BarChart3,
   Check,
   CheckCircle2,
   Copy,
@@ -19,8 +20,10 @@ import {
   XCircle,
 } from "lucide-react";
 import { StoredAffiliate } from "../types/affiliate";
+import { AdminAnalyticsResponse } from "../types/analytics";
 import { AdminMembershipOrder, MembershipOrderStatus } from "../types/membership";
 import { getJson, postJson } from "../utils/apiClient";
+import { AdminTrafficPanel } from "./AdminTrafficPanel";
 
 interface AdminOrdersPageProps {
   onBackBeranda: () => void;
@@ -45,9 +48,10 @@ const FILTER_TABS: { id: "all" | MembershipOrderStatus; label: string }[] = [
 export function AdminOrdersPage({ onBackBeranda }: AdminOrdersPageProps) {
   const [adminKeyInput, setAdminKeyInput] = useState("");
   const [activeAdminKey, setActiveAdminKey] = useState("");
-  const [activeAdminTab, setActiveAdminTab] = useState<"orders" | "affiliates">("orders");
+  const [activeAdminTab, setActiveAdminTab] = useState<"orders" | "affiliates" | "traffic">("orders");
   const [orders, setOrders] = useState<AdminMembershipOrder[]>([]);
   const [affiliates, setAffiliates] = useState<StoredAffiliate[]>([]);
+  const [analytics, setAnalytics] = useState<AdminAnalyticsResponse | null>(null);
   const [filter, setFilter] = useState<"all" | MembershipOrderStatus>("all");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,16 +75,20 @@ export function AdminOrdersPage({ onBackBeranda }: AdminOrdersPageProps) {
     setError(null);
     setIsLoading(true);
     try {
-      const [orderRes, affRes] = await Promise.all([
+      const [orderRes, affRes, analyticsRes] = await Promise.all([
         getJson<{ orders: AdminMembershipOrder[] }>("/api/admin/orders", {
           "x-admin-key": keyToUse,
         }),
         getJson<{ affiliates: StoredAffiliate[] }>("/api/admin/affiliates", {
           "x-admin-key": keyToUse,
         }).catch(() => ({ affiliates: [] })),
+        getJson<AdminAnalyticsResponse>("/api/admin/analytics", {
+          "x-admin-key": keyToUse,
+        }).catch(() => null),
       ]);
       setOrders(orderRes.orders || []);
       setAffiliates(affRes.affiliates || []);
+      setAnalytics(analyticsRes);
       setActiveAdminKey(keyToUse);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal membuka panel admin.");
@@ -388,7 +396,7 @@ export function AdminOrdersPage({ onBackBeranda }: AdminOrdersPageProps) {
           )}
 
           {/* Main Admin Mode Switcher */}
-          <div className="flex gap-2 border-b border-white/10 pb-3">
+          <div className="flex flex-wrap gap-2 border-b border-white/10 pb-3">
             <button
               type="button"
               onClick={() => setActiveAdminTab("orders")}
@@ -414,9 +422,27 @@ export function AdminOrdersPage({ onBackBeranda }: AdminOrdersPageProps) {
               <Handshake className="h-4 w-4 text-emerald-400" />
               <span>Mitra Afiliasi ({affiliates.length})</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveAdminTab("traffic")}
+              className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-extrabold transition ${
+                activeAdminTab === "traffic"
+                  ? "border-[#22ff88] bg-[#0b231b] text-[#22ff88] shadow-[0_0_16px_rgba(34,255,136,0.22)]"
+                  : "border-white/10 bg-[#090e1c] text-[#94a3b8] hover:text-white"
+              }`}
+            >
+              <BarChart3 className="h-4 w-4 text-[#22ff88]" />
+              <span>
+                Traffic Web
+                {analytics ? ` (${analytics.today.uniqueVisitors} hari ini)` : ""}
+              </span>
+            </button>
           </div>
 
-          {activeAdminTab === "orders" ? (
+          {activeAdminTab === "traffic" ? (
+            <AdminTrafficPanel analytics={analytics} isLoading={isLoading} />
+          ) : activeAdminTab === "orders" ? (
             <div className="space-y-4">
               {/* Filter Tabs */}
               <div className="flex flex-wrap gap-1.5 rounded-2xl border border-white/15 bg-[#070912] p-1.5">
