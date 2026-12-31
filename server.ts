@@ -6711,8 +6711,9 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
     res.json({ ok: true, affiliate });
   });
 
-  // Never let unmatched /api routes fall through to SPA HTML
+  // Never let unmatched /api routes fall through to SPA HTML or search indexing
   app.use("/api", (_req: Request, res: Response) => {
+    res.setHeader("X-Robots-Tag", "noindex, nofollow");
     res.status(404).json({ error: "Endpoint API tidak ditemukan." });
   });
 
@@ -6758,6 +6759,55 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
     next();
   });
 
+  // Serve SEO discovery files explicitly with accurate Content-Type headers
+  const seoStaticFiles: Array<{ route: string; filename: string; contentType: string }> = [
+    { route: "/robots.txt", filename: "robots.txt", contentType: "text/plain; charset=utf-8" },
+    { route: "/sitemap.xml", filename: "sitemap.xml", contentType: "application/xml; charset=utf-8" },
+    { route: "/llms.txt", filename: "llms.txt", contentType: "text/plain; charset=utf-8" },
+  ];
+  for (const item of seoStaticFiles) {
+    app.get(item.route, (_req: Request, res: Response, next: NextFunction) => {
+      const candidates = [
+        path.resolve(__dirname, "public", item.filename),
+        path.resolve(__dirname, "dist", item.filename),
+      ];
+      for (const filePath of candidates) {
+        if (fs.existsSync(filePath)) {
+          res.setHeader("Content-Type", item.contentType);
+          res.setHeader("Cache-Control", "public, max-age=3600");
+          res.sendFile(filePath);
+          return;
+        }
+      }
+      next();
+    });
+  }
+
+  // Prevent search engines from indexing admin or transactional routes
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const cleanPath = req.path.toLowerCase().replace(/\/+$/, "");
+    if (cleanPath === "/admingaloremotion" || cleanPath.startsWith("/api/")) {
+      res.setHeader("X-Robots-Tag", "noindex, nofollow");
+    } else if (cleanPath === "/konfirmasi") {
+      res.setHeader("X-Robots-Tag", "noindex, follow");
+    }
+    next();
+  });
+
+  const buildVerificationMetaHtml = () => {
+    const sanitizeToken = (val?: string) => (val || "").trim().replace(/[^A-Za-z0-9_=-]/g, "");
+    const tags: string[] = [];
+    const googleToken = sanitizeToken(process.env.GOOGLE_SITE_VERIFICATION);
+    const bingToken = sanitizeToken(process.env.BING_SITE_VERIFICATION);
+    if (googleToken) {
+      tags.push(`<meta name="google-site-verification" content="${googleToken}" />`);
+    }
+    if (bingToken) {
+      tags.push(`<meta name="msvalidate.01" content="${bingToken}" />`);
+    }
+    return tags.join("\n    ");
+  };
+
   if (process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
@@ -6768,12 +6818,20 @@ Pilih strokeStyle dari: "ripped_paper", "hand_drawn", "cutout_shadow", "technica
   } else {
     const distPath = path.resolve(__dirname, "dist");
     const publicPath = path.resolve(__dirname, "public");
-    app.use(express.static(distPath, { dotfiles: "allow" }));
+    app.use(express.static(distPath, { dotfiles: "allow", index: false }));
     if (fs.existsSync(publicPath)) {
-      app.use(express.static(publicPath, { dotfiles: "allow" }));
+      app.use(express.static(publicPath, { dotfiles: "allow", index: false }));
     }
     app.get("*", (_req: Request, res: Response) => {
-      res.sendFile(path.join(distPath, "index.html"));
+      const indexFile = path.join(distPath, "index.html");
+      try {
+        const html = fs.readFileSync(indexFile, "utf8");
+        const verificationTags = buildVerificationMetaHtml();
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.send(html.replace("<!--SEO_VERIFICATION_META-->", verificationTags));
+      } catch {
+        res.sendFile(indexFile);
+      }
     });
   }
 

@@ -58,7 +58,18 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api/, /^\/__/, /^\/\.well-known/, /\.apk$/i],
+          navigateFallbackDenylist: [
+            /^\/api/,
+            /^\/__/,
+            /^\/\.well-known/,
+            /^\/robots\.txt$/i,
+            /^\/sitemap\.xml$/i,
+            /^\/llms\.txt$/i,
+            /^\/og-cover\.jpg$/i,
+            /^\/google[a-z0-9]+\.html$/i,
+            /^\/BingSiteAuth\.xml$/i,
+            /\.apk$/i,
+          ],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

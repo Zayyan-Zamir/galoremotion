@@ -3,6 +3,7 @@ import {
   ArrowRight,
   BookOpen,
   Check,
+  ChevronDown,
   Film,
   GraduationCap,
   Handshake,
@@ -1156,6 +1157,59 @@ export function LandingPage({
             </button>
           </div>
         )}
+      </section>
+
+      {/* SEO FAQ Section (matches Schema.org FAQPage JSON-LD in index.html) */}
+      <section id="faq" aria-labelledby="faq-heading" className="space-y-4">
+        <div className="max-w-[680px] space-y-1.5">
+          <p className="text-[11px] font-extrabold tracking-wide text-[#00f0ff] sm:text-xs">
+            Pertanyaan Umum
+          </p>
+          <h2
+            id="faq-heading"
+            className="font-[var(--font-display)] text-xl font-extrabold text-[#f1f5f9] sm:text-2xl"
+          >
+            Hal yang sering ditanyakan soal Galore Motion
+          </h2>
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-2">
+          {[
+            {
+              q: "Apa itu Galore Motion?",
+              a: "Galore Motion adalah studio video animasi dan motion graphics berbasis AI yang membantu kreator, marketer, pendidik, dan UMKM membuat video siap unggah dalam 4 langkah cepat langsung dari browser.",
+            },
+            {
+              q: "Apakah perlu skill edit video untuk memakai Galore Motion?",
+              a: "Tidak perlu. Semua animasi, transisi scene, hingga subtitle sinkron otomatis dibuatkan sesuai topik, naskah, dan gaya visual pilihanmu.",
+            },
+            {
+              q: "Ada berapa gaya animasi yang tersedia?",
+              a: `Tersedia ${BUILTIN_STYLES.length} gaya animasi bawaan termasuk motion neon, paper cutout, whiteboard, terminal CRT, red string, chat POV, risograph, arsip rahasia, lowpoly origami, serta fitur racik gaya desain custom AI.`,
+            },
+            {
+              q: "Apakah Galore Motion bisa dicoba gratis?",
+              a: "Bisa. Tersedia Trial Gratis 3 hari untuk mencoba alur studio 4 langkah lengkap, semua gaya animasi bawaan, 1 proyek, dan 1 kali ekspor video 720p HD.",
+            },
+            {
+              q: "Berapa harga akses Paid Member Galore Motion?",
+              a: "Paket Bulanan seharga Rp39.000 per 30 hari dan paket Lifetime Rp99.000 sekali bayar untuk akses selamanya. Keduanya mencakup proyek tanpa batas, ekspor 1080p Full HD unlimited, gaya custom AI, foto produk UMKM, dan watermark brand.",
+            },
+          ].map((item) => (
+            <details
+              key={item.q}
+              className="galore-card group px-4 py-3.5 text-left transition open:border-[#00f0ff]/45"
+            >
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-xs font-extrabold text-[#f1f5f9] sm:text-[13px]">
+                <span>{item.q}</span>
+                <ChevronDown className="h-4 w-4 shrink-0 text-[#00f0ff] transition group-open:rotate-180" />
+              </summary>
+              <p className="mt-2.5 border-t border-white/10 pt-2.5 text-xs leading-relaxed text-[#94a3b8]">
+                {item.a}
+              </p>
+            </details>
+          ))}
+        </div>
       </section>
     </div>
   );

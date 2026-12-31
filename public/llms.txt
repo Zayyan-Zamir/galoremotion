@@ -1,0 +1,23 @@
+# Galore Motion
+
+> Studio video animasi dan motion graphics berbasis AI untuk kreator konten, marketer, pendidik, dan UMKM Indonesia. Buat video siap unggah ke TikTok, Instagram Reels, YouTube Shorts, dan YouTube dalam 4 langkah cepat tanpa skill editing rumit.
+
+## URL Resmi
+- Website: https://galoremotion.xyz/
+- Studio Aplikasi: https://galoremotion.xyz/app
+- Demo & Promo: https://galoremotion.xyz/promo
+- Sitemap: https://galoremotion.xyz/sitemap.xml
+
+## Fitur Utama
+- **Alur 4 Langkah Cepat**: Tulis topik, buat naskah & suara narator, pilih gaya visual & branding, lalu preview dan export video.
+- **38 Gaya Animasi Bawaan**: Beragam gaya visual siap pakai termasuk motion neon, paper cutout, whiteboard, terminal CRT, red string, chat POV, risograph, arsip rahasia, lowpoly origami, blocky story, dan lainnya.
+- **Racik Gaya Desain Custom AI**: Deskripsikan referensi gaya atau warna brand untuk membuat gaya animasi sendiri yang dapat dipakai ulang.
+- **Suara Narator & Subtitle Sinkron Otomatis**: Tersedia generator suara narator AI, upload audio/rekaman sendiri, atau ekstraksi audio MP4 dengan sinkronisasi subtitle presisi per kata.
+- **Branding & Foto Produk UMKM**: Dukungan upload foto produk, watermark brand, label pembicara, dan multi rasio layar (9:16, 16:9, 1:1).
+- **Export 720p HD & 1080p Full HD**: Render video langsung dari browser tanpa watermark berlebih.
+
+## Paket & Harga (IDR)
+- **Trial Gratis (3 Hari)**: Rp0 — Akses alur 4 langkah lengkap, semua 38 gaya animasi bawaan, maksimal 1 proyek dan 1 kali ekspor video 720p HD.
+- **Paid Member Bulanan**: Rp39.000 / 30 hari — Proyek tanpa batas, ekspor 1080p Full HD unlimited, racik gaya custom AI, suara rekaman sendiri, foto produk UMKM, watermark brand, dan audio MP4 extractor.
+- **Paid Member Lifetime**: Rp99.000 (sekali bayar, akses selamanya) — Seluruh fitur Paid Member plus update fitur baru.
+- **Program Afiliasi**: Komisi hingga 40% (Rp29.700 untuk Lifetime / Rp15.600 untuk Bulanan).

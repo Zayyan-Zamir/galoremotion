@@ -361,6 +361,81 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
+  // Keep SEO title, canonical URL, OpenGraph tags, and robots meta synced with active route
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    const seoByView: Record<
+      AppView,
+      { title: string; description: string; robots: string; path: string }
+    > = {
+      beranda: {
+        title: "Galore Motion — Studio Video Animasi & Motion Graphics AI",
+        description:
+          "Buat video animasi motion graphics AI dengan 38 gaya visual, suara narator otomatis, subtitle sinkron, dan export hingga 1080p Full HD. Coba gratis 3 hari!",
+        robots: "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+        path: "/",
+      },
+      studio: {
+        title: "Studio Video Animasi AI — Galore Motion",
+        description:
+          "Tulis topik, buat naskah & suara narator, pilih 38 gaya visual, dan export video animasi 1080p Full HD langsung dari studio Galore Motion.",
+        robots: "index, follow",
+        path: "/app",
+      },
+      promo: {
+        title: "Demo & Promo Video — Galore Motion",
+        description:
+          "Lihat demo hasil video motion graphics AI dari Galore Motion lengkap dengan suara narator dan subtitle sinkron otomatis.",
+        robots: "index, follow",
+        path: "/promo",
+      },
+      konfirmasi: {
+        title: "Konfirmasi Pembayaran — Galore Motion",
+        description: "Konfirmasi pembayaran dan aktivasi akses Paid Member Galore Motion.",
+        robots: "noindex, follow",
+        path: "/konfirmasi",
+      },
+      admin: {
+        title: "Admin — Galore Motion",
+        description: "Halaman internal administrasi Galore Motion.",
+        robots: "noindex, nofollow",
+        path: "/admingaloremotion",
+      },
+    };
+
+    const meta = seoByView[view] || seoByView.beranda;
+    const origin = window.location.origin || "https://galoremotion.xyz";
+    const canonicalUrl = `${origin}${meta.path}`;
+    document.title = meta.title;
+
+    const setMetaTag = (selector: string, attr: "name" | "property", key: string, content: string) => {
+      let el = document.querySelector<HTMLMetaElement>(selector);
+      if (!el) {
+        el = document.createElement("meta");
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.setAttribute("content", content);
+    };
+
+    setMetaTag('meta[name="description"]', "name", "description", meta.description);
+    setMetaTag('meta[name="robots"]', "name", "robots", meta.robots);
+    setMetaTag('meta[property="og:url"]', "property", "og:url", canonicalUrl);
+    setMetaTag('meta[property="og:title"]', "property", "og:title", meta.title);
+    setMetaTag('meta[property="og:description"]', "property", "og:description", meta.description);
+    setMetaTag('meta[name="twitter:url"]', "name", "twitter:url", canonicalUrl);
+    setMetaTag('meta[name="twitter:title"]', "name", "twitter:title", meta.title);
+    setMetaTag('meta[name="twitter:description"]', "name", "twitter:description", meta.description);
+
+    let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonical) {
+      canonical = document.createElement("link");
+      canonical.setAttribute("rel", "canonical");
+      document.head.appendChild(canonical);
+    }
+    canonical.setAttribute("href", canonicalUrl);
+  }, [view]);
+
   // Re-validate stored Paid Member pass with server on startup
   useEffect(() => {
     if (!memberSession) return;

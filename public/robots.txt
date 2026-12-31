@@ -1,0 +1,38 @@
+# Robots.txt — Galore Motion (https://galoremotion.xyz)
+User-agent: *
+Allow: /
+Allow: /app
+Allow: /promo
+Allow: /og-cover.jpg
+Allow: /pwa-512x512.png
+Disallow: /api/
+Disallow: /__/
+Disallow: /admingaloremotion
+Disallow: /konfirmasi
+
+# Crawler pencarian AI / GEO
+User-agent: GPTBot
+Allow: /
+Disallow: /api/
+Disallow: /__/
+Disallow: /admingaloremotion
+
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /api/
+Disallow: /__/
+Disallow: /admingaloremotion
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /api/
+Disallow: /__/
+Disallow: /admingaloremotion
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /api/
+Disallow: /__/
+Disallow: /admingaloremotion
+
+Sitemap: https://galoremotion.xyz/sitemap.xml
