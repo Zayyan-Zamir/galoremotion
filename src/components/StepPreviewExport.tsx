@@ -52,7 +52,7 @@ import {
   isSceneVisualGenerated,
   parseBatchSceneJsResponse,
 } from "../utils/batchScenePrompt";
-import { downloadPromptTxt, splitPromptIntoTwoParts } from "../utils/promptRelayHelper";
+import { downloadPromptTxt } from "../utils/promptRelayHelper";
 import { applyServerTokenState, syncAiTokensFromServer } from "../utils/tokenStorage";
 import {
   deriveDefaultThumbnailOptions,
@@ -1023,7 +1023,6 @@ export function StepPreviewExport({
                     sceneStartIndex: failedBatchCtx.startIdx,
                     batchSize: failedBatchCtx.count,
                   });
-                  const fixParts = splitPromptIntoTwoParts(fixPrompt);
                   return (
                     <div className="space-y-1.5">
                       {/524|timeout|terlalu lama/i.test(batchError) && (
@@ -1070,37 +1069,19 @@ export function StepPreviewExport({
                           ? "Prompt Revisi Tersalin! Kirim ke AI"
                           : "Salin Prompt Revisi (Manual AI)"}
                       </button>
-                      <div className="grid grid-cols-3 gap-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            downloadPromptTxt(
-                              fixPrompt,
-                              `revisi-scene-${failedBatchCtx.startIdx + 1}`
-                            )
-                          }
-                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/15 bg-[#141c31] px-1.5 py-1 text-[10px] font-bold text-[#fde047] hover:border-[#facc15]"
-                        >
-                          <Download className="h-3 w-3" />
-                          .txt
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyText("fix-batch-p1", fixParts.part1)}
-                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/15 bg-[#141c31] px-1.5 py-1 text-[10px] font-bold text-[#cbd5e1] hover:border-[#00f0ff] hover:text-[#00f0ff]"
-                        >
-                          {copiedField === "fix-batch-p1" ? <Check className="h-3 w-3 text-[#22ff88]" /> : null}
-                          {copiedField === "fix-batch-p1" ? "P1 OK" : "Bagian 1"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyText("fix-batch-p2", fixParts.part2)}
-                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/15 bg-[#141c31] px-1.5 py-1 text-[10px] font-bold text-[#cbd5e1] hover:border-[#00f0ff] hover:text-[#00f0ff]"
-                        >
-                          {copiedField === "fix-batch-p2" ? <Check className="h-3 w-3 text-[#22ff88]" /> : null}
-                          {copiedField === "fix-batch-p2" ? "P2 OK" : "Bagian 2"}
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadPromptTxt(
+                            fixPrompt,
+                            `revisi-scene-${failedBatchCtx.startIdx + 1}`
+                          )
+                        }
+                        className="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-white/15 bg-[#141c31] px-2 py-1 text-[10px] font-bold text-[#fde047] hover:border-[#facc15]"
+                      >
+                        <Download className="h-3 w-3" />
+                        Unduh .txt
+                      </button>
                     </div>
                   );
                 })()}
@@ -1225,7 +1206,7 @@ export function StepPreviewExport({
                       </button>
                     </div>
 
-                    {/* Claude / anti-limit helper bar */}
+                    {/* Anti-limit helper bar */}
                     <div className="mt-1.5 flex items-center gap-1 border-t border-white/8 pt-1.5">
                       <button
                         type="button"
@@ -1240,38 +1221,6 @@ export function StepPreviewExport({
                       >
                         <Download className="h-2.5 w-2.5" />
                         Unduh .txt
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleCopyText(
-                            `${promptCopyKey}-p1`,
-                            splitPromptIntoTwoParts(promptText).part1
-                          )
-                        }
-                        title="Salin Bagian 1 dari 2 (kirim bertahap ke Claude jika tempel terpotong)"
-                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-md border border-white/12 bg-[#0b1120] px-1.5 py-1 text-[10px] font-bold text-[#cbd5e1] transition hover:border-[#00f0ff] hover:text-[#00f0ff]"
-                      >
-                        {copiedField === `${promptCopyKey}-p1` ? (
-                          <Check className="h-2.5 w-2.5 text-[#22ff88]" />
-                        ) : null}
-                        {copiedField === `${promptCopyKey}-p1` ? "P1 Ok" : "Bagian 1"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleCopyText(
-                            `${promptCopyKey}-p2`,
-                            splitPromptIntoTwoParts(promptText).part2
-                          )
-                        }
-                        title="Salin Bagian 2 dari 2 (kirim setelah Claude menerima Bagian 1)"
-                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-md border border-white/12 bg-[#0b1120] px-1.5 py-1 text-[10px] font-bold text-[#cbd5e1] transition hover:border-[#00f0ff] hover:text-[#00f0ff]"
-                      >
-                        {copiedField === `${promptCopyKey}-p2` ? (
-                          <Check className="h-2.5 w-2.5 text-[#22ff88]" />
-                        ) : null}
-                        {copiedField === `${promptCopyKey}-p2` ? "P2 Ok" : "Bagian 2"}
                       </button>
                     </div>
                   </div>
@@ -1353,15 +1302,9 @@ export function StepPreviewExport({
           <MotionPreviewPlayer
             project={project}
             style={activeStyle}
-            blankScreen={!allBatchesReady && !hasPresetCharacter}
             seekSceneSignal={seekSignal}
             onActiveSceneChange={setActiveSceneIndex}
           />
-          {!allBatchesReady && !hasPresetCharacter && project.scenes.length > 0 && (
-            <p className="mt-2 text-center text-xs font-semibold text-[#94a3b8]">
-              Layar preview masih kosong sampai semua batch scene terisi animasi atau gambar ({animatedCount}/{project.scenes.length} scene siap).
-            </p>
-          )}
 
           {/* Inline Quick Subtitle Selector — langsung tampil di preview */}
           <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-[#00f0ff]/30 bg-[#070912] px-3.5 py-2.5">
@@ -2436,7 +2379,6 @@ export function StepPreviewExport({
                 sceneStartIndex: pasteModal.startIdx,
                 batchSize: pasteModal.count,
               });
-              const fixPasteParts = splitPromptIntoTwoParts(fixPastePrompt);
               return (
                 <div
                   role="alert"
@@ -2474,22 +2416,6 @@ export function StepPreviewExport({
                       >
                         <Download className="h-3 w-3" />
                         Unduh .txt (Claude)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleCopyText("fix-paste-p1", fixPasteParts.part1)}
-                        className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#141c31] px-2.5 py-1 text-[11px] font-bold text-[#cbd5e1] hover:border-[#00f0ff] hover:text-[#00f0ff]"
-                      >
-                        {copiedField === "fix-paste-p1" ? <Check className="h-3 w-3 text-[#22ff88]" /> : null}
-                        {copiedField === "fix-paste-p1" ? "Bagian 1 Tersalin!" : "Salin Bagian 1"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleCopyText("fix-paste-p2", fixPasteParts.part2)}
-                        className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#141c31] px-2.5 py-1 text-[11px] font-bold text-[#cbd5e1] hover:border-[#00f0ff] hover:text-[#00f0ff]"
-                      >
-                        {copiedField === "fix-paste-p2" ? <Check className="h-3 w-3 text-[#22ff88]" /> : null}
-                        {copiedField === "fix-paste-p2" ? "Bagian 2 Tersalin!" : "Salin Bagian 2"}
                       </button>
                     </div>
                   </div>
