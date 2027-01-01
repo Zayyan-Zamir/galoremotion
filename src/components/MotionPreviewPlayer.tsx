@@ -53,15 +53,16 @@ export function MotionPreviewPlayer({
   const dims = ASPECT_RATIO_DIMENSIONS[project.aspectRatio];
   const scenes = project.scenes;
 
+  const playbackSpeed = Math.max(0.5, Math.min(2.0, project.playbackSpeed || 1.0));
   const sceneRanges = useMemo(() => {
     let acc = 0;
     return scenes.map((sc) => {
-      const dur = Math.max(0.5, Number(sc.durationSec) || 4);
+      const dur = Math.max(0.5, Number(sc.durationSec) || 4) / playbackSpeed;
       const start = acc;
       acc += dur;
       return { start, end: acc, duration: dur };
     });
-  }, [scenes]);
+  }, [scenes, playbackSpeed]);
 
   const sceneSfxCues = useMemo(
     () => scenes.map((sc, idx) => resolveSceneSfxCues(sc, idx, scenes.length)),
@@ -221,9 +222,9 @@ export function MotionPreviewPlayer({
         const range = idx >= 0 && idx < sceneRanges.length ? sceneRanges[idx] : null;
 
         // Authoritative audio clock lock: eliminates drift across long (>1 min) multi-scene playback
-        let next = prev + dt * playbackSpeed;
+        let next = prev + dt;
         if (!muted && audio && range && !audio.paused && !audio.ended && !audio.seeking && audio.readyState >= 2) {
-          const audioDrivenTime = range.start + Math.min(range.duration, Math.max(0, audio.currentTime));
+          const audioDrivenTime = range.start + Math.min(range.duration, Math.max(0, audio.currentTime / playbackSpeed));
           // Follow audio clock strictly so subtitles & voice stay glued even after stalls or mid-video pauses
           if (Math.abs(audioDrivenTime - prev) < Math.max(1.5, range.duration)) {
             next = audioDrivenTime;
@@ -274,7 +275,7 @@ export function MotionPreviewPlayer({
       audio.preload = "auto";
       audio.playbackRate = playbackSpeed;
 
-      const offsetWithinScene = Math.max(0, currentTimeRef.current - (range?.start ?? 0));
+      const offsetWithinScene = Math.max(0, currentTimeRef.current - (range?.start ?? 0)) * playbackSpeed;
       const seekAndPlay = () => {
         if (offsetWithinScene > 0.12) {
           try {

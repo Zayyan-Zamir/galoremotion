@@ -1564,10 +1564,12 @@ function renderSubtitleBody(
   const safeProgress = clamp01(Number.isFinite(data.progress) ? data.progress : 0);
   const totalWordCount = Math.max(1, words.length);
   const sceneDur = Math.max(0.5, Number(data.scene?.durationSec) || 4);
-  const localSec = safeProgress * sceneDur;
+  // 75ms perceptual broadcast lead compensates for eye-read + WebGL/Canvas blit latency
+  const SUBTITLE_LEAD_SEC = 0.075;
+  const localSec = Math.min(sceneDur, safeProgress * sceneDur + SUBTITLE_LEAD_SEC);
   const wordTimings = data.scene ? computeSceneWordTimings(data.scene) : [];
 
-  let targetWordPos = Math.min(totalWordCount - 0.0001, safeProgress * totalWordCount);
+  let targetWordPos = Math.min(totalWordCount - 0.0001, (localSec / sceneDur) * totalWordCount);
   if (wordTimings.length === words.length && wordTimings.length > 0) {
     const firstAt = wordTimings[0].at;
     const lastEnd = wordTimings[wordTimings.length - 1].end;

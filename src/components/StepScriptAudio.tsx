@@ -38,6 +38,8 @@ import {
   resolveCharacterSpec,
 } from "../data/presets";
 import {
+  alignWordTimingsToAudioBuffer,
+  analyzeAudioAndComputeWordTimings,
   base64ToBlob,
   decodeMediaBlobToAudioBuffer,
   encodeCloneReferenceWavDataUrl,
@@ -931,14 +933,18 @@ ${humanized}
       throw new Error("Suara tidak dihasilkan oleh server AI.");
     }
     const dataUrl = `data:${data.mimeType || "audio/wav"};base64,${data.audioBase64}`;
-    const dur = await getAudioDurationSec(dataUrl);
+    const aligned = await analyzeAudioAndComputeWordTimings({
+      ...scene,
+      audioDataUrl: dataUrl,
+    });
     return {
       res: data,
       scene: {
         ...scene,
         audioDataUrl: dataUrl,
         audioSource: "ai",
-        durationSec: Math.max(2.5, Math.round((dur + 0.4) * 10) / 10),
+        durationSec: aligned.durationSec,
+        wordTimings: aligned.wordTimings,
       },
     };
   };
@@ -1263,7 +1269,7 @@ ${humanized}
         const totalWeight = weights.reduce((a, b) => a + b, 0);
 
         let cursor = 0;
-        const slicedMap = new Map<string, { dataUrl: string; durationSec: number }>();
+        const slicedMap = new Map<string, { dataUrl: string; durationSec: number; wordTimings: SceneItem["wordTimings"] }>();
 
         for (let i = 0; i < chunk.length; i++) {
           const share = (weights[i] / totalWeight) * totalSecAudio;
@@ -1275,10 +1281,15 @@ ${humanized}
               : findSilenceCutSec(audioBuffer, rawEnd, start + 0.8, totalSecAudio - 0.6);
           cursor = end;
 
-          const { dataUrl, durationSec } = await sliceAudioBufferToWavDataUrl(audioBuffer, start, end);
+          const { dataUrl } = await sliceAudioBufferToWavDataUrl(audioBuffer, start, end);
+          const aligned = await analyzeAudioAndComputeWordTimings({
+            ...chunk[i],
+            audioDataUrl: dataUrl,
+          });
           slicedMap.set(chunk[i].id, {
             dataUrl,
-            durationSec: Math.max(2.5, Math.round((durationSec + 0.3) * 10) / 10),
+            durationSec: aligned.durationSec,
+            wordTimings: aligned.wordTimings,
           });
         }
 
@@ -1290,6 +1301,7 @@ ${humanized}
             audioDataUrl: slice.dataUrl,
             audioSource: "ai",
             durationSec: slice.durationSec,
+            wordTimings: slice.wordTimings,
           };
         });
         onUpdateProject({ scenes: latestScenes });
@@ -1335,13 +1347,16 @@ ${humanized}
       if (targetIdx === -1) {
         throw new Error("Scene target tidak ditemukan.");
       }
-      const { dataUrl, durationSec } = await sliceAudioBufferToWavDataUrl(buffer, 0, totalAudioSec);
+      const { dataUrl } = await sliceAudioBufferToWavDataUrl(buffer, 0, totalAudioSec);
+      const targetScene = project.scenes[targetIdx];
+      const aligned = alignWordTimingsToAudioBuffer(targetScene, buffer);
       updateScene(target, {
         audioDataUrl: dataUrl,
         audioSource: sourceKind,
-        durationSec: Math.max(2, Math.round((durationSec + 0.3) * 10) / 10),
+        durationSec: aligned.durationSec,
+        wordTimings: aligned.wordTimings,
       });
-      setOwnSuccessMsg(`Suara "${labelName}" (${durationSec} dtk) diterapkan ke Scene ${targetIdx + 1}.`);
+      setOwnSuccessMsg(`Suara "${labelName}" (${aligned.durationSec.toFixed(1)} dtk) diterapkan ke Scene ${targetIdx + 1}.`);
       return;
     }
 
@@ -1360,12 +1375,17 @@ ${humanized}
       const end = i === project.scenes.length - 1 ? totalAudioSec : Math.min(totalAudioSec, cursor + share);
       cursor = end;
 
-      const { dataUrl, durationSec } = await sliceAudioBufferToWavDataUrl(buffer, start, end);
+      const { dataUrl } = await sliceAudioBufferToWavDataUrl(buffer, start, end);
+      const aligned = await analyzeAudioAndComputeWordTimings({
+        ...project.scenes[i],
+        audioDataUrl: dataUrl,
+      });
       updatedScenes.push({
         ...project.scenes[i],
         audioDataUrl: dataUrl,
         audioSource: sourceKind,
-        durationSec: Math.max(2, Math.round((durationSec + 0.2) * 10) / 10),
+        durationSec: aligned.durationSec,
+        wordTimings: aligned.wordTimings,
       });
     }
 

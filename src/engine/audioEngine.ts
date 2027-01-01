@@ -58,6 +58,13 @@ export async function getAudioDurationSec(dataUrl: string): Promise<number> {
   return getAudioDurationViaElement(dataUrl);
 }
 
+const FAST_ID_FUNCTION_WORDS = new Set([
+  "di", "ke", "ya", "si", "yang", "yg", "dan", "ini", "itu", "tapi", "tp",
+  "kalau", "kalo", "kl", "jadi", "gue", "gw", "aku", "lu", "lo", "gak", "ga",
+  "ada", "nya", "lah", "deh", "kan", "sih", "dong", "tuh", "nih", "kok", "pun",
+  "aja", "juga", "jg", "dari", "dr", "se", "ku", "mu", "dah", "udah",
+]);
+
 function countIndonesianSyllables(rawWord: string): number {
   const w = rawWord.toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]/gi, "");
   if (!w) return 1;
@@ -71,8 +78,13 @@ function countIndonesianSyllables(rawWord: string): number {
   const vowelGroups = w.match(/[aiueo]+/gi);
   const syl = vowelGroups ? vowelGroups.length : Math.max(1, Math.round(w.length / 2.5));
   // Long words with consonant clusters ("struktur", "eksplorasi") run slightly longer
-  const clusterBonus = /[bcdfghjklmnpqrstvwxyz]{3,}/i.test(w) ? 0.35 : 0;
-  return Math.max(1, syl + clusterBonus);
+  const clusterBonus = /[bcdfghjklmnpqrstvwxyz]{3,}/i.test(w) ? 0.3 : 0;
+  let score = Math.max(0.85, syl + clusterBonus);
+  // Rapid casual Indonesian function words are spoken ~28% faster than content words
+  if (FAST_ID_FUNCTION_WORDS.has(w)) {
+    score = Math.max(0.55, score * 0.72);
+  }
+  return score;
 }
 
 /**
@@ -122,7 +134,8 @@ export function alignWordTimingsToAudioBuffer(
   if (p95 < 0.004) {
     return { durationSec: exactDur, wordTimings: baseTimings };
   }
-  const thresh = Math.max(p15 * 2.2, p15 + (p95 - p15) * 0.13);
+  const thresh = Math.max(p15 * 1.9, p15 + (p95 - p15) * 0.085);
+  const tailThresh = Math.max(p15 * 2.4, p15 + (p95 - p15) * 0.14);
 
   // Raw binary speech mask (1 = speech, 0 = silence)
   const active = new Uint8Array(frameCount);
@@ -130,13 +143,13 @@ export function alignWordTimingsToAudioBuffer(
     active[f] = rms[f] >= thresh ? 1 : 0;
   }
 
-  // Hangover smoothing: bridge consonant gaps <= 70ms (7 frames) inside words
+  // Hangover smoothing: bridge consonant gaps <= 60ms (6 frames) inside words
   let gapStart = -1;
   for (let f = 0; f < frameCount; f++) {
     if (active[f] === 0) {
       if (gapStart < 0) gapStart = f;
     } else if (gapStart >= 0) {
-      if (gapStart > 0 && f - gapStart <= 7) {
+      if (gapStart > 0 && f - gapStart <= 6) {
         for (let k = gapStart; k < f; k++) active[k] = 1;
       }
       gapStart = -1;
@@ -158,13 +171,17 @@ export function alignWordTimingsToAudioBuffer(
 
   let firstSpeech = 0;
   while (firstSpeech < frameCount - 1 && active[firstSpeech] === 0) firstSpeech++;
+  // Back up 20ms to catch unvoiced leading consonants (s/k/t/p/h) so word 1 never starts late
+  firstSpeech = Math.max(0, firstSpeech - 2);
+
   let lastSpeech = frameCount - 1;
+  while (lastSpeech > firstSpeech && rms[lastSpeech] < tailThresh) lastSpeech--;
   while (lastSpeech > firstSpeech && active[lastSpeech] === 0) lastSpeech--;
 
   // Cumulative binary speech time (pure speech seconds; pauses count as 0!)
   const cumSpeech = new Float64Array(frameCount + 1);
   for (let f = 0; f < frameCount; f++) {
-    cumSpeech[f + 1] = cumSpeech[f] + (f >= firstSpeech && f <= lastSpeech ? active[f] : 0);
+    cumSpeech[f + 1] = cumSpeech[f] + (f >= firstSpeech && f <= lastSpeech ? Math.max(active[f], f === firstSpeech ? 1 : 0) : 0);
   }
   const totalSpeechFrames = cumSpeech[frameCount];
   if (totalSpeechFrames < 10) {
@@ -280,8 +297,8 @@ export function alignWordTimingsToAudioBuffer(
   let prevEnd = 0;
   const aligned: SceneWordTiming[] = baseTimings.map((wt, idx) => {
     const rawAt = Math.max(prevEnd, finalWordStart[idx]);
-    const safeAt = Number(Math.max(0, Math.min(exactDur - 0.04, rawAt)).toFixed(3));
-    const safeEnd = Number(Math.max(safeAt + 0.04, Math.min(exactDur, finalWordEnd[idx])).toFixed(3));
+    const safeAt = Number(Math.max(0, Math.min(exactDur - 0.02, rawAt)).toFixed(3));
+    const safeEnd = Number(Math.max(safeAt + 0.025, Math.min(exactDur, finalWordEnd[idx])).toFixed(3));
     prevEnd = safeEnd;
     return {
       text: wt.text,

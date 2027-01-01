@@ -1369,20 +1369,29 @@ export function computeSceneWordTimings(scene: SceneItem, forceRecompute = false
       .filter(Boolean)
   );
 
+  const FAST_ID_WORDS = new Set([
+    "di", "ke", "ya", "si", "yang", "yg", "dan", "ini", "itu", "tapi", "tp",
+    "kalau", "kalo", "kl", "jadi", "gue", "gw", "aku", "lu", "lo", "gak", "ga",
+    "ada", "nya", "lah", "deh", "kan", "sih", "dong", "tuh", "nih", "kok", "pun",
+    "aja", "juga", "jg", "dari", "dr", "se", "ku", "mu", "dah", "udah",
+  ]);
   const weights = tokens.map((tok) => {
-    const clean = tok.toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]/gi, "");
+    const clean = cleanWordToken(tok);
     const vowelGroups = clean.match(/[aiueo]+/gi);
-    const base = /^\d+$/.test(clean)
+    let base = /^\d+$/.test(clean)
       ? Math.min(8, Math.max(1.6, clean.length * 1.45))
       : vowelGroups
         ? Math.max(1, vowelGroups.length)
         : Math.max(1, clean.length / 2.5);
-    const pause = /[,;:]/.test(tok) ? 0.9 : /[.!?]/.test(tok) ? 1.4 : 0;
+    if (FAST_ID_WORDS.has(clean)) {
+      base = Math.max(0.55, base * 0.72);
+    }
+    const pause = /[,;:]/.test(tok) ? 0.65 : /[.!?]/.test(tok) ? 1.05 : 0;
     return base + pause;
   });
   const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
-  const startOffset = Math.min(0.08, dur * 0.025);
-  const endLimit = Math.max(startOffset + 0.3, dur - Math.min(0.14, dur * 0.04));
+  const startOffset = Math.min(0.03, dur * 0.01);
+  const endLimit = Math.max(startOffset + 0.25, dur - Math.min(0.06, dur * 0.02));
   const usableSpan = endLimit - startOffset;
 
   let cursor = startOffset;
@@ -1390,7 +1399,7 @@ export function computeSceneWordTimings(scene: SceneItem, forceRecompute = false
     const share = (weights[idx] / totalWeight) * usableSpan;
     const at = Number(cursor.toFixed(3));
     cursor += share;
-    const end = Number(Math.min(dur, Math.max(at + 0.04, cursor)).toFixed(3));
+    const end = Number(Math.min(dur, Math.max(at + 0.03, cursor)).toFixed(3));
     const clean = cleanWordToken(text);
     const key = clean.length > 0 && emphSet.has(clean);
     return { text, at, end, key };

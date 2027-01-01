@@ -167,7 +167,8 @@ interface EngineSingleton {
   matCache: Map<string, THREE.Material>;
   texCache: Map<string, THREE.CanvasTexture>;
   toonGradientTex: THREE.DataTexture;
-  inkOutlineMat: THREE.MeshBasicMaterial;
+  inkOutlineMat: THREE.ShaderMaterial;
+  inkOutlineThinMat: THREE.ShaderMaterial;
   faceTexPool: {
     canvas: HTMLCanvasElement;
     ctx: CanvasRenderingContext2D;
@@ -353,10 +354,10 @@ function resolveMoodConfig(moodId: string): { id: Exclude<BlockyMoodId, "paper">
 }
 
 function createToonGradientMap(): THREE.DataTexture {
-  // 3-step soft cel shading: warm shadow floor (~66%), crisp midtone (~85%), bright highlight (100%)
+  // Soft 3-step creamy pastel cel ramp: bright warm shadow floor (~71%), smooth midtone (~88%), crisp highlight (100%)
   const data = new Uint8Array([
-    168, 168, 168, 255,
-    218, 218, 218, 255,
+    182, 182, 182, 255,
+    224, 224, 224, 255,
     255, 255, 255, 255,
   ]);
   const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
@@ -369,7 +370,34 @@ function createToonGradientMap(): THREE.DataTexture {
 
 const INK_OUTLINE_HEX = "#3A2418";
 
-function attachInkOutlines(eng: EngineSingleton, root: THREE.Object3D, thickness = 0.026): void {
+function createInkOutlineShaderMat(thickness: number): THREE.ShaderMaterial {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(INK_OUTLINE_HEX) },
+      uThickness: { value: thickness },
+    },
+    vertexShader: /* glsl */ `
+      uniform float uThickness;
+      void main() {
+        vec3 extruded = position + normalize(normal) * uThickness;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(extruded, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      void main() {
+        gl_FragColor = vec4(uColor, 1.0);
+      }
+    `,
+    side: THREE.BackSide,
+    depthWrite: true,
+  });
+  mat.userData.shared = true;
+  mat.userData.isInkOutline = true;
+  return mat;
+}
+
+function attachInkOutlines(eng: EngineSingleton, root: THREE.Object3D, thin = false): void {
   const targets: THREE.Mesh[] = [];
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
@@ -381,18 +409,12 @@ function attachInkOutlines(eng: EngineSingleton, root: THREE.Object3D, thickness
   });
 
   for (const mesh of targets) {
-    const geo = mesh.geometry;
-    if (!geo.boundingBox) geo.computeBoundingBox();
-    const box = geo.boundingBox;
-    if (!box) continue;
-    const sx = Math.max(0.06, box.max.x - box.min.x);
-    const sy = Math.max(0.06, box.max.y - box.min.y);
-    const sz = Math.max(0.06, box.max.z - box.min.z);
-    // Slightly thinner contour on tiny accessories so shapes stay crisp
-    const localThick = Math.min(thickness, Math.min(sx, sy, sz) * 0.14);
-    const hull = new THREE.Mesh(geo, eng.inkOutlineMat);
+    const useThin = thin || Boolean(mesh.userData?.thinOutline);
+    const hull = new THREE.Mesh(
+      mesh.geometry,
+      useThin ? eng.inkOutlineThinMat : eng.inkOutlineMat
+    );
     hull.userData.isInkOutline = true;
-    hull.scale.set(1 + (localThick * 2) / sx, 1 + (localThick * 2) / sy, 1 + (localThick * 2) / sz);
     mesh.add(hull);
   }
 }
@@ -441,7 +463,7 @@ function disposeEngine(eng: EngineSingleton) {
     eng.envCache.forEach(({ group }) => {
       group.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
-          if (obj.geometry instanceof THREE.PlaneGeometry) obj.geometry.dispose();
+          if (obj.geometry instanceof THREE.PlaneGeometry && !obj.userData?.cachedGeo) obj.geometry.dispose();
           if (obj.material instanceof THREE.Material && obj.material.userData?.disposePerFrame) {
             obj.material.dispose();
           }
@@ -460,6 +482,7 @@ function disposeEngine(eng: EngineSingleton) {
     eng.contactShadowTex.dispose();
     eng.toonGradientTex.dispose();
     eng.inkOutlineMat.dispose();
+    eng.inkOutlineThinMat.dispose();
     eng.envMap.dispose();
     eng.keyLight.shadow.map?.dispose();
     eng.renderer.dispose();
@@ -556,13 +579,8 @@ function getEngine(): EngineSingleton | null {
       matCache: new Map(),
       texCache: new Map(),
       toonGradientTex: createToonGradientMap(),
-      inkOutlineMat: Object.assign(
-        new THREE.MeshBasicMaterial({
-          color: INK_OUTLINE_HEX,
-          side: THREE.BackSide,
-        }),
-        { userData: { shared: true, isInkOutline: true } }
-      ),
+      inkOutlineMat: createInkOutlineShaderMat(0.0145),
+      inkOutlineThinMat: createInkOutlineShaderMat(0.0085),
       faceTexPool: [],
       contactShadowTex: createContactShadowTexture(),
     };
@@ -651,6 +669,143 @@ function getCylinderGeometry(
   return geo;
 }
 
+function getRoundedPillowGeometry(
+  eng: EngineSingleton,
+  w: number,
+  h: number,
+  d: number,
+  power = 0.44,
+  taperBottom = 1.0,
+  bellyBulge = 0.0
+): THREE.BufferGeometry {
+  const key = `pil:${w.toFixed(3)}:${h.toFixed(3)}:${d.toFixed(3)}:${power.toFixed(2)}:${taperBottom.toFixed(2)}:${bellyBulge.toFixed(2)}`;
+  const cached = eng.geoCache.get(key);
+  if (cached) return cached;
+
+  // Single seamless SphereGeometry deformed into a super-ellipsoid so normals stay 100% continuous (no outline cracks!)
+  const geo = new THREE.SphereGeometry(1, 22, 16);
+  const pos = geo.attributes.position;
+  const hw = w * 0.5;
+  const hh = h * 0.5;
+  const hd = d * 0.5;
+
+  const sp = (v: number, p: number) => Math.sign(v) * Math.pow(Math.abs(v), p);
+
+  for (let i = 0; i < pos.count; i++) {
+    const x0 = pos.getX(i);
+    const y0 = pos.getY(i);
+    const z0 = pos.getZ(i);
+    let sx = sp(x0, power) * hw;
+    const sy = sp(y0, power) * hh;
+    let sz = sp(z0, power) * hd;
+
+    // Normalized vertical coordinate (-1 bottom .. +1 top)
+    const yn = sy / Math.max(0.001, hh);
+    // Optional gentle chin/shoulder taper
+    const taper = taperBottom !== 1.0 ? 1.0 + (taperBottom - 1.0) * Math.max(0, -yn) * 0.65 : 1.0;
+    // Optional cute chibi belly fullness peaking around lower torso
+    const belly = bellyBulge !== 0 ? 1.0 + bellyBulge * Math.exp(-Math.pow((yn + 0.18) / 0.55, 2)) : 1.0;
+
+    sx *= taper * belly;
+    sz *= taper * belly;
+    if (bellyBulge !== 0 && z0 > 0) {
+      sz += bellyBulge * hd * 0.28 * z0 * Math.exp(-Math.pow((yn + 0.22) / 0.5, 2));
+    }
+
+    pos.setXYZ(i, sx, sy, sz);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  eng.geoCache.set(key, geo);
+  return geo;
+}
+
+function getCurvedFaceGeometry(
+  eng: EngineSingleton,
+  w: number,
+  h: number,
+  bowX: number,
+  bowY = 0.015
+): THREE.BufferGeometry {
+  const key = `cface:${w.toFixed(3)}:${h.toFixed(3)}:${bowX.toFixed(3)}:${bowY.toFixed(3)}`;
+  const cached = eng.geoCache.get(key);
+  if (cached) return cached;
+
+  const geo = new THREE.PlaneGeometry(w, h, 8, 6);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const nx = x / (w * 0.5 || 1);
+    const ny = y / (h * 0.5 || 1);
+    const z = -(nx * nx) * bowX - (ny * ny) * bowY;
+    pos.setZ(i, z);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  eng.geoCache.set(key, geo);
+  return geo;
+}
+
+function getClothTexture(
+  eng: EngineSingleton,
+  colorHex: string,
+  hasPocket = false,
+  centerStripeHex?: string
+): THREE.CanvasTexture {
+  const key = `cloth:${colorHex}:${hasPocket ? 1 : 0}:${centerStripeHex || ""}`;
+  const cached = eng.texCache.get(key);
+  if (cached) return cached;
+
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext("2d");
+  if (g) {
+    g.fillStyle = colorHex;
+    g.fillRect(0, 0, 256, 256);
+
+    // Gentle matte vertical cloth softness
+    const grad = g.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, "rgba(255,255,255,0.08)");
+    grad.addColorStop(0.55, "rgba(255,255,255,0)");
+    grad.addColorStop(1, "rgba(58,36,24,0.10)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 256, 256);
+
+    // Subtle hand-drawn horizontal fabric crease lines
+    g.strokeStyle = "rgba(58,36,24,0.16)";
+    g.lineWidth = 3;
+    g.lineCap = "round";
+    for (const fy of [82, 136, 192]) {
+      g.beginPath();
+      g.moveTo(26, fy);
+      g.quadraticCurveTo(128, fy + 10, 230, fy - 2);
+      g.stroke();
+    }
+
+    if (centerStripeHex) {
+      g.fillStyle = centerStripeHex;
+      g.fillRect(108, 42, 40, 178);
+    }
+
+    if (hasPocket) {
+      g.strokeStyle = "rgba(58,36,24,0.22)";
+      g.lineWidth = 3;
+      g.beginPath();
+      g.roundRect(148, 92, 44, 48, 8);
+      g.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = eng.maxAnisotropy;
+  tex.needsUpdate = true;
+  eng.texCache.set(key, tex);
+  return tex;
+}
+
 function getMaterial(
   eng: EngineSingleton,
   colorHex: string,
@@ -668,6 +823,25 @@ function getMaterial(
     ...(emissiveHex
       ? { emissive: emissiveHex, emissiveIntensity }
       : {}),
+  });
+  mat.userData.shared = true;
+  eng.matCache.set(key, mat);
+  return mat;
+}
+
+function getClothMaterial(
+  eng: EngineSingleton,
+  colorHex: string,
+  hasPocket = false,
+  centerStripeHex?: string
+): THREE.MeshToonMaterial {
+  const key = `tooncloth:${colorHex}:${hasPocket ? 1 : 0}:${centerStripeHex || ""}`;
+  const cached = eng.matCache.get(key);
+  if (cached instanceof THREE.MeshToonMaterial) return cached;
+  const tex = getClothTexture(eng, colorHex, hasPocket, centerStripeHex);
+  const mat = new THREE.MeshToonMaterial({
+    map: tex,
+    gradientMap: eng.toonGradientTex,
   });
   mat.userData.shared = true;
   eng.matCache.set(key, mat);
@@ -747,7 +921,7 @@ function getFaceTextureSlot(eng: EngineSingleton, slotIndex: number) {
 
 function drawBlockyFaceToCanvas(
   slot: ReturnType<typeof getFaceTextureSlot>,
-  skinHex: string,
+  _skinHex: string,
   expression: BlockyExpression,
   mouthOpen: number,
   blinkAmt: number,
@@ -755,411 +929,291 @@ function drawBlockyFaceToCanvas(
   actorStyle: { role?: string; isFemale?: boolean; hasMustache?: boolean } = {}
 ) {
   const styleKey = `${actorStyle.role || ""}|${actorStyle.isFemale ? 1 : 0}|${actorStyle.hasMustache ? 1 : 0}`;
-  const key = `${skinHex}|${expression}|${Math.round(mouthOpen * 10)}|${Math.round(blinkAmt * 10)}|${Math.round(gazeX * 10)}|${styleKey}`;
+  const key = `chibi|${expression}|${Math.round(mouthOpen * 10)}|${Math.round(blinkAmt * 10)}|${Math.round(gazeX * 10)}|${styleKey}`;
   if (slot.lastKey === key) return;
   slot.lastKey = key;
 
   const { ctx, tex } = slot;
-  ctx.fillStyle = skinHex;
-  ctx.fillRect(0, 0, 256, 256);
+  // Transparent decal layer so the smooth rounded 3D head skin shows through with ZERO seam!
+  ctx.clearRect(0, 0, 256, 256);
 
-  // Soft vertical studio face shading for vinyl-toy depth
-  const shadeGrad = ctx.createLinearGradient(0, 0, 0, 256);
-  shadeGrad.addColorStop(0, "rgba(255, 255, 255, 0.14)");
-  shadeGrad.addColorStop(0.55, "rgba(255, 255, 255, 0)");
-  shadeGrad.addColorStop(1, "rgba(15, 23, 42, 0.14)");
-  ctx.fillStyle = shadeGrad;
-  ctx.fillRect(0, 0, 256, 256);
+  const eyeY = 122;
+  const leftEyeX = 86;
+  const rightEyeX = 170;
+  const pxOff = gazeX * 7;
+  const ink = "#2A1B14";
 
-  // Warm soft cheek blush + tiny comic highlight ticks
-  ctx.fillStyle = actorStyle.isFemale ? "rgba(244, 114, 150, 0.34)" : "rgba(244, 114, 130, 0.22)";
+  // Soft warm coral-peach oval cheek blush tucked directly beneath both eyes
+  const blushAlpha = expression === "malu" ? 0.56 : actorStyle.isFemale ? 0.42 : 0.30;
+  ctx.fillStyle = `rgba(242, 126, 92, ${blushAlpha})`;
   ctx.beginPath();
-  ctx.ellipse(44, 144, 22, 12, 0, 0, Math.PI * 2);
-  ctx.ellipse(212, 144, 22, 12, 0, 0, Math.PI * 2);
+  ctx.ellipse(leftEyeX - 24, eyeY + 26, expression === "malu" ? 24 : 18, expression === "malu" ? 13 : 10, 0, 0, Math.PI * 2);
+  ctx.ellipse(rightEyeX + 24, eyeY + 26, expression === "malu" ? 24 : 18, expression === "malu" ? 13 : 10, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
-  ctx.fillRect(36, 138, 6, 4);
-  ctx.fillRect(204, 138, 6, 4);
 
-  // Subtle rounded nose bridge shading
-  ctx.fillStyle = "rgba(90, 48, 30, 0.18)";
-  ctx.beginPath();
-  ctx.roundRect(118, 122, 20, 14, 6);
-  ctx.fill();
-  ctx.fillStyle = "rgba(255, 255, 255, 0.2)";
-  ctx.fillRect(122, 124, 6, 4);
-
-  const eyeY = 104;
-  const leftEyeX = 76;
-  const rightEyeX = 180;
-
-  // Contoured expressive eyebrows
-  ctx.fillStyle = "#1E1B18";
-  ctx.fillStyle = INK_OUTLINE_HEX;
-  ctx.strokeStyle = INK_OUTLINE_HEX;
+  // Delicate thin warm-brown eyebrows (minimalist chibi style, never heavy boxy bars)
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 5.5;
   ctx.lineCap = "round";
-  if (expression === "marah") {
+  const drawBrow = (cx: number, cy: number, tilt: number, arch = 0, len = 18) => {
     ctx.save();
-    ctx.translate(leftEyeX, eyeY - 35);
-    ctx.rotate(0.32);
+    ctx.translate(cx, cy);
+    ctx.rotate(tilt);
     ctx.beginPath();
-    ctx.roundRect(-27, -7, 54, 13, 5);
-    ctx.fill();
-    ctx.restore();
-
-    ctx.save();
-    ctx.translate(rightEyeX, eyeY - 35);
-    ctx.rotate(-0.32);
-    ctx.beginPath();
-    ctx.roundRect(-27, -7, 54, 13, 5);
-    ctx.fill();
-    ctx.restore();
-
-    // Comic forehead anger vein (💢)
-    ctx.save();
-    ctx.translate(212, 42);
-    ctx.strokeStyle = "#EF4444";
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(-14, -4);
-    ctx.quadraticCurveTo(-4, -4, -4, -14);
-    ctx.moveTo(14, -4);
-    ctx.quadraticCurveTo(4, -4, 4, -14);
-    ctx.moveTo(-14, 4);
-    ctx.quadraticCurveTo(-4, 4, -4, 14);
-    ctx.moveTo(14, 4);
-    ctx.quadraticCurveTo(4, 4, 4, 14);
+    ctx.moveTo(-len, 0);
+    ctx.quadraticCurveTo(0, arch, len, 0);
     ctx.stroke();
     ctx.restore();
-  } else if (expression === "sedih") {
-    ctx.save();
-    ctx.translate(leftEyeX, eyeY - 34);
-    ctx.rotate(-0.26);
-    ctx.beginPath();
-    ctx.roundRect(-24, -5.5, 48, 11, 5);
-    ctx.fill();
-    ctx.restore();
+  };
 
+  if (expression === "marah") {
+    drawBrow(leftEyeX, eyeY - 36, 0.34, 2, 19);
+    drawBrow(rightEyeX, eyeY - 36, -0.34, 2, 19);
+    // Tiny comic anger mark on forehead
     ctx.save();
-    ctx.translate(rightEyeX, eyeY - 34);
-    ctx.rotate(0.26);
+    ctx.translate(212, 62);
+    ctx.strokeStyle = "#EF4444";
+    ctx.lineWidth = 4.5;
     ctx.beginPath();
-    ctx.roundRect(-24, -5.5, 48, 11, 5);
-    ctx.fill();
+    ctx.moveTo(-11, -3); ctx.quadraticCurveTo(-3, -3, -3, -11);
+    ctx.moveTo(11, -3); ctx.quadraticCurveTo(3, -3, 3, -11);
+    ctx.moveTo(-11, 3); ctx.quadraticCurveTo(-3, 3, -3, 11);
+    ctx.moveTo(11, 3); ctx.quadraticCurveTo(3, 3, 3, 11);
+    ctx.stroke();
     ctx.restore();
-  } else if (expression === "kaget") {
-    ctx.beginPath();
-    ctx.roundRect(leftEyeX - 24, eyeY - 54, 48, 11, 5);
-    ctx.roundRect(rightEyeX - 24, eyeY - 54, 48, 11, 5);
-    ctx.fill();
-    // Comic blue sweatdrop
-    ctx.fillStyle = "#38BDF8";
-    ctx.beginPath();
-    ctx.moveTo(222, 46);
-    ctx.quadraticCurveTo(238, 72, 222, 86);
-    ctx.quadraticCurveTo(206, 72, 222, 46);
-    ctx.fill();
-    ctx.fillStyle = "#E0F2FE";
-    ctx.beginPath();
-    ctx.arc(217, 70, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (expression === "curiga") {
-    // Asymmetric skeptical brows
-    ctx.beginPath();
-    ctx.roundRect(leftEyeX - 22, eyeY - 29, 44, 10, 5);
-    ctx.fill();
-    ctx.save();
-    ctx.translate(rightEyeX, eyeY - 40);
-    ctx.rotate(-0.18);
-    ctx.beginPath();
-    ctx.roundRect(-24, -5.5, 48, 11, 5);
-    ctx.fill();
-    ctx.restore();
-    // Tiny nervous sweatdrop
-    ctx.fillStyle = "#7DD3FC";
-    ctx.beginPath();
-    ctx.moveTo(32, 52);
-    ctx.quadraticCurveTo(42, 70, 32, 80);
-    ctx.quadraticCurveTo(22, 70, 32, 52);
-    ctx.fill();
-  } else if (expression === "panik") {
-    ctx.save();
-    ctx.translate(leftEyeX, eyeY - 46);
-    ctx.rotate(-0.34);
-    ctx.beginPath();
-    ctx.roundRect(-24, -5.5, 48, 11, 5);
-    ctx.fill();
-    ctx.restore();
-    ctx.save();
-    ctx.translate(rightEyeX, eyeY - 46);
-    ctx.rotate(0.34);
-    ctx.beginPath();
-    ctx.roundRect(-24, -5.5, 48, 11, 5);
-    ctx.fill();
-    ctx.restore();
-    // Double panic sweatdrops
-    ctx.fillStyle = "#5CC8F5";
-    [[30, 56], [224, 50]].forEach(([sx, sy]) => {
+  } else if (expression === "sedih" || expression === "terharu") {
+    drawBrow(leftEyeX, eyeY - 34, -0.28, -4, 17);
+    drawBrow(rightEyeX, eyeY - 34, 0.28, -4, 17);
+  } else if (expression === "kaget" || expression === "panik") {
+    drawBrow(leftEyeX, eyeY - 48, -0.14, -7, 17);
+    drawBrow(rightEyeX, eyeY - 48, 0.14, -7, 17);
+    // Cute cartoon sweatdrop(s)
+    const drops = expression === "panik" ? [[34, 70], [222, 68]] : [[220, 72]];
+    for (const [sx, sy] of drops) {
+      ctx.fillStyle = "#5CC8F5";
       ctx.beginPath();
       ctx.moveTo(sx, sy);
-      ctx.quadraticCurveTo(sx + 12, sy + 20, sx, sy + 32);
-      ctx.quadraticCurveTo(sx - 12, sy + 20, sx, sy);
-      ctx.fill();
-    });
-  } else if (expression === "malu") {
-    ctx.save();
-    ctx.translate(leftEyeX, eyeY - 34);
-    ctx.rotate(-0.18);
-    ctx.beginPath();
-    ctx.roundRect(-20, -4.5, 40, 9, 4);
-    ctx.fill();
-    ctx.restore();
-    ctx.save();
-    ctx.translate(rightEyeX, eyeY - 34);
-    ctx.rotate(0.18);
-    ctx.beginPath();
-    ctx.roundRect(-20, -4.5, 40, 9, 4);
-    ctx.fill();
-    ctx.restore();
-    // Extra warm rosy cheeks
-    ctx.fillStyle = "rgba(240, 110, 128, 0.55)";
-    ctx.beginPath();
-    ctx.ellipse(leftEyeX - 18, eyeY + 34, 24, 13, 0, 0, Math.PI * 2);
-    ctx.ellipse(rightEyeX + 18, eyeY + 34, 24, 13, 0, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (expression === "bangga" || expression === "sinis") {
-    ctx.beginPath();
-    ctx.roundRect(leftEyeX - 22, eyeY - 36, 44, 10, 5);
-    ctx.fill();
-    ctx.save();
-    ctx.translate(rightEyeX, eyeY - 40);
-    ctx.rotate(-0.2);
-    ctx.beginPath();
-    ctx.roundRect(-24, -5.5, 48, 11, 5);
-    ctx.fill();
-    ctx.restore();
-  } else if (expression === "bingung") {
-    ctx.save();
-    ctx.translate(leftEyeX, eyeY - 30);
-    ctx.rotate(0.12);
-    ctx.beginPath();
-    ctx.roundRect(-22, -5, 44, 10, 5);
-    ctx.fill();
-    ctx.restore();
-    ctx.save();
-    ctx.translate(rightEyeX, eyeY - 46);
-    ctx.rotate(-0.22);
-    ctx.beginPath();
-    ctx.roundRect(-22, -5, 44, 10, 5);
-    ctx.fill();
-    ctx.restore();
-  } else {
-    ctx.beginPath();
-    ctx.roundRect(leftEyeX - 22, eyeY - 38, 44, 10, 5);
-    ctx.roundRect(rightEyeX - 22, eyeY - 38, 44, 10, 5);
-    ctx.fill();
-  }
-
-  // Expressive layered eyes
-  if (expression === "tidur" || expression === "mengantuk" || blinkAmt > 0.72) {
-    ctx.strokeStyle = INK_OUTLINE_HEX;
-    ctx.lineWidth = 9;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(leftEyeX - 20, eyeY + 2);
-    ctx.quadraticCurveTo(leftEyeX, eyeY + 10, leftEyeX + 20, eyeY + 2);
-    ctx.moveTo(rightEyeX - 20, eyeY + 2);
-    ctx.quadraticCurveTo(rightEyeX, eyeY + 10, rightEyeX + 20, eyeY + 2);
-    ctx.stroke();
-  } else if (expression === "senang" || expression === "terharu") {
-    ctx.strokeStyle = INK_OUTLINE_HEX;
-    ctx.lineWidth = 11;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(leftEyeX - 20, eyeY + 10);
-    ctx.quadraticCurveTo(leftEyeX, eyeY - 14, leftEyeX + 20, eyeY + 10);
-    ctx.moveTo(rightEyeX - 20, eyeY + 10);
-    ctx.quadraticCurveTo(rightEyeX, eyeY - 14, rightEyeX + 20, eyeY + 10);
-    ctx.stroke();
-    // Cute golden twinkle stars near cheeks
-    ctx.fillStyle = "#FACC15";
-    [
-      [34, 62],
-      [224, 62],
-    ].forEach(([sx, sy]) => {
-      ctx.beginPath();
-      ctx.moveTo(sx, sy - 10);
-      ctx.lineTo(sx + 3, sy - 3);
-      ctx.lineTo(sx + 10, sy);
-      ctx.lineTo(sx + 3, sy + 3);
-      ctx.lineTo(sx, sy + 10);
-      ctx.lineTo(sx - 3, sy + 3);
-      ctx.lineTo(sx - 10, sy);
-      ctx.lineTo(sx - 3, sy - 3);
-      ctx.closePath();
-      ctx.fill();
-    });
-  } else {
-    const eyeH = expression === "kaget" || expression === "panik" ? 50 : expression === "curiga" || expression === "sinis" ? 22 : 38;
-    const eyeW = expression === "kaget" || expression === "panik" ? 42 : 38;
-    const eyeTop = eyeY - eyeH / 2;
-
-    // Rounded sclera + soft border outline
-    ctx.fillStyle = "#FFFFFF";
-    ctx.strokeStyle = "#1E1B18";
-    ctx.lineWidth = 4;
-    [leftEyeX, rightEyeX].forEach((ex) => {
-      ctx.beginPath();
-      ctx.roundRect(ex - eyeW / 2, eyeTop, eyeW, eyeH, 10);
-      ctx.fill();
-      // Soft upper eyelid shadow
-      ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
-      ctx.fillRect(ex - eyeW / 2 + 2, eyeTop, eyeW - 4, 6);
-      ctx.fillStyle = "#FFFFFF";
-      ctx.stroke();
-    });
-
-    // Dual-tone iris + dark pupil
-    const pupW = expression === "kaget" ? 13 : 22;
-    const pupH = expression === "kaget" ? 15 : Math.min(eyeH - 4, 26);
-    const pxOff = gazeX * 7;
-    [leftEyeX, rightEyeX].forEach((ex) => {
-      ctx.fillStyle = "#27272A";
-      ctx.beginPath();
-      ctx.roundRect(ex - pupW / 2 + pxOff, eyeY - pupH / 2, pupW, pupH, 6);
-      ctx.fill();
-
-      // Lower iris shine tint
-      ctx.fillStyle = expression === "marah" ? "#7F1D1D" : "#334155";
-      ctx.beginPath();
-      ctx.roundRect(ex - pupW / 2 + pxOff + 3, eyeY + pupH * 0.12, Math.max(4, pupW - 6), Math.max(4, pupH * 0.3), 3);
-      ctx.fill();
-
-      // Double glossy catchlights
-      ctx.fillStyle = "#FFFFFF";
-      ctx.beginPath();
-      ctx.arc(ex - pupW / 2 + pxOff + 5, eyeY - pupH / 2 + 6, 4.2, 0, Math.PI * 2);
-      ctx.arc(ex + pupW / 2 + pxOff - 5, eyeY + pupH / 2 - 5, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-    });
-
-    // Feminine lash flicks for clear gender contrast
-    if (actorStyle.isFemale) {
-      ctx.strokeStyle = "#18181B";
-      ctx.lineWidth = 4.5;
-      ctx.beginPath();
-      ctx.moveTo(leftEyeX - eyeW / 2, eyeTop + 5);
-      ctx.lineTo(leftEyeX - eyeW / 2 - 8, eyeTop - 2);
-      ctx.moveTo(rightEyeX + eyeW / 2, eyeTop + 5);
-      ctx.lineTo(rightEyeX + eyeW / 2 + 8, eyeTop - 2);
-      ctx.stroke();
-    }
-
-    if (expression === "sedih") {
-      // Shimmering tear drops
-      ctx.fillStyle = "#38BDF8";
-      ctx.beginPath();
-      ctx.ellipse(leftEyeX - 10, eyeTop + eyeH + 9, 5, 9, 0, 0, Math.PI * 2);
-      ctx.ellipse(rightEyeX + 10, eyeTop + eyeH + 9, 5, 9, 0, 0, Math.PI * 2);
+      ctx.quadraticCurveTo(sx + 11, sy + 18, sx, sy + 28);
+      ctx.quadraticCurveTo(sx - 11, sy + 18, sx, sy);
       ctx.fill();
       ctx.fillStyle = "#E0F2FE";
-      ctx.fillRect(leftEyeX - 12, eyeTop + eyeH + 4, 3, 4);
-      ctx.fillRect(rightEyeX + 8, eyeTop + eyeH + 4, 3, 4);
-    }
-  }
-
-  // Optional classic Bapak mustache
-  if (actorStyle.hasMustache) {
-    ctx.fillStyle = "#1F2937";
-    ctx.beginPath();
-    ctx.roundRect(92, 149, 72, 13, 6);
-    ctx.fill();
-  }
-
-  // Expressive rounded comedy mouths with teeth & tongue depth
-  const mouthY = actorStyle.hasMustache ? 182 : 176;
-  ctx.fillStyle = INK_OUTLINE_HEX;
-  if (expression === "kaget" || expression === "panik") {
-    ctx.beginPath();
-    ctx.roundRect(104, mouthY - 22, 48, 52, 18);
-    ctx.fill();
-    ctx.fillStyle = "#FFFFFF";
-    ctx.beginPath();
-    ctx.roundRect(112, mouthY - 19, 32, 9, 4);
-    ctx.fill();
-    ctx.fillStyle = "#F43F5E";
-    ctx.beginPath();
-    ctx.ellipse(128, mouthY + 18, 16, 8, 0, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (expression === "marah") {
-    const mh = 22 + mouthOpen * 18;
-    ctx.beginPath();
-    ctx.roundRect(88, mouthY - mh / 2, 80, mh, 10);
-    ctx.fill();
-    ctx.fillStyle = "#FFFFFF";
-    ctx.beginPath();
-    ctx.roundRect(95, mouthY - mh / 2 + 3, 66, 9, 4);
-    ctx.fill();
-    ctx.fillStyle = "#FB7185";
-    ctx.beginPath();
-    ctx.roundRect(102, mouthY + mh / 2 - 10, 52, 7, 3);
-    ctx.fill();
-  } else if (expression === "sedih") {
-    ctx.strokeStyle = "#18181B";
-    ctx.lineWidth = 9;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(96, mouthY + 14);
-    ctx.quadraticCurveTo(128, mouthY - 6, 160, mouthY + 14);
-    ctx.stroke();
-  } else if (expression === "senang") {
-    const mh = 30 + mouthOpen * 12;
-    ctx.beginPath();
-    ctx.roundRect(90, mouthY - 10, 76, mh, [6, 6, 22, 22]);
-    ctx.fill();
-    ctx.fillStyle = "#FFFFFF";
-    ctx.beginPath();
-    ctx.roundRect(96, mouthY - 7, 64, 9, 3);
-    ctx.fill();
-    ctx.fillStyle = "#FB7185";
-    ctx.beginPath();
-    ctx.ellipse(128, mouthY + mh - 18, 22, 8, 0, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (expression === "bicara" || mouthOpen > 0.12) {
-    const mh = Math.round(12 + mouthOpen * 26);
-    const mw = Math.round(48 + mouthOpen * 20);
-    ctx.beginPath();
-    ctx.roundRect(128 - mw / 2, mouthY - mh / 2, mw, mh, 10);
-    ctx.fill();
-    if (mh > 14) {
-      ctx.fillStyle = "#FFFFFF";
       ctx.beginPath();
-      ctx.roundRect(128 - mw / 2 + 6, mouthY - mh / 2 + 2, mw - 12, 7, 3);
+      ctx.arc(sx - 3, sy + 17, 3, 0, Math.PI * 2);
       ctx.fill();
     }
-    if (mh > 20) {
-      ctx.fillStyle = "#FB7185";
-      ctx.beginPath();
-      ctx.ellipse(128, mouthY + mh / 2 - 6, mw * 0.3, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (expression === "curiga" || expression === "bingung" || expression === "sinis" || expression === "jijik") {
-    ctx.strokeStyle = INK_OUTLINE_HEX;
-    ctx.lineWidth = 8;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(100, mouthY + (expression === "jijik" ? 6 : 4));
-    ctx.lineTo(154, mouthY - (expression === "sinis" ? 6 : 2));
-    ctx.stroke();
+  } else if (expression === "curiga" || expression === "sinis") {
+    drawBrow(leftEyeX, eyeY - 32, 0.08, 0, 17);
+    drawBrow(rightEyeX, eyeY - 41, -0.18, -4, 17);
+  } else if (expression === "bingung") {
+    drawBrow(leftEyeX, eyeY - 32, 0.14, 0, 16);
+    drawBrow(rightEyeX, eyeY - 45, -0.22, -5, 16);
+  } else if (expression === "bangga") {
+    drawBrow(leftEyeX, eyeY - 40, -0.12, -5, 17);
+    drawBrow(rightEyeX, eyeY - 40, 0.12, -5, 17);
+  } else if (expression === "malu") {
+    drawBrow(leftEyeX, eyeY - 34, -0.18, -3, 15);
+    drawBrow(rightEyeX, eyeY - 34, 0.18, -3, 15);
+  } else if (expression === "jijik") {
+    drawBrow(leftEyeX, eyeY - 31, 0.25, 3, 17);
+    drawBrow(rightEyeX, eyeY - 31, -0.25, 3, 17);
+  } else if (expression === "tidur" || expression === "mengantuk") {
+    drawBrow(leftEyeX, eyeY - 32, 0, -2, 15);
+    drawBrow(rightEyeX, eyeY - 32, 0, -2, 15);
   } else {
-    // Warm friendly rounded smile
-    ctx.strokeStyle = "#18181B";
+    // Calm subtle friendly brows (barely arched, thin & clean)
+    drawBrow(leftEyeX, eyeY - 37, 0, -4, 14);
+    drawBrow(rightEyeX, eyeY - 37, 0, -4, 14);
+  }
+
+  // Iconic chibi eyes: tall smooth dark vertical ovals with crisp white specular oval (NO harsh box sclera!)
+  if (expression === "tidur" || blinkAmt > 0.72) {
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 7.5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(leftEyeX - 15, eyeY + 2);
+    ctx.quadraticCurveTo(leftEyeX, eyeY + 10, leftEyeX + 15, eyeY + 2);
+    ctx.moveTo(rightEyeX - 15, eyeY + 2);
+    ctx.quadraticCurveTo(rightEyeX, eyeY + 10, rightEyeX + 15, eyeY + 2);
+    ctx.stroke();
+  } else if (expression === "senang" || expression === "bangga" || expression === "terharu") {
+    ctx.strokeStyle = ink;
     ctx.lineWidth = 8.5;
     ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(96, mouthY - 3);
-    ctx.quadraticCurveTo(128, mouthY + 14, 160, mouthY - 3);
+    ctx.moveTo(leftEyeX - 16, eyeY + 6);
+    ctx.quadraticCurveTo(leftEyeX, eyeY - 14, leftEyeX + 16, eyeY + 6);
+    ctx.moveTo(rightEyeX - 16, eyeY + 6);
+    ctx.quadraticCurveTo(rightEyeX, eyeY - 14, rightEyeX + 16, eyeY + 6);
+    ctx.stroke();
+    if (expression === "terharu") {
+      ctx.fillStyle = "#5CC8F5";
+      ctx.beginPath();
+      ctx.ellipse(leftEyeX - 10, eyeY + 18, 4.5, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(rightEyeX + 10, eyeY + 18, 4.5, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (expression === "curiga" || expression === "sinis" || expression === "mengantuk") {
+    // Half-lidded deadpan oval eyes (classic dry-comedy expression!)
+    [leftEyeX, rightEyeX].forEach((ex) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(ex + pxOff, eyeY + 2, 16, 17, 0, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = ink;
+      ctx.beginPath();
+      ctx.ellipse(ex + pxOff, eyeY + 6, 14, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.beginPath();
+      ctx.ellipse(ex + pxOff - 4, eyeY + 3, 4.2, 5.2, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      // Flat top eyelid line
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(ex - 18, eyeY - 3);
+      ctx.lineTo(ex + 18, eyeY - 3);
+      ctx.stroke();
+    });
+  } else if (expression === "kaget" || expression === "panik") {
+    // Wide surprised white oval ring with tiny crisp dark pupil dot
+    [leftEyeX, rightEyeX].forEach((ex) => {
+      ctx.fillStyle = "#FFFFFF";
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.ellipse(ex, eyeY, 19, 25, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = ink;
+      ctx.beginPath();
+      ctx.ellipse(ex + pxOff * 0.5, eyeY, 7.5, 9.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.beginPath();
+      ctx.arc(ex + pxOff * 0.5 - 2.5, eyeY - 3.5, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  } else {
+    // Signature cute tall glossy black/warm-ink vertical oval eyes
+    const rx = 14.5;
+    const ry = expression === "jijik" ? 15 : 22.5;
+    [leftEyeX, rightEyeX].forEach((ex) => {
+      ctx.fillStyle = ink;
+      ctx.beginPath();
+      ctx.ellipse(ex + pxOff, eyeY, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Primary upper-left glossy white oval highlight
+      ctx.fillStyle = "#FFFFFF";
+      ctx.beginPath();
+      ctx.ellipse(ex + pxOff - 4.2, eyeY - ry * 0.34, 4.6, 7.2, -0.18, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Soft tiny secondary catchlight dot near bottom-right
+      ctx.fillStyle = "rgba(255,255,255,0.72)";
+      ctx.beginPath();
+      ctx.arc(ex + pxOff + 4.5, eyeY + ry * 0.36, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Delicate upper eyelash flick for female characters
+      if (actorStyle.isFemale) {
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 4.2;
+        ctx.lineCap = "round";
+        const dir = ex === leftEyeX ? -1 : 1;
+        ctx.beginPath();
+        ctx.moveTo(ex + pxOff + dir * (rx - 2), eyeY - ry * 0.62);
+        ctx.lineTo(ex + pxOff + dir * (rx + 7), eyeY - ry * 0.85);
+        ctx.stroke();
+      }
+    });
+
+    if (expression === "sedih") {
+      ctx.fillStyle = "#5CC8F5";
+      ctx.beginPath();
+      ctx.ellipse(leftEyeX - 8, eyeY + ry + 6, 4.5, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(rightEyeX + 8, eyeY + ry + 6, 4.5, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Optional neat curved mustache for Bapak / Om roles
+  if (actorStyle.hasMustache) {
+    ctx.fillStyle = "#2A1F1B";
+    ctx.beginPath();
+    ctx.moveTo(128, 156);
+    ctx.quadraticCurveTo(106, 154, 96, 168);
+    ctx.quadraticCurveTo(112, 168, 128, 164);
+    ctx.quadraticCurveTo(144, 168, 160, 168);
+    ctx.quadraticCurveTo(150, 154, 128, 156);
+    ctx.fill();
+  }
+
+  // Tiny centered adorable mouth (clean simple lines/small ovals — never giant blocks!)
+  const mouthY = actorStyle.hasMustache ? 182 : 170;
+  ctx.strokeStyle = ink;
+  ctx.fillStyle = ink;
+  ctx.lineCap = "round";
+
+  if (expression === "kaget" || expression === "panik") {
+    ctx.beginPath();
+    ctx.ellipse(128, mouthY + 2, 11, 14 + mouthOpen * 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#E86D7C";
+    ctx.beginPath();
+    ctx.ellipse(128, mouthY + 9, 7, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (expression === "marah") {
+    const mh = 12 + mouthOpen * 10;
+    ctx.beginPath();
+    ctx.roundRect(108, mouthY - mh / 2, 40, mh, 7);
+    ctx.fill();
+    ctx.fillStyle = "#FFFFFF";
+    ctx.beginPath();
+    ctx.roundRect(112, mouthY - mh / 2 + 2, 32, 4.5, 2);
+    ctx.fill();
+  } else if (expression === "sedih" || expression === "jijik") {
+    ctx.lineWidth = 5.5;
+    ctx.beginPath();
+    ctx.moveTo(114, mouthY + 7);
+    ctx.quadraticCurveTo(128, mouthY - 4, 142, mouthY + 7);
+    ctx.stroke();
+  } else if (expression === "senang" || expression === "bangga" || expression === "terharu") {
+    const mh = 15 + mouthOpen * 8;
+    ctx.beginPath();
+    ctx.roundRect(110, mouthY - 4, 36, mh, [4, 4, 14, 14]);
+    ctx.fill();
+    ctx.fillStyle = "#E86D7C";
+    ctx.beginPath();
+    ctx.ellipse(128, mouthY + mh - 9, 10, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (expression === "bicara" || mouthOpen > 0.12) {
+    const mh = Math.max(6, Math.round(7 + mouthOpen * 14));
+    const mw = Math.round(18 + mouthOpen * 12);
+    ctx.beginPath();
+    ctx.ellipse(128, mouthY + 2, mw * 0.5, mh * 0.58, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (mh > 10) {
+      ctx.fillStyle = "#E86D7C";
+      ctx.beginPath();
+      ctx.ellipse(128, mouthY + mh * 0.25, mw * 0.28, 3.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (expression === "curiga" || expression === "sinis" || expression === "bingung") {
+    ctx.lineWidth = 5.2;
+    ctx.beginPath();
+    ctx.moveTo(116, mouthY + 2);
+    ctx.quadraticCurveTo(128, mouthY - 1, 138, mouthY - (expression === "sinis" ? 4 : 0));
+    ctx.stroke();
+  } else {
+    // Classic cute tiny centered smile curve
+    ctx.lineWidth = 5.6;
+    ctx.beginPath();
+    ctx.moveTo(117, mouthY - 1);
+    ctx.quadraticCurveTo(128, mouthY + 8, 139, mouthY - 1);
     ctx.stroke();
   }
 
@@ -1185,184 +1239,191 @@ function addBlockyHeadgear(
   hairHex: string,
   shirtHex: string
 ) {
-  const hairMat = getMaterial(eng, hairHex, 0.52, 0.06);
-  const accentMat = getMaterial(eng, shirtHex, 0.65, 0.05);
+  const hairMat = getMaterial(eng, hairHex, 0.72, 0.02);
+  const accentMat = getMaterial(eng, shirtHex, 0.72, 0.02);
 
   if (archetype === "dino_kostum") {
-    const dinoGreen = getMaterial(eng, "#22C55E", 0.62, 0.04);
-    const spikeYellow = getMaterial(eng, "#FACC15", 0.42, 0.06);
-    const toothWhite = getMaterial(eng, "#F8FAFC", 0.4, 0.05);
-    const hoodTop = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.74, 0.18, 0.72, 0.035), dinoGreen);
-    hoodTop.position.set(0, 0.34, -0.01);
+    const dinoGreen = getMaterial(eng, "#49B65B", 0.72, 0.02);
+    const spikeYellow = getMaterial(eng, "#F7C948", 0.72, 0.02);
+    const toothWhite = getMaterial(eng, "#FFF9EE", 0.72, 0.02);
+
+    const hoodTop = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.86, 0.28, 0.82, 0.42), dinoGreen);
+    hoodTop.position.set(0, 0.31, -0.02);
     hoodTop.castShadow = true;
     headPivot.add(hoodTop);
 
-    // Cute tiny dino visor teeth along top rim
     for (let i = -1; i <= 1; i++) {
-      const tooth = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.08, 0.06, 0.06, 0.01), toothWhite);
-      tooth.position.set(i * 0.18, 0.25, 0.33);
+      const tooth = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.1, 0.09, 0.08, 0.55), toothWhite);
+      tooth.userData.thinOutline = true;
+      tooth.position.set(i * 0.2, 0.21, 0.35);
       headPivot.add(tooth);
     }
 
-    const hoodBack = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.72, 0.64, 0.15, 0.03), dinoGreen);
-    hoodBack.position.set(0, 0.05, -0.32);
+    const hoodBack = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.84, 0.72, 0.28, 0.42), dinoGreen);
+    hoodBack.position.set(0, 0.02, -0.29);
     hoodBack.castShadow = true;
     headPivot.add(hoodBack);
 
-    const earL = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.11, 0.6, 0.64, 0.025), dinoGreen);
-    earL.position.set(-0.35, 0.04, -0.02);
-    const earR = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.11, 0.6, 0.64, 0.025), dinoGreen);
-    earR.position.set(0.35, 0.04, -0.02);
-    headPivot.add(earL, earR);
+    const sideL = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.14, 0.62, 0.64, 0.45), dinoGreen);
+    sideL.position.set(-0.37, 0.02, -0.04);
+    const sideR = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.14, 0.62, 0.64, 0.45), dinoGreen);
+    sideR.position.set(0.37, 0.02, -0.04);
+    headPivot.add(sideL, sideR);
 
     for (let i = 0; i < 4; i++) {
-      const spike = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.12, 0.17, 0.14, 0.025), spikeYellow);
-      spike.position.set(0, 0.45 - i * 0.07, 0.18 - i * 0.18);
+      const spike = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.14, 0.18, 0.14, 0.6), spikeYellow);
+      spike.userData.thinOutline = true;
+      spike.position.set(0, 0.44 - i * 0.08, 0.16 - i * 0.19);
       headPivot.add(spike);
     }
     return;
   }
 
   if (archetype === "cowok_muslim") {
-    const peci = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.67, 0.22, 0.67, 0.028), hairMat);
-    peci.position.set(0, 0.33, 0);
+    const peci = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.78, 0.26, 0.74, 0.36), hairMat);
+    peci.position.set(0, 0.31, -0.01);
     peci.castShadow = true;
-    headPivot.add(peci);
-    // Gold woven accent band on peci
-    const goldBand = new THREE.Mesh(
-      getBoxGeometry(eng, 0.68, 0.035, 0.68),
-      getMaterial(eng, "#FACC15", 0.35, 0.55)
-    );
-    goldBand.position.set(0, 0.255, 0);
-    headPivot.add(goldBand);
+    const goldBand = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.79, 0.055, 0.75, 0.36), getMaterial(eng, "#F6C945", 0.5, 0.2));
+    goldBand.userData.thinOutline = true;
+    goldBand.position.set(0, 0.22, -0.01);
+    headPivot.add(peci, goldBand);
     return;
   }
 
   if (archetype === "cewek_berhijab" || archetype === "cewek_bercadar") {
-    const ciputMat = getMaterial(eng, "#0F172A", 0.72, 0.03);
-    const ciput = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.64, 0.09, 0.2, 0.015), ciputMat);
-    ciput.position.set(0, 0.255, 0.24);
+    // Soft tall rounded headscarf dome wrapping seamlessly around the chibi head
+    const ciput = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.72, 0.12, 0.24, 0.55), getMaterial(eng, "#2E2523", 0.75, 0.02));
+    ciput.userData.thinOutline = true;
+    ciput.position.set(0, 0.26, 0.24);
     headPivot.add(ciput);
 
-    const hijabTop = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.72, 0.17, 0.72, 0.035), hairMat);
-    hijabTop.position.set(0, 0.33, -0.01);
-    hijabTop.castShadow = true;
-    headPivot.add(hijabTop);
+    const hijabDome = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.88, 0.34, 0.82, 0.52), hairMat);
+    hijabDome.position.set(0, 0.28, -0.03);
+    hijabDome.castShadow = true;
+    headPivot.add(hijabDome);
 
-    const hijabBack = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.72, 0.78, 0.18, 0.035), hairMat);
-    hijabBack.position.set(0, -0.02, -0.3);
+    const hijabBack = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.88, 0.86, 0.34, 0.48), hairMat);
+    hijabBack.position.set(0, -0.04, -0.27);
     hijabBack.castShadow = true;
     headPivot.add(hijabBack);
 
-    const sideL = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.12, 0.7, 0.6, 0.03), hairMat);
-    sideL.position.set(-0.34, 0.0, -0.03);
-    const sideR = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.12, 0.7, 0.6, 0.03), hairMat);
-    sideR.position.set(0.34, 0.0, -0.03);
+    const sideL = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.16, 0.72, 0.62, 0.48), hairMat);
+    sideL.position.set(-0.37, -0.01, -0.05);
+    const sideR = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.16, 0.72, 0.62, 0.48), hairMat);
+    sideR.position.set(0.37, -0.01, -0.05);
     headPivot.add(sideL, sideR);
 
-    const chinWrap = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.66, 0.15, 0.26, 0.025), hairMat);
-    chinWrap.position.set(0, -0.31, 0.18);
+    const chinWrap = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.78, 0.18, 0.34, 0.58), hairMat);
+    chinWrap.position.set(0, -0.31, 0.14);
     headPivot.add(chinWrap);
 
-    // Tiny gold brooch pin at chin fold
-    const brooch = new THREE.Mesh(
-      getBeveledBoxGeometry(eng, 0.075, 0.075, 0.04, 0.015),
-      getMaterial(eng, "#FACC15", 0.28, 0.8)
-    );
-    brooch.position.set(0, -0.31, 0.32);
-    headPivot.add(brooch);
-
     if (archetype === "cewek_bercadar") {
-      const niqab = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.64, 0.24, 0.08, 0.02), hairMat);
-      niqab.position.set(0, -0.14, 0.32);
+      const niqab = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.72, 0.24, 0.14, 0.5), hairMat);
+      niqab.position.set(0, -0.14, 0.33);
       headPivot.add(niqab);
     }
     return;
   }
 
   if (archetype === "cewek_biasa") {
-    const hairTop = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.7, 0.17, 0.7, 0.035), hairMat);
-    hairTop.position.set(0, 0.33, -0.01);
+    const hairTop = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.86, 0.3, 0.8, 0.42), hairMat);
+    hairTop.position.set(0, 0.3, -0.02);
     hairTop.castShadow = true;
-    headPivot.add(hairTop);
-
-    const hairBack = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.7, 0.92, 0.18, 0.035), hairMat);
-    hairBack.position.set(0, -0.08, -0.3);
+    const hairBack = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.86, 0.9, 0.3, 0.44), hairMat);
+    hairBack.position.set(0, -0.06, -0.27);
     hairBack.castShadow = true;
-    headPivot.add(hairBack);
-
-    const bangL = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.2, 0.3, 0.13, 0.025), hairMat);
-    bangL.position.set(-0.23, 0.2, 0.295);
-    const bangR = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.2, 0.3, 0.13, 0.025), hairMat);
-    bangR.position.set(0.23, 0.2, 0.295);
-    const midBang = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.22, 0.16, 0.12, 0.02), hairMat);
-    midBang.position.set(0.02, 0.24, 0.295);
-    // Cute side hairpin matching shirt accent
-    const clip = new THREE.Mesh(
-      getBeveledBoxGeometry(eng, 0.12, 0.045, 0.05, 0.01),
-      getMaterial(eng, "#FACC15", 0.35, 0.3)
-    );
-    clip.position.set(-0.22, 0.25, 0.36);
-    clip.rotation.z = 0.2;
-    headPivot.add(bangL, bangR, midBang, clip);
+    const bang = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.74, 0.2, 0.22, 0.46), hairMat);
+    bang.position.set(0, 0.23, 0.27);
+    const clip = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.13, 0.055, 0.06, 0.5), getMaterial(eng, "#F7C948", 0.5, 0.1));
+    clip.userData.thinOutline = true;
+    clip.position.set(-0.24, 0.25, 0.37);
+    clip.rotation.z = 0.22;
+    headPivot.add(hairTop, hairBack, bang, clip);
     return;
   }
 
   if (archetype === "cewek_modis") {
-    const hairTop = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.69, 0.16, 0.69, 0.035), hairMat);
-    hairTop.position.set(0, 0.32, -0.01);
-    headPivot.add(hairTop);
+    // Cute rounded bob + double mini-pigtail puffs on the sides
+    const hairTop = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.84, 0.28, 0.78, 0.42), hairMat);
+    hairTop.position.set(0, 0.29, -0.02);
+    hairTop.castShadow = true;
+    const hairBack = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.82, 0.56, 0.28, 0.42), hairMat);
+    hairBack.position.set(0, 0.06, -0.27);
+    const bang = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.7, 0.18, 0.2, 0.48), hairMat);
+    bang.position.set(0, 0.22, 0.27);
 
-    const bun = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.3, 0.25, 0.3, 0.05), hairMat);
-    bun.position.set(0, 0.49, -0.14);
-    bun.castShadow = true;
-    headPivot.add(bun);
-
-    const hairTie = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.32, 0.07, 0.32, 0.015), accentMat);
-    hairTie.position.set(0, 0.41, -0.14);
-    const sideLockL = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.11, 0.36, 0.11, 0.02), hairMat);
-    sideLockL.position.set(-0.29, 0.08, 0.26);
-    const sideLockR = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.11, 0.36, 0.11, 0.02), hairMat);
-    sideLockR.position.set(0.29, 0.08, 0.26);
-    headPivot.add(hairTie, sideLockL, sideLockR);
+    const puffGeo = getRoundedPillowGeometry(eng, 0.24, 0.22, 0.22, 0.72);
+    const puffL = new THREE.Mesh(puffGeo, hairMat);
+    puffL.position.set(-0.46, 0.16, -0.06);
+    const puffR = new THREE.Mesh(puffGeo, hairMat);
+    puffR.position.set(0.46, 0.16, -0.06);
+    const tieL = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.1, 0.1, 0.1, 0.75), accentMat);
+    tieL.userData.thinOutline = true;
+    tieL.position.set(-0.37, 0.16, -0.06);
+    const tieR = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.1, 0.1, 0.1, 0.75), accentMat);
+    tieR.userData.thinOutline = true;
+    tieR.position.set(0.37, 0.16, -0.06);
+    headPivot.add(hairTop, hairBack, bang, puffL, puffR, tieL, tieR);
     return;
   }
 
   if (archetype === "cowok_berjaket") {
-    const hoodTop = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.72, 0.18, 0.7, 0.035), accentMat);
-    hoodTop.position.set(0, 0.33, -0.03);
-    hoodTop.castShadow = true;
-    const hoodTrim = new THREE.Mesh(getBoxGeometry(eng, 0.72, 0.04, 0.08), getMaterial(eng, "#F8FAFC", 0.55, 0.05));
-    hoodTrim.position.set(0, 0.26, 0.31);
-    const bang = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.48, 0.13, 0.14, 0.025), hairMat);
-    bang.position.set(0, 0.23, 0.3);
-    headPivot.add(hoodTop, hoodTrim, bang);
+    const hairTop = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.84, 0.28, 0.78, 0.38), hairMat);
+    hairTop.position.set(0, 0.3, -0.02);
+    hairTop.castShadow = true;
+    const hairBack = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.82, 0.56, 0.28, 0.38), hairMat);
+    hairBack.position.set(0, 0.08, -0.27);
+    const sideL = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.12, 0.34, 0.44, 0.42), hairMat);
+    sideL.position.set(-0.37, 0.12, -0.08);
+    const sideR = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.12, 0.34, 0.44, 0.42), hairMat);
+    sideR.position.set(0.37, 0.12, -0.08);
+    // Soft jagged fringe chunks
+    const f1 = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.22, 0.16, 0.18, 0.46), hairMat);
+    f1.position.set(-0.22, 0.22, 0.29);
+    f1.rotation.z = 0.16;
+    const f2 = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.22, 0.14, 0.18, 0.46), hairMat);
+    f2.position.set(0.02, 0.24, 0.29);
+    f2.rotation.z = -0.14;
+    const f3 = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.2, 0.15, 0.18, 0.46), hairMat);
+    f3.position.set(0.24, 0.21, 0.29);
+    f3.rotation.z = 0.12;
+    headPivot.add(hairTop, hairBack, sideL, sideR, f1, f2, f3);
     return;
   }
 
-  // cowok_biasa / cowok_modis layered blocky hair + sculpted jambul & side fade
-  const hairTop = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.7, 0.18, 0.7, 0.035), hairMat);
-  hairTop.position.set(0, 0.33, -0.02);
+  // Signature rounded flat-top chibi hair block with chunky parted fringe & playful mini top tufts
+  const hairTop = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.85, 0.3, 0.79, 0.34), hairMat);
+  hairTop.position.set(0, 0.31, -0.02);
   hairTop.castShadow = true;
-  headPivot.add(hairTop);
+  const hairBack = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.84, 0.58, 0.28, 0.36), hairMat);
+  hairBack.position.set(0, 0.09, -0.27);
+  hairBack.castShadow = true;
+  const sideL = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.12, 0.36, 0.46, 0.42), hairMat);
+  sideL.position.set(-0.37, 0.13, -0.08);
+  const sideR = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.12, 0.36, 0.46, 0.42), hairMat);
+  sideR.position.set(0.37, 0.13, -0.08);
 
-  const hairBack = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.68, 0.44, 0.16, 0.025), hairMat);
-  hairBack.position.set(0, 0.14, -0.3);
-  headPivot.add(hairBack);
+  const fringeL = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.23, 0.16, 0.17, 0.46), hairMat);
+  fringeL.position.set(-0.22, 0.22, 0.29);
+  fringeL.rotation.z = 0.15;
+  const fringeM = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.2, 0.14, 0.16, 0.46), hairMat);
+  fringeM.position.set(0.0, 0.245, 0.29);
+  fringeM.rotation.z = -0.15;
+  const fringeR = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.22, 0.15, 0.17, 0.46), hairMat);
+  fringeR.position.set(0.22, 0.22, 0.29);
+  fringeR.rotation.z = 0.14;
+  headPivot.add(hairTop, hairBack, sideL, sideR, fringeL, fringeM, fringeR);
 
-  const sideFadeL = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.08, 0.26, 0.24, 0.015), hairMat);
-  sideFadeL.position.set(-0.32, 0.18, 0.1);
-  const sideFadeR = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.08, 0.26, 0.24, 0.015), hairMat);
-  sideFadeR.position.set(0.32, 0.18, 0.1);
-  headPivot.add(sideFadeL, sideFadeR);
-
-  const jambul = new THREE.Mesh(
-    getBeveledBoxGeometry(eng, archetype === "cowok_modis" ? 0.44 : 0.38, archetype === "cowok_modis" ? 0.2 : 0.13, 0.25, 0.035),
-    hairMat
-  );
-  jambul.position.set(0.06, 0.39, 0.23);
-  jambul.rotation.z = -0.12;
-  headPivot.add(jambul);
+  // Cute tiny rounded tufts on top for lively chibi silhouette
+  const tuft1 = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.14, 0.14, 0.12, 0.65), hairMat);
+  tuft1.userData.thinOutline = true;
+  tuft1.position.set(0.03, 0.44, 0.02);
+  tuft1.rotation.z = -0.25;
+  const tuft2 = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.11, 0.11, 0.1, 0.65), hairMat);
+  tuft2.userData.thinOutline = true;
+  tuft2.position.set(-0.08, 0.42, 0.01);
+  tuft2.rotation.z = 0.35;
+  headPivot.add(tuft1, tuft2);
 }
 
 function buildPropMesh(eng: EngineSingleton, prop: BlockyPropId): THREE.Group | null {
@@ -1488,85 +1549,14 @@ function buildBlockyActor(
 ): ActorRig {
   const root = new THREE.Group();
   const hips = new THREE.Group();
-  hips.position.y = 0.72; // Leg height sits flush at y = 0
+  hips.position.y = 0.50; // Short stubby 1:2 chibi legs sit flush at y = 0
   root.add(hips);
 
-  const skinHex = actor.skinColor || "#F3C6A5";
-  const shirtHex = actor.shirtColor || "#0EA5E9";
-  const pantsHex = actor.pantsColor || "#1E293B";
-  const hairHex = actor.hairColor || "#1E1B18";
+  const skinHex = actor.skinColor || "#EDA968";
+  const shirtHex = actor.shirtColor || "#8FA0B0";
+  const pantsHex = actor.pantsColor || "#2A2422";
+  const hairHex = actor.hairColor || "#2B241F";
   const archetype: CharacterArchetype | "dino_kostum" = actor.archetype || "cowok_biasa";
-
-  // Contact shadow disc grounded at y = 0.014
-  const shadowPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.35, 1.35),
-    new THREE.MeshBasicMaterial({
-      map: eng.contactShadowTex,
-      transparent: true,
-      depthWrite: false,
-      opacity: 0.75,
-    })
-  );
-  shadowPlane.rotation.x = -Math.PI / 2;
-  shadowPlane.position.y = 0.014;
-  root.add(shadowPlane);
-
-  const shirtMat = getMaterial(eng, shirtHex, 0.72, 0.04);
-  const pantsMat = getMaterial(eng, pantsHex, 0.82, 0.03);
-  const shoeMat = getMaterial(eng, "#F8FAFC", 0.45, 0.08);
-  const soleMat = getMaterial(eng, "#0F172A", 0.75, 0.05);
-  const skinMat = getMaterial(eng, skinHex, 0.56, 0.02);
-
-  // Legs (left & right with hip pivots)
-  const makeLeg = (xOffset: number) => {
-    const pivot = new THREE.Group();
-    pivot.position.set(xOffset, 0, 0);
-
-    const legMesh = new THREE.Mesh(
-      getBeveledBoxGeometry(eng, 0.25, 0.56, 0.26, 0.025),
-      pantsMat
-    );
-    legMesh.position.y = -0.28;
-    legMesh.castShadow = true;
-    legMesh.receiveShadow = true;
-    pivot.add(legMesh);
-
-    const shoe = new THREE.Mesh(
-      getBeveledBoxGeometry(eng, 0.27, 0.14, 0.36, 0.025),
-      shoeMat
-    );
-    shoe.position.set(0, -0.61, 0.045);
-    shoe.castShadow = true;
-    pivot.add(shoe);
-
-    // Sneaker colored accent stripe + toe cap + lace bar
-    const shoeAccent = new THREE.Mesh(
-      getBoxGeometry(eng, 0.28, 0.045, 0.14),
-      shirtMat
-    );
-    shoeAccent.position.set(0, -0.61, 0.06);
-    pivot.add(shoeAccent);
-
-    const laceBar = new THREE.Mesh(
-      getBoxGeometry(eng, 0.16, 0.025, 0.1),
-      getMaterial(eng, "#CBD5E1", 0.5, 0.05)
-    );
-    laceBar.position.set(0, -0.535, 0.09);
-    pivot.add(laceBar);
-
-    const sole = new THREE.Mesh(
-      getBoxGeometry(eng, 0.285, 0.045, 0.37),
-      soleMat
-    );
-    sole.position.set(0, -0.69, 0.045);
-    pivot.add(sole);
-
-    return pivot;
-  };
-
-  const leftLegPivot = makeLeg(-0.155);
-  const rightLegPivot = makeLeg(0.155);
-  hips.add(leftLegPivot, rightLegPivot);
 
   const roleLower = String(actor.role || "").toLowerCase();
   const isFemale =
@@ -1577,145 +1567,174 @@ function buildBlockyActor(
     /ibu|mama|mamah|bunda|kakak|rani|siti|dina|cewek/.test(roleLower);
   const isDad = /ayah|bapak|abah|papa|om/.test(roleLower);
 
-  // Torso group
+  // Soft warm contact shadow disc grounded at y = 0.014
+  const shadowPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.38, 1.38),
+    new THREE.MeshBasicMaterial({
+      map: eng.contactShadowTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.72,
+    })
+  );
+  shadowPlane.rotation.x = -Math.PI / 2;
+  shadowPlane.position.y = 0.014;
+  root.add(shadowPlane);
+
+  const shirtCenterStripe = archetype === "cowok_berjaket" ? "#E14434" : undefined;
+  const shirtMat = getClothMaterial(eng, shirtHex, !isFemale && archetype !== "cowok_berjaket" && archetype !== "dino_kostum", shirtCenterStripe);
+  const shirtSolidMat = getMaterial(eng, shirtHex, 0.72, 0.02);
+  const pantsMat = getMaterial(eng, pantsHex, 0.76, 0.02);
+  const skinMat = getMaterial(eng, skinHex, 0.72, 0.02);
+  const soleMat = getMaterial(eng, "#232A5C", 0.76, 0.02);
+  const strapMat = getMaterial(eng, "#F4EFE6", 0.72, 0.02);
+  const useSandals = !isDad && archetype !== "cowok_muslim" && archetype !== "cewek_berhijab" && archetype !== "cewek_bercadar";
+
+  // Short chunky rounded chibi legs + soft rounded feet/sandals
+  const makeLeg = (xOffset: number) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(xOffset, 0, 0);
+
+    // Upper short/pants cuff wrapping thigh
+    const thigh = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, 0.28, 0.22, 0.29, 0.56),
+      pantsMat
+    );
+    thigh.position.y = -0.09;
+    thigh.castShadow = true;
+    pivot.add(thigh);
+
+    // Lower rounded leg (skin for sandals/shorts, pants for long pants)
+    const calf = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, 0.23, 0.28, 0.24, 0.62),
+      useSandals ? skinMat : pantsMat
+    );
+    calf.position.y = -0.29;
+    calf.castShadow = true;
+    pivot.add(calf);
+
+    // Plump rounded stubby foot resting cleanly on thin sole at y = -0.50 (world y = 0)
+    const foot = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, 0.27, 0.16, 0.36, 0.64),
+      useSandals ? skinMat : strapMat
+    );
+    foot.position.set(0, -0.40, 0.055);
+    foot.castShadow = true;
+    pivot.add(foot);
+
+    const sole = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, 0.29, 0.06, 0.39, 0.52),
+      soleMat
+    );
+    sole.userData.thinOutline = true;
+    sole.position.set(0, -0.475, 0.055);
+    pivot.add(sole);
+
+    if (useSandals) {
+      const strap = new THREE.Mesh(
+        getRoundedPillowGeometry(eng, 0.285, 0.05, 0.09, 0.6),
+        strapMat
+      );
+      strap.userData.thinOutline = true;
+      strap.position.set(0, -0.37, 0.085);
+      pivot.add(strap);
+    }
+
+    return pivot;
+  };
+
+  const leftLegPivot = makeLeg(-0.175);
+  const rightLegPivot = makeLeg(0.175);
+  hips.add(leftLegPivot, rightLegPivot);
+
+  // Chubby puffy pear-shaped chibi torso (wider/fuller at lower belly, soft rounded shoulders!)
   const torso = new THREE.Group();
-  torso.position.y = 0.02;
+  torso.position.y = 0.0;
   hips.add(torso);
 
+  const torsoW = isFemale ? 0.68 : isDad ? 0.80 : 0.74;
+  const torsoD = isFemale ? 0.48 : isDad ? 0.58 : 0.52;
   const torsoMesh = new THREE.Mesh(
-    getBeveledBoxGeometry(eng, 0.62, 0.7, 0.35, 0.04),
+    getRoundedPillowGeometry(eng, torsoW, 0.68, torsoD, 0.5, 1.0, isDad ? 0.18 : 0.12),
     shirtMat
   );
-  torsoMesh.position.y = 0.35;
+  torsoMesh.position.y = 0.31;
   torsoMesh.castShadow = true;
   torsoMesh.receiveShadow = true;
   torso.add(torsoMesh);
 
-  // Layered collar & belt buckle
-  const collarMat = getMaterial(eng, archetype === "cowok_muslim" ? "#F8FAFC" : "#FFFFFF", 0.5, 0.06);
-  const collar = new THREE.Mesh(
-    getBeveledBoxGeometry(eng, 0.34, 0.085, 0.37, 0.018),
-    collarMat
-  );
-  collar.position.set(0, 0.68, 0.01);
-  torso.add(collar);
-
-  const belt = new THREE.Mesh(
-    getBoxGeometry(eng, 0.635, 0.072, 0.365),
-    getMaterial(eng, "#0F172A", 0.45, 0.25)
-  );
-  belt.position.set(0, 0.04, 0);
-  const buckle = new THREE.Mesh(
-    getBeveledBoxGeometry(eng, 0.13, 0.082, 0.045, 0.01),
-    getMaterial(eng, "#FACC15", 0.28, 0.8)
-  );
-  buckle.position.set(0, 0.04, 0.178);
-  torso.add(belt, buckle);
-
-  // Archetype-specific rich torso layering (sitcom quality!)
-  if (archetype === "dino_kostum") {
-    const belly = new THREE.Mesh(
-      getBeveledBoxGeometry(eng, 0.42, 0.5, 0.06, 0.025),
-      getMaterial(eng, "#FEF08A", 0.68, 0.03)
+  // Simple clean collar rim (no heavy Lego belt/buckle!)
+  if (archetype !== "cewek_berhijab" && archetype !== "cewek_bercadar") {
+    const collar = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, 0.38, 0.09, 0.32, 0.68),
+      archetype === "cowok_muslim" ? getMaterial(eng, "#F8F6F0", 0.72, 0.02) : shirtSolidMat
     );
-    belly.position.set(0, 0.34, 0.16);
-    torso.add(belly);
-    for (let i = 0; i < 3; i++) {
-      const rib = new THREE.Mesh(
-        getBoxGeometry(eng, 0.34, 0.025, 0.07),
-        getMaterial(eng, "#EAB308", 0.6, 0.05)
-      );
-      rib.position.set(0, 0.22 + i * 0.12, 0.165);
-      torso.add(rib);
-    }
-
-    const tail = new THREE.Mesh(
-      getBeveledBoxGeometry(eng, 0.22, 0.22, 0.44, 0.035),
-      shirtMat
-    );
-    tail.position.set(0, 0.16, -0.34);
-    tail.rotation.x = -0.32;
-    torso.add(tail);
-  } else if (archetype === "cowok_berjaket") {
-    const cordMat = getMaterial(eng, "#F8FAFC", 0.5, 0.05);
-    const cordL = new THREE.Mesh(getCylinderGeometry(eng, 0.016, 0.016, 0.22, 8), cordMat);
-    cordL.position.set(-0.08, 0.54, 0.185);
-    const cordR = new THREE.Mesh(getCylinderGeometry(eng, 0.016, 0.016, 0.2, 8), cordMat);
-    cordR.position.set(0.08, 0.55, 0.185);
-    const pocket = new THREE.Mesh(
-      getBeveledBoxGeometry(eng, 0.38, 0.19, 0.05, 0.015),
-      shirtMat
-    );
-    pocket.position.set(0, 0.21, 0.175);
-    const zipper = new THREE.Mesh(
-      getBoxGeometry(eng, 0.03, 0.58, 0.025),
-      getMaterial(eng, "#CBD5E1", 0.3, 0.7)
-    );
-    zipper.position.set(0, 0.36, 0.178);
-    torso.add(cordL, cordR, pocket, zipper);
-  } else if (archetype === "cowok_muslim") {
-    const placket = new THREE.Mesh(
-      getBoxGeometry(eng, 0.1, 0.44, 0.03),
-      getMaterial(eng, "#E2E8F0", 0.5, 0.05)
-    );
-    placket.position.set(0, 0.46, 0.175);
-    torso.add(placket);
-    for (let i = 0; i < 3; i++) {
-      const btn = new THREE.Mesh(
-        getBeveledBoxGeometry(eng, 0.032, 0.032, 0.03, 0.008),
-        getMaterial(eng, "#0F172A", 0.4, 0.3)
-      );
-      btn.position.set(0, 0.56 - i * 0.12, 0.185);
-      torso.add(btn);
-    }
-    const chestPocket = new THREE.Mesh(
-      getBeveledBoxGeometry(eng, 0.14, 0.12, 0.03, 0.01),
-      getMaterial(eng, "#CBD5E1", 0.5, 0.08)
-    );
-    chestPocket.position.set(0.16, 0.48, 0.172);
-    torso.add(chestPocket);
-  } else if (archetype === "cewek_berhijab" || archetype === "cewek_bercadar") {
-    // Draped hijab chest layer matching hairColor
-    const drape = new THREE.Mesh(
-      getBeveledBoxGeometry(eng, 0.56, 0.28, 0.12, 0.03),
-      getMaterial(eng, hairHex, 0.56, 0.04)
-    );
-    drape.position.set(0, 0.55, 0.155);
-    torso.add(drape);
-    // Homey sitcom apron for Ibu role
-    if (/ibu|mama|mamah|bunda/.test(roleLower)) {
-      const apron = new THREE.Mesh(
-        getBeveledBoxGeometry(eng, 0.42, 0.46, 0.04, 0.015),
-        getMaterial(eng, "#FEF3C7", 0.72, 0.02)
-      );
-      apron.position.set(0, 0.27, 0.178);
-      const apronPocket = new THREE.Mesh(
-        getBeveledBoxGeometry(eng, 0.24, 0.13, 0.03, 0.01),
-        getMaterial(eng, "#FDE68A", 0.7, 0.02)
-      );
-      apronPocket.position.set(0, 0.21, 0.195);
-      torso.add(apron, apronPocket);
-    }
-  } else {
-    // Crisp tee/shirt chest badge + side pocket detail
-    const chestPatch = new THREE.Mesh(
-      getBeveledBoxGeometry(eng, 0.15, 0.12, 0.03, 0.01),
-      getMaterial(eng, "#FACC15", 0.45, 0.12)
-    );
-    chestPatch.position.set(0.15, 0.49, 0.175);
-    const hemStripe = new THREE.Mesh(
-      getBoxGeometry(eng, 0.63, 0.055, 0.36),
-      getMaterial(eng, "#FFFFFF", 0.55, 0.05)
-    );
-    hemStripe.position.set(0, 0.14, 0);
-    torso.add(chestPatch, hemStripe);
+    collar.userData.thinOutline = true;
+    collar.position.set(0, 0.61, 0.01);
+    torso.add(collar);
   }
 
-  // Head pivot + dynamic CanvasTexture face
+  // Archetype-specific soft clean details
+  if (archetype === "dino_kostum") {
+    const belly = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, 0.46, 0.44, 0.12, 0.62),
+      getMaterial(eng, "#FEF08A", 0.72, 0.02)
+    );
+    belly.userData.thinOutline = true;
+    belly.position.set(0, 0.27, torsoD * 0.49);
+    const tail = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, 0.24, 0.24, 0.44, 0.68),
+      shirtSolidMat
+    );
+    tail.position.set(0, 0.14, -torsoD * 0.7);
+    tail.rotation.x = -0.26;
+    torso.add(belly, tail);
+  } else if (archetype === "cewek_berhijab" || archetype === "cewek_bercadar") {
+    // Flowing rounded headscarf cape draping neatly over chest & shoulders
+    const drape = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, torsoW * 0.92, 0.38, torsoD * 0.9, 0.56, 0.85, 0.08),
+      getMaterial(eng, hairHex, 0.72, 0.02)
+    );
+    drape.position.set(0, 0.47, 0.04);
+    torso.add(drape);
+  } else if (archetype === "cowok_muslim") {
+    const placket = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, 0.11, 0.36, 0.05, 0.46),
+      getMaterial(eng, "#EDE7DC", 0.72, 0.02)
+    );
+    placket.userData.thinOutline = true;
+    placket.position.set(0, 0.42, torsoD * 0.51);
+    torso.add(placket);
+  }
+
+  // Head pivot sits snugly on top of the shoulders (almost ZERO neck!)
   const headPivot = new THREE.Group();
-  headPivot.position.set(0, 0.72, 0);
+  headPivot.position.set(0, 0.58, 0.01);
   torso.add(headPivot);
 
+  const headW = 0.78;
+  const headH = 0.70;
+  const headD = 0.66;
+  const headMesh = new THREE.Mesh(
+    getRoundedPillowGeometry(eng, headW, headH, headD, 0.44, 0.86),
+    skinMat
+  );
+  headMesh.position.y = 0.34;
+  headMesh.castShadow = true;
+  headMesh.receiveShadow = true;
+  headPivot.add(headMesh);
+
+  // Small rounded flattened oval ears placed low on both sides
+  const earGeo = getRoundedPillowGeometry(eng, 0.11, 0.19, 0.14, 0.78);
+  const earL = new THREE.Mesh(earGeo, skinMat);
+  earL.userData.thinOutline = true;
+  earL.position.set(-headW * 0.48, 0.27, -0.02);
+  const earR = new THREE.Mesh(earGeo, skinMat);
+  earR.userData.thinOutline = true;
+  earR.position.set(headW * 0.48, 0.27, -0.02);
+  headPivot.add(earL, earR);
+
+  // Transparent curved chibi face decal hugging the smooth rounded front face (ZERO rectangular seam!)
   const faceSlot = getFaceTextureSlot(eng, faceSlotIdx);
   const rawExpr = String(actor.expression || "normal").toLowerCase();
   const allowedExprs = new Set<BlockyExpression>([
@@ -1732,110 +1751,99 @@ function buildBlockyActor(
     hasMustache: isDad,
   });
 
-  const faceMat = new THREE.MeshToonMaterial({
+  const faceDecalMat = new THREE.MeshBasicMaterial({
     map: faceSlot.tex,
-    gradientMap: eng.toonGradientTex,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
+  faceDecalMat.userData.disposePerFrame = true;
+  const faceDecal = new THREE.Mesh(getCurvedFaceGeometry(eng, 0.62, 0.56, 0.055, 0.02), faceDecalMat);
+  faceDecal.userData.skipOutline = true;
+  faceDecal.userData.cachedGeo = true;
+  faceDecal.position.set(0, 0.30, headD * 0.5 + 0.014);
+  headPivot.add(faceDecal);
 
-  // Cube head with face on +Z face (material index 4 on BoxGeometry)
-  const headMaterials = [skinMat, skinMat, skinMat, skinMat, faceMat, skinMat];
-  const headMesh = new THREE.Mesh(getBoxGeometry(eng, 0.62, 0.58, 0.6), headMaterials);
-  headMesh.position.y = 0.31;
-  headMesh.castShadow = true;
-  headMesh.receiveShadow = true;
-  headPivot.add(headMesh);
-
-  // Subtle blocky ears for depth
-  const earL = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.065, 0.16, 0.14, 0.015), skinMat);
-  earL.position.set(-0.32, 0.29, 0);
-  const earR = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.065, 0.16, 0.14, 0.015), skinMat);
-  earR.position.set(0.32, 0.29, 0);
-  headPivot.add(earL, earR);
-
-  // Signature comedy glasses for Bapak / Om roles
+  // Thin circular wire-rim round glasses for Bapak / Om roles (matches cute chibi aesthetic!)
   if (isDad) {
-    const frameMat = getMaterial(eng, "#0F172A", 0.3, 0.6);
-    const frameL = new THREE.Mesh(getBoxGeometry(eng, 0.18, 0.13, 0.03), frameMat);
-    frameL.position.set(-0.135, 0.355, 0.312);
-    const frameR = new THREE.Mesh(getBoxGeometry(eng, 0.18, 0.13, 0.03), frameMat);
-    frameR.position.set(0.135, 0.355, 0.312);
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: "#E0F2FE",
-      transparent: true,
-      opacity: 0.38,
-      roughness: 0.12,
-      metalness: 0.2,
-    });
-    const lensL = new THREE.Mesh(getBoxGeometry(eng, 0.135, 0.09, 0.035), glassMat);
-    lensL.position.set(-0.135, 0.355, 0.316);
-    const lensR = new THREE.Mesh(getBoxGeometry(eng, 0.135, 0.09, 0.035), glassMat);
-    lensR.position.set(0.135, 0.355, 0.316);
-    const bridge = new THREE.Mesh(getBoxGeometry(eng, 0.1, 0.025, 0.03), frameMat);
-    bridge.position.set(0, 0.36, 0.314);
-    headPivot.add(frameL, frameR, lensL, lensR, bridge);
+    const rimMat = getMaterial(eng, "#2A1B14", 0.5, 0.2);
+    const ringKey = "ring:dad_glasses";
+    let ringGeo = eng.geoCache.get(ringKey);
+    if (!ringGeo) {
+      ringGeo = new THREE.TorusGeometry(0.115, 0.014, 8, 20);
+      eng.geoCache.set(ringKey, ringGeo);
+    }
+    const ringL = new THREE.Mesh(ringGeo, rimMat);
+    ringL.userData.skipOutline = true;
+    ringL.position.set(-0.125, 0.33, headD * 0.5 + 0.026);
+    const ringR = new THREE.Mesh(ringGeo, rimMat);
+    ringR.userData.skipOutline = true;
+    ringR.position.set(0.125, 0.33, headD * 0.5 + 0.026);
+    const bridge = new THREE.Mesh(getBoxGeometry(eng, 0.04, 0.018, 0.018), rimMat);
+    bridge.userData.skipOutline = true;
+    bridge.position.set(0, 0.335, headD * 0.5 + 0.026);
+    const templeL = new THREE.Mesh(getBoxGeometry(eng, 0.016, 0.016, 0.34), rimMat);
+    templeL.userData.skipOutline = true;
+    templeL.position.set(-0.245, 0.33, headD * 0.26);
+    const templeR = new THREE.Mesh(getBoxGeometry(eng, 0.016, 0.016, 0.34), rimMat);
+    templeR.userData.skipOutline = true;
+    templeR.position.set(0.245, 0.33, headD * 0.26);
+    headPivot.add(ringL, ringR, bridge, templeL, templeR);
   }
 
-  // Hair / Headgear group mounted on head center
+  // Hair / Headgear mounted on head center
   const headgearMount = new THREE.Group();
-  headgearMount.position.y = 0.31;
+  headgearMount.position.y = 0.34;
   headPivot.add(headgearMount);
   addBlockyHeadgear(eng, headgearMount, archetype, hairHex, shirtHex);
 
-  // Arms with cuff trim & wristwatch detail
+  // Seamless rounded chunky chibi arms with soft rounded mitt hands (NO fingers, NO watch, NO boxy cuff!)
   const makeArm = (xOffset: number, attachMount: boolean) => {
     const pivot = new THREE.Group();
-    pivot.position.set(xOffset, 0.62, 0);
+    pivot.position.set(xOffset, 0.51, 0);
 
+    const isShortSleeve = archetype === "cowok_biasa" || archetype === "cowok_modis";
     const sleeve = new THREE.Mesh(
-      getBeveledBoxGeometry(eng, 0.21, 0.42, 0.22, 0.028),
-      shirtMat
+      getRoundedPillowGeometry(eng, 0.24, isShortSleeve ? 0.28 : 0.44, 0.24, 0.72),
+      shirtSolidMat
     );
-    sleeve.position.y = -0.18;
+    sleeve.position.y = isShortSleeve ? -0.10 : -0.18;
     sleeve.castShadow = true;
     pivot.add(sleeve);
 
-    // Subtle sleeve cuff trim
-    const cuff = new THREE.Mesh(
-      getBoxGeometry(eng, 0.22, 0.045, 0.23),
-      getMaterial(eng, "#F8FAFC", 0.55, 0.05)
-    );
-    cuff.position.y = -0.35;
-    pivot.add(cuff);
+    if (isShortSleeve) {
+      const forearm = new THREE.Mesh(
+        getRoundedPillowGeometry(eng, 0.21, 0.26, 0.21, 0.74),
+        skinMat
+      );
+      forearm.position.y = -0.28;
+      forearm.castShadow = true;
+      pivot.add(forearm);
+    }
 
+    // Soft rounded plump mitt hand fused smoothly at arm tip
     const hand = new THREE.Mesh(
-      getBeveledBoxGeometry(eng, 0.185, 0.19, 0.19, 0.028),
+      getRoundedPillowGeometry(eng, 0.22, 0.21, 0.21, 0.78),
       skinMat
     );
-    hand.position.y = -0.47;
+    hand.position.y = -0.44;
     hand.castShadow = true;
     pivot.add(hand);
 
-    // Wristwatch on left arm for lively daily-life vibe
-    if (!attachMount) {
-      const watchStrap = new THREE.Mesh(
-        getBoxGeometry(eng, 0.198, 0.04, 0.205),
-        getMaterial(eng, "#1E293B", 0.35, 0.5)
-      );
-      watchStrap.position.y = -0.405;
-      const watchFace = new THREE.Mesh(
-        getBoxGeometry(eng, 0.07, 0.055, 0.03),
-        getMaterial(eng, "#38BDF8", 0.25, 0.4, "#38BDF8", 0.4)
-      );
-      watchFace.position.set(0, -0.405, 0.105);
-      pivot.add(watchStrap, watchFace);
-    }
-
     const mount = new THREE.Group();
     if (attachMount) {
-      mount.position.set(0, -0.52, 0.14);
+      mount.position.set(0, -0.46, 0.14);
       pivot.add(mount);
     }
 
     return { pivot, mount };
   };
 
-  const leftArm = makeArm(-0.44, false);
-  const rightArm = makeArm(0.44, true);
+  const armX = torsoW * 0.5 + 0.04;
+  const leftArm = makeArm(-armX, false);
+  const rightArm = makeArm(armX, true);
   torso.add(leftArm.pivot, rightArm.pivot);
 
   const propId = (actor.prop as BlockyPropId) || "none";
@@ -1844,8 +1852,8 @@ function buildBlockyActor(
     rightArm.mount.add(propMesh);
   }
 
-  // Crisp pastel cel-shaded brown ink contour around all solid actor & prop parts
-  attachInkOutlines(eng, root, 0.026);
+  // Uniform normal-extruded warm dark-brown comic ink contour around every rounded mesh!
+  attachInkOutlines(eng, root, false);
 
   return {
     root,
@@ -1870,169 +1878,170 @@ function poseBlockyActor(
   const action = rawAction.toLowerCase();
   const phase = t + seed * 1.7;
   const p = Math.min(1, Math.max(0, t / Math.max(1, dur)));
+  const baseY = 0.50;
 
-  // Reset base transforms
-  rig.hips.position.y = 0.72;
+  // Cute friendly A-pose rest stance
+  rig.hips.position.y = baseY;
   rig.hips.rotation.set(0, 0, 0);
   rig.torso.rotation.set(0, 0, 0);
   rig.headPivot.rotation.set(0, 0, 0);
-  rig.leftArmPivot.rotation.set(0, 0, 0.08);
-  rig.rightArmPivot.rotation.set(0, 0, -0.08);
+  rig.leftArmPivot.rotation.set(0, 0, 0.18);
+  rig.rightArmPivot.rotation.set(0, 0, -0.18);
   rig.leftLegPivot.rotation.set(0, 0, 0);
   rig.rightLegPivot.rotation.set(0, 0, 0);
 
   if (action === "berjalan" || action === "jalan") {
     const stride = Math.sin(phase * 6.5);
-    rig.leftLegPivot.rotation.x = stride * 0.55;
-    rig.rightLegPivot.rotation.x = -stride * 0.55;
-    rig.leftArmPivot.rotation.x = -stride * 0.45;
-    rig.rightArmPivot.rotation.x = stride * 0.45;
-    rig.hips.position.y = 0.72 + Math.abs(stride) * 0.06;
-    rig.torso.rotation.x = 0.06;
+    rig.leftLegPivot.rotation.x = stride * 0.5;
+    rig.rightLegPivot.rotation.x = -stride * 0.5;
+    rig.leftArmPivot.rotation.x = -stride * 0.4;
+    rig.rightArmPivot.rotation.x = stride * 0.4;
+    rig.hips.position.y = baseY + Math.abs(stride) * 0.055;
+    rig.torso.rotation.x = 0.05;
     rig.headPivot.rotation.y = Math.sin(phase * 2.2) * 0.08;
   } else if (action === "berlari" || action === "lari") {
     const stride = Math.sin(phase * 12);
-    rig.leftLegPivot.rotation.x = stride * 0.85;
-    rig.rightLegPivot.rotation.x = -stride * 0.85;
-    rig.leftArmPivot.rotation.x = -stride * 0.85;
-    rig.rightArmPivot.rotation.x = stride * 0.85;
-    rig.hips.position.y = 0.72 + Math.abs(stride) * 0.14;
-    rig.torso.rotation.x = 0.24;
-    rig.headPivot.rotation.x = -0.14;
+    rig.leftLegPivot.rotation.x = stride * 0.8;
+    rig.rightLegPivot.rotation.x = -stride * 0.8;
+    rig.leftArmPivot.rotation.x = -stride * 0.8;
+    rig.rightArmPivot.rotation.x = stride * 0.8;
+    rig.hips.position.y = baseY + Math.abs(stride) * 0.12;
+    rig.torso.rotation.x = 0.2;
+    rig.headPivot.rotation.x = -0.12;
   } else if (action === "kaget" || action === "syok") {
     const burst = Math.exp(-Math.max(0, t - 0.15) * 3.5);
-    const jump = Math.sin(Math.min(1, p * 3.2) * Math.PI) * 0.34;
-    rig.hips.position.y = 0.72 + jump;
-    rig.torso.rotation.x = -0.22 * (0.4 + burst * 0.6);
-    rig.headPivot.rotation.x = -0.18;
+    const jump = Math.sin(Math.min(1, p * 3.2) * Math.PI) * 0.28;
+    rig.hips.position.y = baseY + jump;
+    rig.torso.rotation.x = -0.18 * (0.4 + burst * 0.6);
+    rig.headPivot.rotation.x = -0.14;
     rig.headPivot.rotation.z = Math.sin(phase * 24) * 0.06 * burst;
-    rig.leftArmPivot.rotation.x = -2.25;
-    rig.leftArmPivot.rotation.z = 0.42;
-    rig.rightArmPivot.rotation.x = -2.25;
-    rig.rightArmPivot.rotation.z = -0.42;
+    rig.leftArmPivot.rotation.x = -2.1;
+    rig.leftArmPivot.rotation.z = 0.48;
+    rig.rightArmPivot.rotation.x = -2.1;
+    rig.rightArmPivot.rotation.z = -0.48;
   } else if (action === "marah" || action === "mengomel") {
-    const jab = Math.sin(phase * 11) * 0.24;
-    rig.torso.rotation.x = 0.16;
+    const jab = Math.sin(phase * 11) * 0.22;
+    rig.torso.rotation.x = 0.14;
     rig.torso.rotation.z = Math.sin(phase * 15) * 0.04;
     rig.headPivot.rotation.y = Math.sin(phase * 10) * 0.12;
-    rig.rightArmPivot.rotation.x = -1.45 + jab;
-    rig.rightArmPivot.rotation.z = -0.18;
-    rig.leftArmPivot.rotation.x = -0.5 + Math.cos(phase * 9) * 0.2;
-    rig.leftArmPivot.rotation.z = 0.28;
-    rig.hips.position.y = 0.72 + Math.abs(Math.sin(phase * 8)) * 0.04;
+    rig.rightArmPivot.rotation.x = -1.4 + jab;
+    rig.rightArmPivot.rotation.z = -0.22;
+    rig.leftArmPivot.rotation.x = -0.48 + Math.cos(phase * 9) * 0.18;
+    rig.leftArmPivot.rotation.z = 0.34;
+    rig.hips.position.y = baseY + Math.abs(Math.sin(phase * 8)) * 0.04;
   } else if (action === "sedih" || action === "lemas") {
-    rig.hips.position.y = 0.68;
-    rig.torso.rotation.x = 0.22;
-    rig.headPivot.rotation.x = 0.32;
+    rig.hips.position.y = baseY - 0.03;
+    rig.torso.rotation.x = 0.18;
+    rig.headPivot.rotation.x = 0.26;
     rig.headPivot.rotation.z = Math.sin(phase * 1.8) * 0.06;
     rig.leftArmPivot.rotation.x = 0.15;
     rig.rightArmPivot.rotation.x = 0.15;
   } else if (action === "tertawa" || action === "girang") {
-    const bounce = Math.abs(Math.sin(phase * 8.5)) * 0.18;
-    rig.hips.position.y = 0.72 + bounce;
-    rig.torso.rotation.x = -0.12;
-    rig.headPivot.rotation.x = -0.22 + Math.sin(phase * 14) * 0.08;
-    rig.leftArmPivot.rotation.x = -2.4 + Math.sin(phase * 10) * 0.3;
-    rig.leftArmPivot.rotation.z = 0.4;
-    rig.rightArmPivot.rotation.x = -2.4 - Math.sin(phase * 10) * 0.3;
-    rig.rightArmPivot.rotation.z = -0.4;
+    const bounce = Math.abs(Math.sin(phase * 8.5)) * 0.14;
+    rig.hips.position.y = baseY + bounce;
+    rig.torso.rotation.x = -0.1;
+    rig.headPivot.rotation.x = -0.18 + Math.sin(phase * 14) * 0.07;
+    rig.leftArmPivot.rotation.x = -2.25 + Math.sin(phase * 10) * 0.28;
+    rig.leftArmPivot.rotation.z = 0.44;
+    rig.rightArmPivot.rotation.x = -2.25 - Math.sin(phase * 10) * 0.28;
+    rig.rightArmPivot.rotation.z = -0.44;
   } else if (action === "berpikir" || action === "bingung") {
-    rig.headPivot.rotation.z = 0.18 + Math.sin(phase * 2) * 0.04;
+    rig.headPivot.rotation.z = 0.16 + Math.sin(phase * 2) * 0.04;
     rig.headPivot.rotation.y = Math.sin(phase * 1.6) * 0.1;
-    rig.rightArmPivot.rotation.x = -1.65;
-    rig.rightArmPivot.rotation.z = 0.35;
+    rig.rightArmPivot.rotation.x = -1.55;
+    rig.rightArmPivot.rotation.z = 0.32;
     rig.leftArmPivot.rotation.x = -0.35;
-    rig.leftArmPivot.rotation.z = -0.22;
+    rig.leftArmPivot.rotation.z = -0.18;
   } else if (action === "nunjuk") {
-    rig.torso.rotation.y = -0.18;
-    rig.rightArmPivot.rotation.x = -1.52 + Math.sin(phase * 5) * 0.08;
-    rig.rightArmPivot.rotation.z = -0.05;
-    rig.leftArmPivot.rotation.z = 0.18;
+    rig.torso.rotation.y = -0.16;
+    rig.rightArmPivot.rotation.x = -1.48 + Math.sin(phase * 5) * 0.08;
+    rig.rightArmPivot.rotation.z = -0.08;
+    rig.leftArmPivot.rotation.z = 0.26;
   } else if (action === "main_hp") {
-    rig.headPivot.rotation.x = 0.28 + Math.sin(phase * 3) * 0.04;
-    rig.rightArmPivot.rotation.x = -1.05;
-    rig.rightArmPivot.rotation.z = 0.25;
-    rig.leftArmPivot.rotation.x = -0.95;
+    rig.headPivot.rotation.x = 0.22 + Math.sin(phase * 3) * 0.04;
+    rig.rightArmPivot.rotation.x = -1.0;
+    rig.rightArmPivot.rotation.z = 0.26;
+    rig.leftArmPivot.rotation.x = -0.9;
     rig.leftArmPivot.rotation.z = -0.22;
   } else if (action === "duduk") {
-    rig.hips.position.y = 0.42;
+    rig.hips.position.y = 0.26;
     rig.leftLegPivot.rotation.x = -1.35;
     rig.rightLegPivot.rotation.x = -1.35;
-    rig.torso.rotation.x = 0.06;
-    rig.leftArmPivot.rotation.x = -0.55;
-    rig.rightArmPivot.rotation.x = -0.55;
+    rig.torso.rotation.x = 0.05;
+    rig.leftArmPivot.rotation.x = -0.45;
+    rig.rightArmPivot.rotation.x = -0.45;
   } else if (action === "melambai") {
-    rig.rightArmPivot.rotation.x = -2.55;
-    rig.rightArmPivot.rotation.z = -0.45 + Math.sin(phase * 10) * 0.38;
-    rig.headPivot.rotation.z = -0.08;
-    rig.hips.position.y = 0.72 + Math.abs(Math.sin(phase * 4)) * 0.05;
+    rig.rightArmPivot.rotation.x = -2.42;
+    rig.rightArmPivot.rotation.z = -0.48 + Math.sin(phase * 10) * 0.36;
+    rig.headPivot.rotation.z = -0.07;
+    rig.hips.position.y = baseY + Math.abs(Math.sin(phase * 4)) * 0.04;
   } else if (action === "jempol") {
     rig.torso.rotation.y = -0.14;
-    rig.rightArmPivot.rotation.x = -1.25;
-    rig.rightArmPivot.rotation.z = -0.15;
+    rig.rightArmPivot.rotation.x = -1.2;
+    rig.rightArmPivot.rotation.z = -0.18;
     rig.headPivot.rotation.z = -0.06;
-    rig.hips.position.y = 0.72 + Math.abs(Math.sin(phase * 3.5)) * 0.03;
+    rig.hips.position.y = baseY + Math.abs(Math.sin(phase * 3.5)) * 0.03;
   } else if (action === "tepuk_tangan") {
-    const clap = Math.sin(phase * 14) * 0.25;
-    rig.rightArmPivot.rotation.x = -1.15;
+    const clap = Math.sin(phase * 14) * 0.22;
+    rig.rightArmPivot.rotation.x = -1.1;
     rig.rightArmPivot.rotation.z = 0.42 + clap;
-    rig.leftArmPivot.rotation.x = -1.15;
+    rig.leftArmPivot.rotation.x = -1.1;
     rig.leftArmPivot.rotation.z = -0.42 - clap;
-    rig.hips.position.y = 0.72 + Math.abs(Math.sin(phase * 7)) * 0.05;
+    rig.hips.position.y = baseY + Math.abs(Math.sin(phase * 7)) * 0.045;
   } else if (action === "angkat_bahu") {
-    rig.leftArmPivot.rotation.x = -0.5;
-    rig.leftArmPivot.rotation.z = 0.65;
-    rig.rightArmPivot.rotation.x = -0.5;
-    rig.rightArmPivot.rotation.z = -0.65;
-    rig.headPivot.rotation.z = 0.16;
+    rig.leftArmPivot.rotation.x = -0.46;
+    rig.leftArmPivot.rotation.z = 0.62;
+    rig.rightArmPivot.rotation.x = -0.46;
+    rig.rightArmPivot.rotation.z = -0.62;
+    rig.headPivot.rotation.z = 0.14;
   } else if (action === "joget" || action === "merayakan") {
-    const bounce = Math.abs(Math.sin(phase * 9)) * 0.16;
-    rig.hips.position.y = 0.72 + bounce;
-    rig.torso.rotation.z = Math.sin(phase * 4.5) * 0.12;
-    rig.leftArmPivot.rotation.x = -2.25 + Math.sin(phase * 9) * 0.35;
-    rig.leftArmPivot.rotation.z = 0.35;
-    rig.rightArmPivot.rotation.x = -2.25 - Math.sin(phase * 9) * 0.35;
-    rig.rightArmPivot.rotation.z = -0.35;
+    const bounce = Math.abs(Math.sin(phase * 9)) * 0.13;
+    rig.hips.position.y = baseY + bounce;
+    rig.torso.rotation.z = Math.sin(phase * 4.5) * 0.11;
+    rig.leftArmPivot.rotation.x = -2.15 + Math.sin(phase * 9) * 0.32;
+    rig.leftArmPivot.rotation.z = 0.42;
+    rig.rightArmPivot.rotation.x = -2.15 - Math.sin(phase * 9) * 0.32;
+    rig.rightArmPivot.rotation.z = -0.42;
   } else if (action === "mengangguk") {
-    rig.headPivot.rotation.x = Math.sin(phase * 8) * 0.24;
-    rig.hips.position.y = 0.72 + Math.sin(phase * 2.5) * 0.02;
+    rig.headPivot.rotation.x = Math.sin(phase * 8) * 0.22;
+    rig.hips.position.y = baseY + Math.sin(phase * 2.5) * 0.02;
   } else if (action === "geleng") {
-    rig.headPivot.rotation.y = Math.sin(phase * 9) * 0.34;
-    rig.hips.position.y = 0.72 + Math.sin(phase * 2.5) * 0.02;
+    rig.headPivot.rotation.y = Math.sin(phase * 9) * 0.3;
+    rig.hips.position.y = baseY + Math.sin(phase * 2.5) * 0.02;
   } else if (action === "tutup_muka") {
-    rig.headPivot.rotation.x = 0.22;
-    rig.leftArmPivot.rotation.x = -1.95;
-    rig.leftArmPivot.rotation.z = -0.34;
-    rig.rightArmPivot.rotation.x = -1.95;
-    rig.rightArmPivot.rotation.z = 0.34;
+    rig.headPivot.rotation.x = 0.18;
+    rig.leftArmPivot.rotation.x = -1.9;
+    rig.leftArmPivot.rotation.z = -0.32;
+    rig.rightArmPivot.rotation.x = -1.9;
+    rig.rightArmPivot.rotation.z = 0.32;
   } else if (action === "sujud_lelah") {
-    rig.hips.position.y = 0.56;
-    rig.torso.rotation.x = 0.32;
-    rig.headPivot.rotation.x = 0.28;
+    rig.hips.position.y = baseY - 0.12;
+    rig.torso.rotation.x = 0.28;
+    rig.headPivot.rotation.x = 0.24;
     rig.leftArmPivot.rotation.x = 0.18;
     rig.rightArmPivot.rotation.x = 0.18;
   } else if (action === "mengendap") {
     const step = Math.sin(phase * 6);
-    rig.hips.position.y = 0.62 + Math.abs(step) * 0.04;
-    rig.torso.rotation.x = 0.22;
-    rig.leftLegPivot.rotation.x = step * 0.4;
-    rig.rightLegPivot.rotation.x = -step * 0.4;
-    rig.leftArmPivot.rotation.x = -0.65;
-    rig.rightArmPivot.rotation.x = -0.65;
+    rig.hips.position.y = baseY - 0.06 + Math.abs(step) * 0.035;
+    rig.torso.rotation.x = 0.18;
+    rig.leftLegPivot.rotation.x = step * 0.38;
+    rig.rightLegPivot.rotation.x = -step * 0.38;
+    rig.leftArmPivot.rotation.x = -0.6;
+    rig.rightArmPivot.rotation.x = -0.6;
   } else if (action === "bicara") {
-    rig.torso.rotation.y = Math.sin(phase * 3.1) * 0.08;
-    rig.headPivot.rotation.x = Math.sin(phase * 6.5) * 0.07;
-    rig.headPivot.rotation.y = Math.sin(phase * 2.4) * 0.1;
-    rig.rightArmPivot.rotation.x = -0.75 + Math.sin(phase * 6) * 0.32;
-    rig.rightArmPivot.rotation.z = -0.22;
-    rig.leftArmPivot.rotation.x = -0.42 + Math.cos(phase * 5) * 0.22;
-    rig.leftArmPivot.rotation.z = 0.18;
+    rig.torso.rotation.y = Math.sin(phase * 3.1) * 0.07;
+    rig.headPivot.rotation.x = Math.sin(phase * 6.5) * 0.06;
+    rig.headPivot.rotation.y = Math.sin(phase * 2.4) * 0.09;
+    rig.rightArmPivot.rotation.x = -0.72 + Math.sin(phase * 6) * 0.3;
+    rig.rightArmPivot.rotation.z = -0.26;
+    rig.leftArmPivot.rotation.x = -0.4 + Math.cos(phase * 5) * 0.2;
+    rig.leftArmPivot.rotation.z = 0.24;
   } else {
-    // idle
-    rig.hips.position.y = 0.72 + Math.sin(phase * 2.5) * 0.025;
-    rig.headPivot.rotation.y = Math.sin(phase * 1.4) * 0.09;
-    rig.leftArmPivot.rotation.x = Math.sin(phase * 2.2) * 0.06;
-    rig.rightArmPivot.rotation.x = -Math.sin(phase * 2.2) * 0.06;
+    // lively idle breathing
+    rig.hips.position.y = baseY + Math.sin(phase * 2.5) * 0.022;
+    rig.headPivot.rotation.y = Math.sin(phase * 1.4) * 0.08;
+    rig.leftArmPivot.rotation.x = Math.sin(phase * 2.2) * 0.05;
+    rig.rightArmPivot.rotation.x = -Math.sin(phase * 2.2) * 0.05;
   }
 }
 
@@ -2702,7 +2711,7 @@ function inferFromScene(ctx: BlockyRenderContext): Required<BlockyDirectorInput>
     accentColor: director?.accentColor || accentColor || style.accentColor || "#FACC15",
     secondaryColor: director?.secondaryColor || style.secondaryColor || "#22C55E",
     cameraFocusX: director?.cameraFocusX ?? 0,
-    cameraFocusY: director?.cameraFocusY ?? 1.28,
+    cameraFocusY: director?.cameraFocusY ?? 1.04,
     cameraFocusZ: director?.cameraFocusZ ?? 0.1,
     speakingActorIndex: director?.speakingActorIndex ?? autoSpeakingIdx,
   };
@@ -2780,7 +2789,7 @@ export function renderBlocky3dFrame(
             threeScene.remove(oldEntry.group);
             oldEntry.group.traverse((obj) => {
               if (obj instanceof THREE.Mesh) {
-                if (obj.geometry instanceof THREE.PlaneGeometry) obj.geometry.dispose();
+                if (obj.geometry instanceof THREE.PlaneGeometry && !obj.userData?.cachedGeo) obj.geometry.dispose();
                 if (obj.material instanceof THREE.Material && obj.material.userData?.disposePerFrame) {
                   obj.material.dispose();
                 }
@@ -2878,59 +2887,59 @@ export function renderBlocky3dFrame(
   if (shot === "closeup") {
     const heroX = actors[0]?.x ?? 0;
     const heroZ = actors[0]?.z ?? 0;
-    cam.position.set(heroX + 0.35 - ease * 0.2, 1.62, heroZ + 2.35 - ease * 0.32);
-    _v2.set(heroX, 1.46, heroZ);
+    cam.position.set(heroX + 0.32 - ease * 0.18, 1.44, heroZ + 2.25 - ease * 0.3);
+    _v2.set(heroX, 1.32, heroZ);
   } else if (shot === "crash") {
     const heroX = actors[0]?.x ?? 0;
     const heroZ = actors[0]?.z ?? 0;
     const snap = Math.min(1, p * 4);
     const snapEase = 1 - Math.pow(1 - snap, 3);
-    cam.position.set(heroX + 0.2, 1.58, heroZ + (3.8 - snapEase * 1.65));
-    _v2.set(heroX, 1.44, heroZ);
+    cam.position.set(heroX + 0.18, 1.42, heroZ + (3.65 - snapEase * 1.55));
+    _v2.set(heroX, 1.30, heroZ);
   } else if (shot === "wide") {
-    cam.position.set(-1.1 + ease * 1.4, 2.35, isPortrait ? 5.6 : 4.9);
-    _v2.set(fx, 1.15, fz - 0.3);
+    cam.position.set(-1.1 + ease * 1.4, 2.15, isPortrait ? 5.4 : 4.75);
+    _v2.set(fx, 0.98, fz - 0.3);
   } else if (shot === "low_angle") {
-    cam.position.set(0.75 - ease * 0.4, 0.68, isPortrait ? 3.5 : 3.1);
-    _v2.set(fx, 1.42, fz);
+    cam.position.set(0.7 - ease * 0.35, 0.58, isPortrait ? 3.35 : 2.95);
+    _v2.set(fx, 1.24, fz);
   } else if (shot === "over_shoulder") {
-    cam.position.set(-1.85 + ease * 0.45, 1.82, 2.85 - ease * 0.25);
-    _v2.set(0.45, 1.38, 0.05);
+    cam.position.set(-1.75 + ease * 0.42, 1.58, 2.75 - ease * 0.25);
+    _v2.set(0.42, 1.18, 0.05);
   } else if (shot === "orbit") {
     const ang = -0.35 + ease * 0.7;
-    const dist = isPortrait ? 4.35 : 3.85;
-    cam.position.set(Math.sin(ang) * dist, 1.78, Math.cos(ang) * dist);
+    const dist = isPortrait ? 4.2 : 3.7;
+    cam.position.set(Math.sin(ang) * dist, 1.52, Math.cos(ang) * dist);
     _v2.set(fx, fy, fz);
   } else if (shot === "shake") {
-    const sx = Math.sin(globalTime * 42) * 0.085;
-    const sy = Math.cos(globalTime * 36) * 0.075;
-    cam.position.set(0.25 + sx, 1.66 + sy, isPortrait ? 3.65 : 3.25);
+    const sx = Math.sin(globalTime * 42) * 0.08;
+    const sy = Math.cos(globalTime * 36) * 0.07;
+    cam.position.set(0.22 + sx, 1.44 + sy, isPortrait ? 3.5 : 3.1);
     _v2.set(fx + sx * 0.5, fy + sy * 0.5, fz);
   } else if (shot === "full") {
-    cam.position.set(-0.35 + ease * 0.45, 1.55, isPortrait ? 4.9 : 4.25);
-    _v2.set(fx, 1.05, fz);
+    cam.position.set(-0.32 + ease * 0.42, 1.36, isPortrait ? 4.75 : 4.1);
+    _v2.set(fx, 0.90, fz);
   } else if (shot === "extreme") {
     const heroX = actors[0]?.x ?? 0;
     const heroZ = actors[0]?.z ?? 0;
-    cam.position.set(heroX + 0.14, 1.62, heroZ + 1.72 - ease * 0.12);
-    _v2.set(heroX, 1.5, heroZ);
+    cam.position.set(heroX + 0.12, 1.44, heroZ + 1.65 - ease * 0.12);
+    _v2.set(heroX, 1.36, heroZ);
   } else if (shot === "push") {
-    cam.position.set(0.18, 1.64, (isPortrait ? 4.45 : 3.9) - ease * 0.95);
+    cam.position.set(0.16, 1.42, (isPortrait ? 4.3 : 3.75) - ease * 0.9);
     _v2.set(fx, fy, fz);
   } else if (shot === "pull") {
-    cam.position.set(-0.18, 1.72, (isPortrait ? 3.25 : 2.85) + ease * 1.15);
+    cam.position.set(-0.16, 1.50, (isPortrait ? 3.1 : 2.75) + ease * 1.1);
     _v2.set(fx, fy, fz);
   } else if (shot === "pan_left") {
-    cam.position.set(0.95 - ease * 1.9, 1.66, isPortrait ? 4.15 : 3.6);
-    _v2.set(fx + (0.25 - ease * 0.5), fy, fz);
+    cam.position.set(0.9 - ease * 1.8, 1.44, isPortrait ? 4.0 : 3.45);
+    _v2.set(fx + (0.22 - ease * 0.44), fy, fz);
   } else if (shot === "pan_right") {
-    cam.position.set(-0.95 + ease * 1.9, 1.66, isPortrait ? 4.15 : 3.6);
-    _v2.set(fx + (-0.25 + ease * 0.5), fy, fz);
+    cam.position.set(-0.9 + ease * 1.8, 1.44, isPortrait ? 4.0 : 3.45);
+    _v2.set(fx + (-0.22 + ease * 0.44), fy, fz);
   } else {
     // medium lively comedy framing (faces kept in upper safe zone above subtitles)
-    const pan = (sceneIndex % 2 === 0 ? 1 : -1) * (ease - 0.5) * 0.55;
-    cam.position.set(pan, 1.68, (isPortrait ? 4.25 : 3.65) - ease * 0.35);
-    _v2.set(fx, fy - 0.08, fz);
+    const pan = (sceneIndex % 2 === 0 ? 1 : -1) * (ease - 0.5) * 0.5;
+    cam.position.set(pan, 1.46, (isPortrait ? 4.1 : 3.5) - ease * 0.32);
+    _v2.set(fx, fy - 0.04, fz);
   }
 
   _v1.copy(cam.position);
@@ -2969,7 +2978,7 @@ export function renderBlocky3dFrame(
     actorsGroup.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         if (obj.userData?.isInkOutline) return;
-        if (obj.geometry instanceof THREE.PlaneGeometry) {
+        if (obj.geometry instanceof THREE.PlaneGeometry && !obj.userData?.cachedGeo) {
           obj.geometry.dispose();
         }
         if (Array.isArray(obj.material)) {
@@ -3068,8 +3077,8 @@ export function renderBlocky3dCharacterThumb(
   cam.fov = 36;
   cam.aspect = aspect;
   cam.updateProjectionMatrix();
-  cam.position.set(0.28, 1.38, aspect < 0.9 ? 3.5 : 2.95);
-  cam.lookAt(0, 1.06, 0);
+  cam.position.set(0.24, 1.18, aspect < 0.9 ? 3.25 : 2.75);
+  cam.lookAt(0, 0.94, 0);
 
   let ok = false;
   try {
@@ -3084,7 +3093,7 @@ export function renderBlocky3dCharacterThumb(
     actorsGroup.traverse((obj: THREE.Object3D) => {
       if (obj instanceof THREE.Mesh) {
         if (obj.userData?.isInkOutline) return;
-        if (obj.geometry instanceof THREE.PlaneGeometry) {
+        if (obj.geometry instanceof THREE.PlaneGeometry && !obj.userData?.cachedGeo) {
           obj.geometry.dispose();
         }
         if (Array.isArray(obj.material)) {
