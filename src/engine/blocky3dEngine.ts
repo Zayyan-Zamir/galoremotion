@@ -1565,8 +1565,8 @@ function buildBlockyActor(
     archetype === "cewek_modis" ||
     archetype === "cewek_berhijab" ||
     archetype === "cewek_bercadar" ||
-    /ibu|mama|mamah|bunda|kakak|rani|siti|dina|cewek/.test(roleLower);
-  const isDad = /ayah|bapak|abah|papa|om/.test(roleLower);
+    /\b(ibu|bu|mama|mamah|bunda|emak|tante|nenek|umi|bulek|kakak|mbak|teh|neng|rani|siti|dina|cewek)\b/.test(roleLower);
+  const isDad = !isFemale && /\b(ayah|bapak|pak|darmo|abah|papa|om|kakek|haji|ustadz|ustad|rt|rw|mandor|juragan)\b/.test(roleLower);
 
   // Soft warm contact shadow disc grounded at y = 0.014
   const shadowPlane = new THREE.Mesh(
@@ -2649,6 +2649,12 @@ function detectExplicitEnvironment(text: string): BlockyEnvId | null {
   return null;
 }
 
+const RELOCATION_VERB_RE =
+  /\b(pindah ke|masuk ke|keluar ke|berangkat ke|menuju ke|tiba di|sampai di|ganti lokasi|pergi ke)\b/;
+
+const PRESENT_TIME_SHIFT_RE =
+  /\b(keesokan paginya|besok paginya|hari sudah malam|malam pun tiba|listrik tiba-tiba mati|lampu tiba-tiba padam|hujan deras mulai turun|suasana jadi gelap gulita|matahari mulai terbenam)\b/;
+
 function resolveConsistentEnvironment(
   allScenes: SceneItem[] | undefined,
   sceneIndex: number,
@@ -2658,7 +2664,7 @@ function resolveConsistentEnvironment(
   const validEnvs: BlockyEnvId[] = ["ruang_tamu", "teras", "kamar", "dapur", "jalan", "kantor", "studio"];
   const isValidExplicit = validEnvs.includes(explicitRawEnv as BlockyEnvId);
 
-  // Build story-level counts across all scenes so the whole video shares a logical primary setting
+  // Build story-level counts across all scenes so the entire video shares one logical primary setting
   const counts: Record<BlockyEnvId, number> = {
     ruang_tamu: 0,
     teras: 0,
@@ -2688,35 +2694,48 @@ function resolveConsistentEnvironment(
   let anchor: BlockyEnvId = firstExplicit || "ruang_tamu";
   let bestCount = firstExplicit ? counts[firstExplicit] : 0;
   validEnvs.forEach((k) => {
-    if (counts[k] > bestCount) {
+    // Give "teras" a slight tie-breaker when a parcel/COD story also casually mentions "rumah"
+    const score = counts[k] + (k === "teras" && counts.teras > 0 ? 0.5 : 0);
+    const bestScore = bestCount + (anchor === "teras" && counts.teras > 0 ? 0.5 : 0);
+    if (score > bestScore) {
       bestCount = counts[k];
       anchor = k;
     }
   });
 
-  // Even if AI @advanced code passed "jalan", upgrade automatically to "teras" when the story is about packages/COD/front porch
-  if (isValidExplicit) {
-    if (explicitRawEnv === "jalan" && counts.teras > 0) {
-      return "teras";
+  // Single-scene preview: allow valid explicit director env (still upgrading "jalan" -> "teras" for parcel stories)
+  if (!allScenes || allScenes.length <= 1) {
+    if (isValidExplicit) {
+      if (explicitRawEnv === "jalan" && counts.teras > 0) return "teras";
+      if (explicitRawEnv === "studio" && anchor !== "studio" && bestCount > 0) return anchor;
+      return explicitRawEnv as BlockyEnvId;
     }
-    // Also prevent random AI "studio" flash inside a home/terrace story
-    if (explicitRawEnv === "studio" && anchor !== "studio" && bestCount > 0) {
-      return anchor;
-    }
-    return explicitRawEnv as BlockyEnvId;
+    return anchor;
   }
 
-  if (!allScenes || allScenes.length === 0) {
-    return firstExplicit || "ruang_tamu";
-  }
-
-  // Walk forward with carryover: only switch when a scene explicitly names a new physical setting
+  // Multi-scene story: LOCK to anchor across the whole video.
+  // Only relocate when the narration explicitly says characters physically moved to another location!
   let activeEnv: BlockyEnvId = anchor;
   const targetIdx = Math.min(Math.max(0, sceneIndex), allScenes.length - 1);
-  for (let i = 0; i <= targetIdx; i++) {
-    const det = detectExplicitEnvironment(getSceneText(allScenes[i]));
-    if (det) activeEnv = det;
+  for (let i = 1; i <= targetIdx; i++) {
+    const scText = getSceneText(allScenes[i]);
+    if (RELOCATION_VERB_RE.test(scText)) {
+      const det = detectExplicitEnvironment(scText);
+      if (det) {
+        activeEnv = det === "jalan" && counts.teras > 0 ? "teras" : det;
+      }
+    }
   }
+
+  // Also ignore random per-scene @advanced environment jumps unless the current scene literally narrates moving there
+  const curText = getSceneText(currentScene);
+  if (isValidExplicit && RELOCATION_VERB_RE.test(curText)) {
+    const detCur = detectExplicitEnvironment(curText);
+    if (detCur && detCur === explicitRawEnv) {
+      return detCur === "jalan" && counts.teras > 0 ? "teras" : detCur;
+    }
+  }
+
   return activeEnv;
 }
 
@@ -2725,12 +2744,12 @@ function detectExplicitMood(text: string): Exclude<BlockyMoodId, "paper"> | null
   const cleaned = text
     .replace(/\b(semalam|kemarin malam|tadi malam|sampai tengah malam|hingga tengah malam|tiap malam|setiap malam|nanti malam)\b/g, " ")
     .replace(/\s+/g, " ");
-  if (/\b(horor|hantu|setan|listrik mati|seram|misteri gelap)\b/.test(cleaned)) return "dark";
+  if (/\b(horor|hantu|setan|listrik mati|lampu padam|seram|misteri gelap)\b/.test(cleaned)) return "dark";
   if (/\b(hutan angker|angker|kabut tebal|berhantu)\b/.test(cleaned)) return "eerie";
-  if (/\b(malam hari ini|suasana malam|gelap gulita|larut malam di luar)\b/.test(cleaned)) return "night";
+  if (/\b(malam hari ini|suasana malam|gelap gulita|larut malam di luar|hari sudah malam|malam pun tiba)\b/.test(cleaned)) return "night";
   if (/\b(saat magrib|menjelang magrib|petang hari)\b/.test(cleaned)) return "dusk";
   if (/\b(sore hari ini|matahari terbenam|langit senja)\b/.test(cleaned)) return "golden";
-  if (/\b(hujan deras turun|cuaca mendung|sedang gerimis|badai besar)\b/.test(cleaned)) return "overcast";
+  if (/\b(hujan deras turun|hujan deras mulai turun|cuaca mendung|sedang gerimis|badai besar)\b/.test(cleaned)) return "overcast";
   if (/\b(sedang bermimpi|alam mimpi|dunia khayalan)\b/.test(cleaned)) return "dream";
   return null;
 }
@@ -2742,38 +2761,248 @@ function resolveConsistentMood(
   environment: BlockyEnvId,
   rawMood: string
 ): Exclude<BlockyMoodId, "paper"> {
-  const explicitMoods: BlockyMoodId[] = [
-    "day", "interior", "golden", "overcast", "dream", "dusk", "night", "dark", "eerie", "paper",
-  ];
   const defaultMood: Exclude<BlockyMoodId, "paper"> =
     environment === "jalan" || environment === "teras" ? "day" : "interior";
 
-  // Ignore erratic per-scene AI mood flashes (day -> golden -> night -> day) unless the story truly shifts time!
-  if (!allScenes || allScenes.length === 0) {
-    if (rawMood !== "auto" && explicitMoods.includes(rawMood as BlockyMoodId)) {
-      const detCur = detectExplicitMood(getSceneText(currentScene));
+  // COMPLETELY IGNORE cycling sc.sceneMood ("paper" -> "dusk" -> "night" generated by script/SRT pipelines!)
+  // so 3D Blocky stays brightly & consistently lit across the whole video.
+  if (!allScenes || allScenes.length <= 1) {
+    const detCur = detectExplicitMood(getSceneText(currentScene));
+    if (detCur) return detCur;
+    const explicitMoods: BlockyMoodId[] = [
+      "day", "interior", "golden", "overcast", "dream", "dusk", "night", "dark", "eerie",
+    ];
+    if (rawMood !== "auto" && rawMood !== "paper" && explicitMoods.includes(rawMood as BlockyMoodId)) {
       if (rawMood === "night" || rawMood === "dark" || rawMood === "golden" || rawMood === "dusk") {
-        return detCur || defaultMood;
+        return defaultMood;
       }
       return resolveMoodConfig(rawMood).id;
     }
-    return detectExplicitMood(getSceneText(currentScene)) || defaultMood;
+    return defaultMood;
   }
 
-  // Pick anchor mood from explicit sceneMoods across the whole story (if consistently set) or defaultMood
-  let activeMood: Exclude<BlockyMoodId, "paper"> = defaultMood;
-  const targetIdx = Math.min(Math.max(0, sceneIndex), allScenes.length - 1);
-  for (let i = 0; i <= targetIdx; i++) {
-    const sc = allScenes[i];
-    const scMood = String(sc.sceneMood || "auto").toLowerCase();
-    if (scMood !== "auto" && explicitMoods.includes(scMood as BlockyMoodId)) {
-      activeMood = resolveMoodConfig(scMood).id;
-      continue;
+  // Only start in a dark/eerie/night mood if the MAJORITY of scenes genuinely describe that mood
+  const moodCounts = new Map<Exclude<BlockyMoodId, "paper">, number>();
+  for (let i = 0; i < allScenes.length; i++) {
+    const det = detectExplicitMood(getSceneText(allScenes[i]));
+    if (det) {
+      moodCounts.set(det, (moodCounts.get(det) || 0) + 1);
     }
-    const det = detectExplicitMood(getSceneText(sc));
-    if (det) activeMood = det;
+  }
+  let anchorMood: Exclude<BlockyMoodId, "paper"> = defaultMood;
+  let topCount = 0;
+  moodCounts.forEach((count, id) => {
+    if (count > topCount) {
+      topCount = count;
+      anchorMood = id;
+    }
+  });
+  if (topCount < Math.max(2, Math.ceil(allScenes.length * 0.5))) {
+    anchorMood = defaultMood;
+  }
+
+  // Only shift lighting mid-video on an explicit present-tense time/weather shift in narration
+  let activeMood: Exclude<BlockyMoodId, "paper"> = anchorMood;
+  const targetIdx = Math.min(Math.max(0, sceneIndex), allScenes.length - 1);
+  for (let i = 1; i <= targetIdx; i++) {
+    const scText = getSceneText(allScenes[i]);
+    if (PRESENT_TIME_SHIFT_RE.test(scText)) {
+      const det = detectExplicitMood(scText);
+      if (det) activeMood = det;
+    }
   }
   return activeMood;
+}
+
+type SpeakerRoleCategory = "dad" | "mom" | "courier_or_bro" | "sis" | "kid" | "hero";
+
+interface StoryCastEntry {
+  key: string;
+  displayName: string;
+  tokens: string[];
+  category: SpeakerRoleCategory;
+  orderIndex: number;
+  archetype: CharacterArchetype | "dino_kostum";
+  shirtColor: string;
+  pantsColor: string;
+  skinColor: string;
+  hairColor: string;
+}
+
+const TITLE_STOPWORDS = new Set([
+  "pak", "bapak", "bu", "ibu", "bang", "abang", "mas", "kang", "mang",
+  "kak", "kakak", "mbak", "teh", "neng", "om", "tante", "dik", "adik",
+  "dek", "dedek", "haji", "hj", "ustadz", "ustad", "si", "sang",
+]);
+
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function normalizeSpeakerKey(name: string): string {
+  return String(name || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function classifySpeakerRole(name: string): SpeakerRoleCategory {
+  const n = normalizeSpeakerKey(name);
+  if (!n) return "hero";
+  if (/\b(bu|ibu|mama|mamah|emak|bunda|tante|nenek|umi|bulek)\b/.test(n)) return "mom";
+  if (/\b(pak|bapak|ayah|abah|papa|om|kakek|haji|ustadz|ustad|rt|rw|mandor|juragan|darmo)\b/.test(n)) return "dad";
+  if (/\b(adik|dek|dedek|bocil|dino|bocah|cilik)\b/.test(n)) return "kid";
+  if (/\b(kak|kakak|mbak|teh|neng|cewek|rani|dina|siti|sari|dewi|maya|putri|nina|lisa)\b/.test(n)) return "sis";
+  if (/\b(bang|abang|babang|mas|kang|mang|kurir|ojek|ojol|satpam|tukang|driver|ujang|asep|supri|joni|agus|slamet)\b/.test(n)) return "courier_or_bro";
+  return "hero";
+}
+
+function buildStoryCastRegistry(
+  allScenes: SceneItem[] | undefined,
+  primaryCharacter: BlockyRenderContext["character"],
+  fallbackSpeakerRaw: string
+): Map<string, StoryCastEntry> {
+  const registry = new Map<string, StoryCastEntry>();
+  const rawNames: string[] = [];
+  if (allScenes && allScenes.length > 0) {
+    for (let i = 0; i < allScenes.length; i++) {
+      const sp = String(allScenes[i]?.speakerName || "").trim();
+      if (sp) rawNames.push(sp);
+    }
+  }
+  if (fallbackSpeakerRaw && fallbackSpeakerRaw.trim()) {
+    rawNames.push(fallbackSpeakerRaw.trim());
+  }
+
+  const dadShirts = ["#EA580C", "#B45309", "#F8FAFC", "#0F766E"];
+  const momShirts = ["#EC4899", "#A855F7", "#E11D48", "#0D9488"];
+  const broShirts = ["#16A34A", "#D97706", "#2563EB", "#DC2626"];
+  const sisShirts = ["#F59E0B", "#EC4899", "#8B5CF6", "#06B6D4"];
+  const kidShirts = ["#22C55E", "#84CC16", "#F97316"];
+  const heroShirts = [
+    primaryCharacter?.primaryColor || "#0EA5E9",
+    "#EF4444",
+    "#10B981",
+    "#8B5CF6",
+    "#F59E0B",
+  ];
+
+  const catCounts: Record<SpeakerRoleCategory, number> = {
+    dad: 0,
+    mom: 0,
+    courier_or_bro: 0,
+    sis: 0,
+    kid: 0,
+    hero: 0,
+  };
+
+  let orderIdx = 0;
+  for (const raw of rawNames) {
+    const key = normalizeSpeakerKey(raw);
+    if (!key || registry.has(key)) continue;
+    // Ignore generic narrator-only labels so they don't spawn a phantom extra person
+    if (key === "narator" || key === "narrator" || key === "vo" || key === "voice over" || key === "suara") {
+      continue;
+    }
+
+    const category = classifySpeakerRole(raw);
+    const cIdx = catCounts[category]++;
+    const usePrimary =
+      category === "hero" && cIdx === 0 && Boolean(primaryCharacter);
+
+    let archetype: CharacterArchetype | "dino_kostum" = "cowok_biasa";
+    let shirtColor = heroShirts[cIdx % heroShirts.length];
+    let pantsColor = "#1E293B";
+    let skinColor = primaryCharacter?.skinColor || "#F3C6A5";
+    let hairColor = "#1E1B18";
+
+    if (usePrimary && primaryCharacter) {
+      archetype = primaryCharacter.archetype;
+      shirtColor = primaryCharacter.primaryColor;
+      pantsColor = primaryCharacter.secondaryColor;
+      skinColor = primaryCharacter.skinColor;
+      hairColor = primaryCharacter.hairOrHeadwearColor || "#1E1B18";
+    } else if (category === "dad") {
+      archetype = "cowok_muslim";
+      shirtColor = dadShirts[cIdx % dadShirts.length];
+      pantsColor = "#1E293B";
+      hairColor = "#1E1B18";
+    } else if (category === "mom") {
+      archetype = "cewek_berhijab";
+      shirtColor = momShirts[cIdx % momShirts.length];
+      pantsColor = "#4C1D95";
+      hairColor = "#F43F5E";
+    } else if (category === "courier_or_bro") {
+      archetype = "cowok_berjaket";
+      shirtColor = broShirts[cIdx % broShirts.length];
+      pantsColor = "#0F172A";
+      hairColor = "#1E1B18";
+    } else if (category === "sis") {
+      archetype = "cewek_modis";
+      shirtColor = sisShirts[cIdx % sisShirts.length];
+      pantsColor = "#1E293B";
+      hairColor = "#3B241A";
+    } else if (category === "kid") {
+      archetype = "dino_kostum";
+      shirtColor = kidShirts[cIdx % kidShirts.length];
+      pantsColor = "#16A34A";
+      hairColor = "#1E1B18";
+    }
+
+    registry.set(key, {
+      key,
+      displayName: raw,
+      tokens: key.split(" ").filter(Boolean),
+      category,
+      orderIndex: orderIdx++,
+      archetype,
+      shirtColor,
+      pantsColor,
+      skinColor,
+      hairColor,
+    });
+  }
+
+  return registry;
+}
+
+function matchActorToSpeaker(actor: BlockyActorSpec, speakerName: string): number {
+  const spKey = normalizeSpeakerKey(speakerName);
+  const roleKey = normalizeSpeakerKey(String(actor.role || ""));
+  if (!spKey) return 0;
+  if (roleKey && roleKey === spKey) return 100;
+
+  const spTokens = spKey.split(" ").filter(Boolean);
+  const roleTokens = roleKey ? roleKey.split(" ").filter(Boolean) : [];
+
+  // Shared distinctive proper-name token (e.g., "darmo", "ujang", "reno")
+  const spDistinct = spTokens.filter((t) => !TITLE_STOPWORDS.has(t) && t.length >= 2);
+  const roleDistinct = roleTokens.filter((t) => !TITLE_STOPWORDS.has(t) && t.length >= 2);
+  if (spDistinct.some((t) => roleDistinct.includes(t))) return 80;
+
+  // Same role category (e.g., speaker "Pak Darmo" matches AI actor role "bapak"/"ayah"; "Bang Ujang" matches "kurir")
+  const spCat = classifySpeakerRole(spKey);
+  const roleCat = classifySpeakerRole(roleKey);
+  if (spCat !== "hero" && spCat === roleCat) return 40;
+
+  // Soft match: "teman"/"sahabat"/"tetangga" actor matches courier_or_bro speaker only if no dedicated actor matched higher
+  if (
+    spCat === "courier_or_bro" &&
+    /\b(teman|sahabat|tetangga|warga|sobat|kawan|bro|sohib|dito|budi|andi|reza)\b/.test(roleKey)
+  ) {
+    return 20;
+  }
+
+  // Regular/protagonist speaker matches "hero" / "protagonis" / "utama" / default unnamed actor
+  if (
+    spCat === "hero" &&
+    (!roleKey || /\b(hero|utama|protagonis|aku|saya|gue|gw|kamu|tokoh)\b/.test(roleKey))
+  ) {
+    return 25;
+  }
+
+  return 0;
 }
 
 function inferFromScene(
@@ -2837,45 +3066,216 @@ function inferFromScene(
     else if (/\bhape|hp|chat|notif\b/.test(text)) heroProp = "hp";
   }
 
-  // 4. Actors list (either from explicit AI director or smart multi-character auto-cast driven by speakerName)
+  // 4. Story-level Cast Registry & Guaranteed Speaker-to-Character Matching
   const speakerRaw = String(scene.speakerName || "").trim();
-  const speakerLower = speakerRaw.toLowerCase();
-  let autoSpeakingIdx = 0;
+  const speakerKey = normalizeSpeakerKey(speakerRaw);
+  const castRegistry = buildStoryCastRegistry(allScenes, character, speakerRaw);
+  let resolvedSpeakingIdx = 0;
 
   let actors: BlockyActorSpec[];
   if (Array.isArray(director?.actors) && director.actors.length > 0) {
-    actors = director.actors.map((a, idx) => ({
-      ...a,
-      archetype:
-        a.archetype ||
+    actors = director.actors.map((a, idx) => {
+      const roleStr = String(a.role || "").trim();
+      const roleCat = classifySpeakerRole(roleStr);
+      // Match actor against locked storyCastRegistry so colors/hair stay consistent across scenes
+      let regEntry: StoryCastEntry | undefined;
+      let regBestScore = 0;
+      castRegistry.forEach((entry) => {
+        const sc = matchActorToSpeaker(a, entry.displayName);
+        if (sc > regBestScore) {
+          regBestScore = sc;
+          regEntry = entry;
+        }
+      });
+      const fallbackArchetype: CharacterArchetype | "dino_kostum" =
+        regEntry?.archetype ||
         (idx === 0 && character ? character.archetype : undefined) ||
-        (a.role === "ibu" || a.role === "mamah"
+        (roleCat === "mom"
           ? "cewek_berhijab"
-          : a.role === "ayah" || a.role === "bapak" || a.role === "abah"
+          : roleCat === "dad"
             ? "cowok_muslim"
-            : a.role === "kakak"
-              ? "cewek_modis"
-              : a.role === "dino"
-                ? "dino_kostum"
-                : "cowok_biasa"),
-      shirtColor:
-        a.shirtColor ||
-        (idx === 0 && character ? character.primaryColor : undefined) ||
-        (a.role === "ibu" ? "#EC4899" : a.role === "ayah" ? "#F8FAFC" : a.role === "dino" ? "#22C55E" : "#0EA5E9"),
-      pantsColor:
-        a.pantsColor ||
-        (idx === 0 && character ? character.secondaryColor : undefined) ||
-        "#1E293B",
-      skinColor:
-        a.skinColor ||
-        (idx === 0 && character ? character.skinColor : undefined) ||
-        "#F3C6A5",
-      hairColor:
-        a.hairColor ||
-        (idx === 0 && character ? character.hairOrHeadwearColor : undefined) ||
-        (a.role === "ibu" ? "#F43F5E" : "#1E1B18"),
-    }));
+            : roleCat === "courier_or_bro"
+              ? "cowok_berjaket"
+              : roleCat === "sis"
+                ? "cewek_modis"
+                : roleCat === "kid"
+                  ? "dino_kostum"
+                  : "cowok_biasa");
+      return {
+        ...a,
+        role: roleStr || regEntry?.displayName || (idx === 0 ? "hero" : `teman_${idx}`),
+        archetype: a.archetype || fallbackArchetype,
+        shirtColor:
+          a.shirtColor ||
+          regEntry?.shirtColor ||
+          (idx === 0 && character ? character.primaryColor : undefined) ||
+          (roleCat === "mom" ? "#EC4899" : roleCat === "dad" ? "#EA580C" : roleCat === "courier_or_bro" ? "#16A34A" : roleCat === "kid" ? "#22C55E" : "#0EA5E9"),
+        pantsColor:
+          a.pantsColor ||
+          regEntry?.pantsColor ||
+          (idx === 0 && character ? character.secondaryColor : undefined) ||
+          "#1E293B",
+        skinColor:
+          a.skinColor ||
+          regEntry?.skinColor ||
+          (idx === 0 && character ? character.skinColor : undefined) ||
+          "#F3C6A5",
+        hairColor:
+          a.hairColor ||
+          regEntry?.hairColor ||
+          (idx === 0 && character ? character.hairOrHeadwearColor : undefined) ||
+          (roleCat === "mom" ? "#F43F5E" : "#1E1B18"),
+      };
+    });
+
+    if (speakerKey) {
+      // NEVER blindly trust hardcoded director.speakingActorIndex: 0!
+      // Always match the active VO/subtitle speakerName against the actors on screen.
+      let bestIdx = -1;
+      let bestScore = 0;
+      actors.forEach((a, idx) => {
+        const sc = matchActorToSpeaker(a, speakerRaw);
+        if (sc > bestScore) {
+          bestScore = sc;
+          bestIdx = idx;
+        }
+      });
+
+      if (bestIdx >= 0 && bestScore > 0) {
+        resolvedSpeakingIdx = bestIdx;
+      } else {
+        // AI @advanced code didn't even include the active speaker in frame — inject locked cast profile!
+        const spEntry = castRegistry.get(speakerKey);
+        const injectedActor: BlockyActorSpec = spEntry
+          ? {
+              role: spEntry.displayName,
+              archetype: spEntry.archetype,
+              shirtColor: spEntry.shirtColor,
+              pantsColor: spEntry.pantsColor,
+              skinColor: spEntry.skinColor,
+              hairColor: spEntry.hairColor,
+              action: heroAction === "berpikir" ? "bicara" : heroAction,
+              expression: heroExpr === "normal" ? "bicara" : heroExpr,
+              prop: heroProp,
+            }
+          : {
+              role: speakerRaw,
+              archetype: classifySpeakerRole(speakerRaw) === "dad" ? "cowok_muslim" : classifySpeakerRole(speakerRaw) === "mom" ? "cewek_berhijab" : "cowok_berjaket",
+              shirtColor: classifySpeakerRole(speakerRaw) === "dad" ? "#EA580C" : classifySpeakerRole(speakerRaw) === "mom" ? "#EC4899" : "#16A34A",
+              pantsColor: "#1E293B",
+              skinColor: "#F3C6A5",
+              hairColor: "#1E1B18",
+              action: "bicara",
+              expression: "bicara",
+              prop: "none",
+            };
+        if (actors.length < 3) {
+          actors.push(injectedActor);
+          resolvedSpeakingIdx = actors.length - 1;
+        } else {
+          // Keep slot 0 (usually protagonist) and swap slot 2 for the actual active speaker
+          actors[2] = injectedActor;
+          resolvedSpeakingIdx = 2;
+        }
+      }
+    } else if (
+      typeof director?.speakingActorIndex === "number" &&
+      director.speakingActorIndex >= 0 &&
+      director.speakingActorIndex < actors.length
+    ) {
+      resolvedSpeakingIdx = director.speakingActorIndex;
+    }
+
+    // Keep left/right continuity across scenes by sorting actors via canonical castRegistry order
+    if (actors.length >= 2 && castRegistry.size > 0) {
+      const speakerRef = actors[resolvedSpeakingIdx];
+      const getOrder = (a: BlockyActorSpec, fallbackIdx: number): number => {
+        let bestOrder = 100 + fallbackIdx;
+        let bestSc = 0;
+        castRegistry.forEach((entry) => {
+          const sc = matchActorToSpeaker(a, entry.displayName);
+          if (sc > bestSc) {
+            bestSc = sc;
+            bestOrder = entry.orderIndex;
+          }
+        });
+        return bestOrder;
+      };
+      actors = actors
+        .map((a, idx) => ({ a, ord: getOrder(a, idx) }))
+        .sort((x, y) => x.ord - y.ord)
+        .map((item) => item.a);
+      const newIdx = actors.indexOf(speakerRef);
+      if (newIdx >= 0) resolvedSpeakingIdx = newIdx;
+    }
+  } else if (castRegistry.size > 0 && speakerKey && castRegistry.has(speakerKey)) {
+    // Smart auto-cast powered by storyCastRegistry: speaker on screen ALWAYS matches VO + subtitle!
+    const activeEntry = castRegistry.get(speakerKey)!;
+    const selectedEntries = new Map<string, StoryCastEntry>();
+    selectedEntries.set(activeEntry.key, activeEntry);
+
+    // Add any other registered speakers explicitly mentioned in the current scene text
+    const sceneTextLower = text.toLowerCase();
+    castRegistry.forEach((entry) => {
+      if (selectedEntries.size >= 3) return;
+      if (selectedEntries.has(entry.key)) return;
+      const tokens = entry.tokens.filter((t) => !TITLE_STOPWORDS.has(t) && t.length >= 3);
+      const fullRegex = new RegExp(`\\b${escapeRegex(entry.key)}\\b`, "i");
+      const tokenHit = tokens.some((tok) => new RegExp(`\\b${escapeRegex(tok)}\\b`, "i").test(sceneTextLower));
+      if (fullRegex.test(sceneTextLower) || tokenHit) {
+        selectedEntries.set(entry.key, entry);
+      }
+    });
+
+    // If only the speaker is selected in a multi-character story, include their conversation partner (prev/next speaker)
+    if (selectedEntries.size === 1 && castRegistry.size > 1 && allScenes && allScenes.length > 1) {
+      const neighborOffsets = [-1, 1, -2, 2];
+      for (const off of neighborOffsets) {
+        const ni = sceneIndex + off;
+        if (ni < 0 || ni >= allScenes.length) continue;
+        const nKey = normalizeSpeakerKey(String(allScenes[ni]?.speakerName || ""));
+        if (nKey && nKey !== activeEntry.key && castRegistry.has(nKey)) {
+          selectedEntries.set(nKey, castRegistry.get(nKey)!);
+          break;
+        }
+      }
+      // Fallback: pick the first other speaker in the story
+      if (selectedEntries.size === 1) {
+        for (const entry of castRegistry.values()) {
+          if (entry.key !== activeEntry.key) {
+            selectedEntries.set(entry.key, entry);
+            break;
+          }
+        }
+      }
+    }
+
+    const orderedEntries = Array.from(selectedEntries.values()).sort((a, b) => a.orderIndex - b.orderIndex);
+    actors = orderedEntries.map((entry) => {
+      const isSp = entry.key === activeEntry.key;
+      const spAction: BlockyAction =
+        heroAction === "berpikir" ? "bicara" : heroAction;
+      return {
+        role: entry.displayName,
+        archetype: entry.archetype,
+        shirtColor: entry.shirtColor,
+        pantsColor: entry.pantsColor,
+        skinColor: entry.skinColor,
+        hairColor: entry.hairColor,
+        x: 0,
+        z: 0.14,
+        rotY: 0.12,
+        action: isSp ? spAction : "idle",
+        expression: isSp ? (heroExpr === "normal" ? "bicara" : heroExpr) : heroExpr === "kaget" ? "kaget" : "curiga",
+        prop: isSp ? heroProp : entry.category === "dad" ? "kopi" : "none",
+      };
+    });
+    resolvedSpeakingIdx = Math.max(
+      0,
+      orderedEntries.findIndex((e) => e.key === activeEntry.key)
+    );
   } else {
+    // Legacy auto-cast fallback (when no speakerName exists anywhere in the script)
     const heroRoleFromPreset: BlockyRoleId =
       character?.id === "blocky_3d_ibu"
         ? "ibu"
@@ -2902,20 +3302,21 @@ function inferFromScene(
       prop: heroProp,
     };
 
-    const mentionsMom = /\bibu|mama|mamah|emak|bunda\b/.test(text) || /\bibu|mama|mamah|emak|bunda\b/.test(speakerLower);
-    const mentionsDad = /\bayah|bapak|abah|papa|om\b/.test(text) || /\bayah|bapak|abah|papa|om\b/.test(speakerLower);
-    const mentionsDino = /\bdino|kostum|adik|bocil\b/.test(text) || /\bdino|adik|bocil\b/.test(speakerLower);
-    const mentionsSis = /\bkakak|kak|mbak|rani|dina|cewek|teman|sahabat|dito|bos\b/.test(text) || /\bkakak|kak|mbak|rani|dina|teman|dito|bos\b/.test(speakerLower);
+    const speakerLower = speakerRaw.toLowerCase();
+    const mentionsMom = /\b(ibu|bu|mama|mamah|emak|bunda|tante|nenek)\b/.test(text) || /\b(ibu|bu|mama|mamah|emak|bunda|tante|nenek)\b/.test(speakerLower);
+    const mentionsDad = /\b(ayah|bapak|pak|darmo|abah|papa|om|kakek|haji|ustadz)\b/.test(text) || /\b(ayah|bapak|pak|darmo|abah|papa|om|kakek|haji|ustadz)\b/.test(speakerLower);
+    const mentionsDino = /\b(dino|kostum|adik|bocil)\b/.test(text) || /\b(dino|adik|bocil)\b/.test(speakerLower);
+    const mentionsSis = /\b(kakak|kak|mbak|rani|dina|cewek|teman|sahabat|dito|bos|bang|mas|kang|mang|kurir|ojek|satpam|ujang)\b/.test(text) || /\b(kakak|kak|mbak|rani|dina|teman|dito|bos|bang|mas|kang|mang|kurir|ojek|satpam|ujang)\b/.test(speakerLower);
 
-    const isMomSpeaker = /\bibu|mama|mamah|emak|bunda\b/.test(speakerLower);
-    const isDadSpeaker = /\bayah|bapak|abah|papa|om\b/.test(speakerLower);
-    const isDinoSpeaker = /\bdino|adik|bocil\b/.test(speakerLower);
-    const isSisSpeaker = /\bkakak|kak|mbak|rani|dina|teman|dito|bos\b/.test(speakerLower);
+    const isMomSpeaker = /\b(ibu|bu|mama|mamah|emak|bunda|tante|nenek)\b/.test(speakerLower);
+    const isDadSpeaker = /\b(ayah|bapak|pak|darmo|abah|papa|om|kakek|haji|ustadz)\b/.test(speakerLower);
+    const isDinoSpeaker = /\b(dino|adik|bocil)\b/.test(speakerLower);
+    const isSisSpeaker = /\b(kakak|kak|mbak|rani|dina|teman|dito|bos|bang|mas|kang|mang|kurir|ojek|satpam|ujang)\b/.test(speakerLower);
 
     const cast: BlockyActorSpec[] = [heroActor];
     if (mentionsMom) {
       cast.push({
-        role: "ibu",
+        role: isMomSpeaker && speakerRaw ? speakerRaw : "ibu",
         archetype: "cewek_berhijab",
         shirtColor: "#EC4899",
         pantsColor: "#4C1D95",
@@ -2924,77 +3325,72 @@ function inferFromScene(
         expression: isMomSpeaker ? (heroExpr === "normal" ? "bicara" : heroExpr) : "curiga",
         prop: /\bmasak|dapur|sapu\b/.test(text) ? "sapu" : "none",
       });
-      if (isMomSpeaker) autoSpeakingIdx = cast.length - 1;
+      if (isMomSpeaker) resolvedSpeakingIdx = cast.length - 1;
     }
     if (mentionsDad && cast.length < 3) {
       cast.push({
-        role: "ayah",
+        role: isDadSpeaker && speakerRaw ? speakerRaw : "ayah",
         archetype: "cowok_muslim",
-        shirtColor: "#F8FAFC",
+        shirtColor: "#EA580C",
         pantsColor: "#1E293B",
         hairColor: "#111827",
         action: isDadSpeaker ? (heroAction === "kaget" ? "kaget" : "bicara") : "berpikir",
         expression: isDadSpeaker ? (heroExpr === "normal" ? "bicara" : heroExpr) : "curiga",
         prop: "kopi",
       });
-      if (isDadSpeaker) autoSpeakingIdx = cast.length - 1;
+      if (isDadSpeaker) resolvedSpeakingIdx = cast.length - 1;
     }
     if (mentionsDino && cast.length < 3) {
       cast.push({
-        role: "dino",
+        role: isDinoSpeaker && speakerRaw ? speakerRaw : "dino",
         archetype: "dino_kostum",
         shirtColor: "#22C55E",
         pantsColor: "#16A34A",
         action: isDinoSpeaker ? "bicara" : heroAction === "kaget" ? "tertawa" : "melambai",
         expression: isDinoSpeaker ? (heroExpr === "normal" ? "bicara" : heroExpr) : "senang",
       });
-      if (isDinoSpeaker) autoSpeakingIdx = cast.length - 1;
+      if (isDinoSpeaker) resolvedSpeakingIdx = cast.length - 1;
     }
     if (mentionsSis && cast.length < 3) {
-      const isMaleFriend = /\bdito|bos|budi|andi|reza\b/.test(`${text} ${speakerLower}`);
+      const isMaleFriend = /\b(dito|bos|budi|andi|reza|bang|mas|kang|mang|kurir|ojek|satpam|ujang)\b/.test(`${text} ${speakerLower}`);
       cast.push({
-        role: isMaleFriend ? "teman" : "kakak",
+        role: isSisSpeaker && speakerRaw ? speakerRaw : isMaleFriend ? "kurir" : "kakak",
         archetype: isMaleFriend ? "cowok_berjaket" : "cewek_modis",
-        shirtColor: "#F59E0B",
+        shirtColor: isMaleFriend ? "#16A34A" : "#F59E0B",
         pantsColor: "#0F172A",
         hairColor: "#3B241A",
         action: isSisSpeaker ? "bicara" : "idle",
         expression: isSisSpeaker ? (heroExpr === "normal" ? "bicara" : heroExpr) : "senang",
       });
-      if (isSisSpeaker) autoSpeakingIdx = cast.length - 1;
+      if (isSisSpeaker) resolvedSpeakingIdx = cast.length - 1;
     }
 
-    // If a non-hero speaker speaks, let hero react subtly instead of also talking
-    if (speakerRaw && autoSpeakingIdx > 0) {
+    if (speakerRaw && resolvedSpeakingIdx > 0) {
       heroActor.action = heroAction === "kaget" || heroAction === "sedih" ? heroAction : "idle";
       heroActor.expression = heroExpr === "kaget" || heroExpr === "sedih" || heroExpr === "marah" ? heroExpr : "curiga";
-    } else if (speakerRaw && autoSpeakingIdx === 0 && heroActor.action === "idle") {
+    } else if (speakerRaw && resolvedSpeakingIdx === 0 && heroActor.action === "idle") {
       heroActor.action = "bicara";
       heroActor.expression = heroExpr === "normal" ? "bicara" : heroExpr;
     }
-
-    // Stage spacing cleanly for 1, 2, or 3 sitcom actors (portrait-aware so nobody gets cropped!)
-    if (cast.length === 2) {
-      const gap = isPortrait ? 0.68 : 0.90;
-      cast[0].x = -gap;
-      cast[0].z = isPortrait ? 0.14 : 0.18;
-      cast[0].rotY = isPortrait ? 0.50 : 0.56;
-      cast[1].x = gap;
-      cast[1].z = 0.08;
-      cast[1].rotY = isPortrait ? -0.50 : -0.56;
-    } else if (cast.length >= 3) {
-      const spread = isPortrait ? 1.02 : 1.34;
-      cast[0].x = -spread;
-      cast[0].z = 0.16;
-      cast[0].rotY = isPortrait ? 0.54 : 0.58;
-      cast[1].x = 0;
-      cast[1].z = -0.36;
-      cast[1].rotY = 0;
-      cast[2].x = spread;
-      cast[2].z = 0.16;
-      cast[2].rotY = isPortrait ? -0.54 : -0.58;
-    }
     actors = cast;
+  }
+
+  // Strictly guarantee ONLY the active speaker talks; non-speakers never flap mouths or hold "bicara" pose!
+  if (actors.length > 0) {
+    resolvedSpeakingIdx = Math.min(Math.max(0, resolvedSpeakingIdx), actors.length - 1);
+    actors.forEach((a, idx) => {
+      if (idx === resolvedSpeakingIdx) {
+        if (speakerRaw && (a.action === "idle" || a.action === "berpikir" || !a.action)) {
+          a.action = "bicara";
+        }
+        if (speakerRaw && (!a.expression || a.expression === "normal")) {
+          a.expression = "bicara";
+        }
+      } else {
+        if (a.action === "bicara") a.action = "idle";
+        if (a.expression === "bicara") a.expression = "curiga";
+      }
+    });
   }
 
   // Enforce clean non-overlapping separation AND conversational facing-each-other rotY for ALL 2+ actor scenes
@@ -3026,9 +3422,9 @@ function inferFromScene(
     actors[order[1]].x = 0;
     actors[order[1]].z = -0.38;
     actors[order[1]].rotY =
-      (director?.speakingActorIndex ?? autoSpeakingIdx) === order[0]
+      resolvedSpeakingIdx === order[0]
         ? -0.22
-        : (director?.speakingActorIndex ?? autoSpeakingIdx) === order[2]
+        : resolvedSpeakingIdx === order[2]
           ? 0.22
           : 0;
     actors[order[2]].x = spread;
@@ -3066,7 +3462,7 @@ function inferFromScene(
     cameraFocusX: director?.cameraFocusX ?? 0,
     cameraFocusY: director?.cameraFocusY ?? 1.04,
     cameraFocusZ: director?.cameraFocusZ ?? 0.1,
-    speakingActorIndex: director?.speakingActorIndex ?? autoSpeakingIdx,
+    speakingActorIndex: resolvedSpeakingIdx,
   };
 }
 
