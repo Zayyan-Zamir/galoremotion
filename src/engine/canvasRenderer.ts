@@ -21,6 +21,7 @@ import {
 
 export interface RenderContextData {
   scene: SceneItem;
+  allScenes?: SceneItem[];
   sceneIndex: number;
   totalScenes: number;
   progress: number; // 0..1 within scene
@@ -2813,6 +2814,7 @@ export function renderMotionFrame(
   ) {
     const rendered3d = renderBlocky3dFrame(ctx, w, h, {
       scene,
+      allScenes: data.allScenes,
       sceneIndex: data.sceneIndex,
       progress,
       globalTime,

@@ -424,6 +424,7 @@ export function MotionPreviewPlayer({
 
     renderMotionFrame(ctx, dims.width, dims.height, {
       scene,
+      allScenes: scenes,
       sceneIndex: activeSceneInfo.index,
       totalScenes: scenes.length,
       progress: activeSceneInfo.progress,

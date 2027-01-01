@@ -1588,6 +1588,7 @@ export async function exportProjectToVideo(
             try {
               renderMotionFrame(ctx, dims.width, dims.height, {
                 scene: activeScene,
+                allScenes: project.scenes,
                 sceneIndex: activeIdx,
                 totalScenes: project.scenes.length,
                 progress: localTime / dur,
@@ -1814,6 +1815,7 @@ export async function exportProjectToVideo(
       try {
         renderMotionFrame(ctx, dims.width, dims.height, {
           scene: activeScene,
+          allScenes: alignedScenes,
           sceneIndex: activeIdx,
           totalScenes: alignedScenes.length,
           progress: localTime / dur,

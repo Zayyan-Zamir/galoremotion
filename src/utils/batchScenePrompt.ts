@@ -453,10 +453,12 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
   });
   \`\`\`
 - **Aturan Visual & Staging Diorama 2.5D**:
-  - Tetapkan warna baju, warna kulit, rambut & \`archetype\` yang SAMA persis untuk tokoh yang sama di seluruh scene (jarak antar aktor \`0.75–1.0\`).
-  - **Jangan pakai ukuran & sudut kamera yang sama berturut-turut** (variasikan \`wide\` → \`medium\` → \`over_shoulder\` → \`closeup\` / \`extreme\`; pakai \`orbit\` maksimal 1 kali per video untuk momen reveal!).
+  - **KONSISTENSI LATAR WAJIB**: Pakai \`environment\` dan \`mood\` yang SAMA persis di scene-scene berurutan selama cerita masih di lokasi yang sama! JANGAN lompat tiba-tiba dari dalam ruangan (\`ruang_tamu\`/\`kamar\`/\`dapur\`/\`kantor\`) ke luar ruangan (\`jalan\`) atau \`studio\` kecuali narasi memang jelas menyebut tokoh berpindah tempat.
+  - Tetapkan warna baju, warna kulit, rambut & \`archetype\` yang SAMA persis untuk tokoh yang sama di seluruh scene.
+  - **Jarak & Posisi Aktor Aman (Anti Out-of-Frame)**: untuk 2 aktor pakai \`x: -0.60\` dan \`x: +0.60\` (jangan melebihi \`±0.75\` di layar vertikal 9:16!); untuk 3 aktor pakai \`x: -0.90\`, \`0\`, \`+0.90\` dengan aktor tengah sedikit di belakang (\`z: -0.32\`).
+  - **Kamera Lebih Wide agar Latar Terlihat Jelas**: utamakan \`"wide"\`, \`"full"\`, dan \`"medium"\` (terutama saat ada 2+ karakter dalam scene!). Hindari terlalu sering memakai \`"closeup"\` / \`"extreme"\` / \`"over_shoulder"\`; pakai \`"orbit"\` maksimal 1 kali per video untuk momen reveal.
   - **Zona aman**: jaga wajah tokoh di area 60% atas frame supaya subtitle di bawah (sekitar 72–82%) tidak pernah menutup wajah.
-  - **Reaksi & sebab-akibat**: beri ekspresi/aksi pada tokoh yang sedang mendengarkan, ubah aksi/ekspresi di tengah scene memakai \`s.p\` (misal \`"idle"\` → \`"panik"\` saat plot twist di \`s.p >= 0.55\`) disertai \`camera: s.p >= 0.55 ? "crash" : "medium"\` dan \`s.sfx(...)\`.
+  - **Reaksi & sebab-akibat**: beri ekspresi/aksi pada tokoh yang sedang mendengarkan, ubah aksi/ekspresi di tengah scene memakai \`s.p\` (misal \`"idle"\` → \`"panik"\` saat plot twist di \`s.p >= 0.55\`) disertai \`s.sfx(...)\`.
   - **Subtitle ringkas**: jaga tampilan maksimal 4 kata per baris saat menggambar \`s.drawSubtitle(1120)\`, kontras tinggi di atas gradasi bawah tipis, dan tanpa watermark/logo buatan di dalam frame.`
     : "";
 

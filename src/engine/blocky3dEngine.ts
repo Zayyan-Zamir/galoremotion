@@ -134,6 +134,7 @@ export interface BlockyDirectorInput {
 
 export interface BlockyRenderContext {
   scene: SceneItem;
+  allScenes?: SceneItem[];
   sceneIndex: number;
   progress: number;
   globalTime: number;
@@ -2253,7 +2254,7 @@ function buildEnvironmentSet(
   const indoorFloorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.62, metalness: 0.04 });
   indoorFloorMat.userData.disposePerFrame = true;
   const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(18, 18),
+    new THREE.PlaneGeometry(24, 24),
     indoorFloorMat
   );
   floor.rotation.x = -Math.PI / 2;
@@ -2261,18 +2262,23 @@ function buildEnvironmentSet(
   g.add(floor);
 
   const wallMat = getMaterial(eng, wallColor, 0.85, 0.02);
-  const backWall = new THREE.Mesh(getBoxGeometry(eng, 14, 6.2, 0.25), wallMat);
-  backWall.position.set(0, 3.1, -3.4);
+  const backWall = new THREE.Mesh(getBoxGeometry(eng, 18, 9.0, 0.25), wallMat);
+  backWall.position.set(0, 4.5, -3.4);
   backWall.receiveShadow = true;
   g.add(backWall);
 
-  const sideWallL = new THREE.Mesh(getBoxGeometry(eng, 0.25, 6.2, 12), wallMat);
-  sideWallL.position.set(-5.2, 3.1, 1.5);
+  const sideWallL = new THREE.Mesh(getBoxGeometry(eng, 0.25, 9.0, 16), wallMat);
+  sideWallL.position.set(-5.8, 4.5, 3.5);
   sideWallL.receiveShadow = true;
   g.add(sideWallL);
 
+  const sideWallR = new THREE.Mesh(getBoxGeometry(eng, 0.25, 9.0, 16), wallMat);
+  sideWallR.position.set(5.8, 4.5, 3.5);
+  sideWallR.receiveShadow = true;
+  g.add(sideWallR);
+
   const baseboardMat = getMaterial(eng, isNight ? "#334155" : "#F8FAFC", 0.6, 0.05);
-  const baseboard = new THREE.Mesh(getBoxGeometry(eng, 14, 0.22, 0.3), baseboardMat);
+  const baseboard = new THREE.Mesh(getBoxGeometry(eng, 18, 0.22, 0.3), baseboardMat);
   baseboard.position.set(0, 0.11, -3.37);
   g.add(baseboard);
 
@@ -2439,52 +2445,147 @@ function buildEnvironmentSet(
   return g;
 }
 
-function inferFromScene(ctx: BlockyRenderContext): Required<BlockyDirectorInput> & { actors: BlockyActorSpec[] } {
-  const { scene, sceneIndex, style, accentColor, character, director } = ctx;
-  const text = `${scene.headline || ""} ${scene.narasi || ""} ${scene.visualAction || ""} ${scene.visualCue || ""}`.toLowerCase();
+function getSceneText(sc: SceneItem): string {
+  return `${sc.headline || ""} ${sc.narasi || ""} ${sc.visualAction || ""} ${sc.visualCue || ""}`.toLowerCase();
+}
 
-  // 1. Resolve Mood (supports 9 pastel diorama moods + Indonesian keyword inference)
-  const rawMood = String(director?.mood || scene.sceneMood || "auto").toLowerCase();
+function detectExplicitEnvironment(text: string): BlockyEnvId | null {
+  // Match only strong physical setting phrases so casual dialogue words never teleport characters indoor <-> outdoor
+  if (/\b(di|ke|dalam)\s+(kamar|kamar tidur|kamarnya|tempat tidur)\b|\b(kasur|selimut|bantal|bangun tidur|tiduran di kasur)\b/.test(text)) {
+    return "kamar";
+  }
+  if (/\b(di|ke|dalam)\s+(dapur|dapurnya|warung|ruang makan)\b|\b(kompor|panci|kulkas|wajan|memasak|masak di dapur|bikin mie|bikin seblak)\b/.test(text)) {
+    return "dapur";
+  }
+  if (/\b(di|ke|dalam)\s+(kantor|kantornya|kelas|kampus|ruang rapat|ruang kerja)\b|\b(meja kerja|lembur di kantor|rapat kantor|deadline kantor)\b/.test(text)) {
+    return "kantor";
+  }
+  if (/\b(di|ke)\s+(jalan|jalanan|luar rumah|teras|halaman|gang|pasar|taman|sekolah|halte)\b|\b(naik motor|di luar|pinggir jalan|di jalan|jalan kaki ke)\b/.test(text)) {
+    return "jalan";
+  }
+  if (/\b(di|ke|dalam)\s+(rumah|ruang tamu|ruangan|ruang tengah|kos|kost|kontrakan)\b|\b(sofa|televisi|karpet|ruang tamu)\b/.test(text)) {
+    return "ruang_tamu";
+  }
+  return null;
+}
+
+function resolveConsistentEnvironment(
+  allScenes: SceneItem[] | undefined,
+  sceneIndex: number,
+  currentScene: SceneItem,
+  explicitRawEnv: string
+): BlockyEnvId {
+  if (
+    explicitRawEnv === "kamar" ||
+    explicitRawEnv === "dapur" ||
+    explicitRawEnv === "jalan" ||
+    explicitRawEnv === "kantor" ||
+    explicitRawEnv === "studio" ||
+    explicitRawEnv === "ruang_tamu"
+  ) {
+    return explicitRawEnv as BlockyEnvId;
+  }
+
+  if (!allScenes || allScenes.length === 0) {
+    return detectExplicitEnvironment(getSceneText(currentScene)) || "ruang_tamu";
+  }
+
+  // Pick the story's anchor environment from strong mentions across the whole script (default: ruang_tamu)
+  const counts: Record<BlockyEnvId, number> = {
+    ruang_tamu: 0,
+    kamar: 0,
+    dapur: 0,
+    jalan: 0,
+    kantor: 0,
+    studio: 0,
+  };
+  let firstExplicit: BlockyEnvId | null = null;
+  for (let i = 0; i < allScenes.length; i++) {
+    const det = detectExplicitEnvironment(getSceneText(allScenes[i]));
+    if (det) {
+      counts[det] += 1;
+      if (!firstExplicit) firstExplicit = det;
+    }
+  }
+
+  let anchor: BlockyEnvId = firstExplicit || "ruang_tamu";
+  let bestCount = firstExplicit ? counts[firstExplicit] : 0;
+  (["ruang_tamu", "kamar", "dapur", "jalan", "kantor", "studio"] as BlockyEnvId[]).forEach((k) => {
+    if (counts[k] > bestCount) {
+      bestCount = counts[k];
+      anchor = k;
+    }
+  });
+
+  // Walk forward with carryover: only switch when a scene explicitly names a new physical setting
+  let activeEnv: BlockyEnvId = anchor;
+  const targetIdx = Math.min(Math.max(0, sceneIndex), allScenes.length - 1);
+  for (let i = 0; i <= targetIdx; i++) {
+    const det = detectExplicitEnvironment(getSceneText(allScenes[i]));
+    if (det) activeEnv = det;
+  }
+  return activeEnv;
+}
+
+function detectExplicitMood(text: string): Exclude<BlockyMoodId, "paper"> | null {
+  if (/\b(horor|hantu|setan|listrik mati|seram|misteri gelap)\b/.test(text)) return "dark";
+  if (/\b(hutan angker|angker|kabut|berhantu)\b/.test(text)) return "eerie";
+  if (/\b(malam hari|tengah malam|jam \d{1,2} malam|begadang|larut malam)\b/.test(text)) return "night";
+  if (/\b(magrib|maghrib|petang)\b/.test(text)) return "dusk";
+  if (/\b(sore hari|senja|matahari terbenam)\b/.test(text)) return "golden";
+  if (/\b(hujan deras|mendung|gerimis|badai)\b/.test(text)) return "overcast";
+  if (/\b(mimpi|bermimpi|khayalan|bayangan masa lalu)\b/.test(text)) return "dream";
+  return null;
+}
+
+function resolveConsistentMood(
+  allScenes: SceneItem[] | undefined,
+  sceneIndex: number,
+  currentScene: SceneItem,
+  environment: BlockyEnvId,
+  rawMood: string
+): Exclude<BlockyMoodId, "paper"> {
   const explicitMoods: BlockyMoodId[] = [
     "day", "interior", "golden", "overcast", "dream", "dusk", "night", "dark", "eerie", "paper",
   ];
-  let mood: Exclude<BlockyMoodId, "paper">;
   if (rawMood !== "auto" && explicitMoods.includes(rawMood as BlockyMoodId)) {
-    mood = resolveMoodConfig(rawMood).id;
-  } else if (/\bhoror|hantu|setan|listrik mati|seram|misteri gelap\b/.test(text)) {
-    mood = "dark";
-  } else if (/\bhutan|angker|kabut|misteri\b/.test(text)) {
-    mood = "eerie";
-  } else if (/\bmalam|gelap|jam 2|tengah malam|begadang\b/.test(text)) {
-    mood = "night";
-  } else if (/\bsore|senja|nostalgia|haru|pulang\b/.test(text)) {
-    mood = "golden";
-  } else if (/\bmagrib|petang\b/.test(text)) {
-    mood = "dusk";
-  } else if (/\bhujan|mendung|gerimis\b/.test(text)) {
-    mood = "overcast";
-  } else if (/\bmimpi|ajaib|khayal|kenangan\b/.test(text)) {
-    mood = "dream";
-  } else {
-    mood = sceneIndex % 4 === 3 ? "golden" : "day";
+    return resolveMoodConfig(rawMood).id;
   }
 
-  // 2. Resolve Environment
-  const rawEnv = String(director?.environment || "").toLowerCase();
-  let environment: BlockyEnvId = "ruang_tamu";
-  if (rawEnv === "kamar" || rawEnv === "dapur" || rawEnv === "jalan" || rawEnv === "kantor" || rawEnv === "studio" || rawEnv === "ruang_tamu") {
-    environment = rawEnv as BlockyEnvId;
-  } else if (/\bkamar|tidur|kasur|selimut|bangun\b/.test(text)) {
-    environment = "kamar";
-  } else if (/\bdapur|masak|seblak|mie|makan|kompor|panci|kulkas|warung\b/.test(text)) {
-    environment = "dapur";
-  } else if (/\bjalan|luar|tetangga|motor|sekolah|pasar|hujan|lari|kabur|gang\b/.test(text)) {
-    environment = "jalan";
-  } else if (/\bkantor|kerja|laptop|deadline|tugas|kampus|kuliah|boss|rapat\b/.test(text)) {
-    environment = "kantor";
-  } else if (sceneIndex % 3 === 1 && /\bdata|tips|rahasia|fakta\b/.test(text)) {
-    environment = "studio";
+  const defaultMood: Exclude<BlockyMoodId, "paper"> = environment === "jalan" ? "day" : "interior";
+  if (!allScenes || allScenes.length === 0) {
+    return detectExplicitMood(getSceneText(currentScene)) || defaultMood;
   }
+
+  let activeMood: Exclude<BlockyMoodId, "paper"> = defaultMood;
+  const targetIdx = Math.min(Math.max(0, sceneIndex), allScenes.length - 1);
+  for (let i = 0; i <= targetIdx; i++) {
+    const sc = allScenes[i];
+    const scMood = String(sc.sceneMood || "auto").toLowerCase();
+    if (scMood !== "auto" && explicitMoods.includes(scMood as BlockyMoodId)) {
+      activeMood = resolveMoodConfig(scMood).id;
+      continue;
+    }
+    const det = detectExplicitMood(getSceneText(sc));
+    if (det) activeMood = det;
+  }
+  return activeMood;
+}
+
+function inferFromScene(
+  ctx: BlockyRenderContext,
+  isPortrait = true
+): Required<BlockyDirectorInput> & { actors: BlockyActorSpec[] } {
+  const { scene, allScenes, sceneIndex, style, accentColor, character, director } = ctx;
+  const text = getSceneText(scene);
+
+  // 1. Resolve Environment with story-level anchor & carryover (prevents random indoor <-> outdoor jumping!)
+  const rawEnv = String(director?.environment || "").toLowerCase();
+  const environment = resolveConsistentEnvironment(allScenes, sceneIndex, scene, rawEnv);
+
+  // 2. Resolve Mood consistently across scenes (no random every-4th-scene golden flip!)
+  const rawMood = String(director?.mood || scene.sceneMood || "auto").toLowerCase();
+  const mood = resolveConsistentMood(allScenes, sceneIndex, scene, environment, rawMood);
 
   // 3. Resolve Hero Action & Expression & Prop
   const poseHint = `${scene.characterPose || ""} ${text}`;
@@ -2668,40 +2769,49 @@ function inferFromScene(ctx: BlockyRenderContext): Required<BlockyDirectorInput>
       heroActor.expression = heroExpr === "normal" ? "bicara" : heroExpr;
     }
 
-    // Stage spacing cleanly for 1, 2, or 3 sitcom actors
+    // Stage spacing cleanly for 1, 2, or 3 sitcom actors (portrait-aware so nobody gets cropped!)
     if (cast.length === 2) {
-      cast[0].x = -0.78;
-      cast[0].z = 0.24;
-      cast[0].rotY = 0.56;
-      cast[1].x = 0.78;
-      cast[1].z = 0.08;
-      cast[1].rotY = -0.58;
+      const gap = isPortrait ? 0.62 : 0.88;
+      cast[0].x = -gap;
+      cast[0].z = isPortrait ? 0.16 : 0.22;
+      cast[0].rotY = isPortrait ? 0.44 : 0.52;
+      cast[1].x = gap;
+      cast[1].z = 0.06;
+      cast[1].rotY = isPortrait ? -0.44 : -0.52;
     } else if (cast.length >= 3) {
-      cast[0].x = -1.1;
-      cast[0].z = 0.16;
-      cast[0].rotY = 0.62;
+      const spread = isPortrait ? 0.92 : 1.28;
+      cast[0].x = -spread;
+      cast[0].z = 0.18;
+      cast[0].rotY = isPortrait ? 0.48 : 0.55;
       cast[1].x = 0;
-      cast[1].z = -0.35;
+      cast[1].z = -0.34;
       cast[1].rotY = 0;
-      cast[2].x = 1.1;
-      cast[2].z = 0.16;
-      cast[2].rotY = -0.62;
+      cast[2].x = spread;
+      cast[2].z = 0.18;
+      cast[2].rotY = isPortrait ? -0.48 : -0.55;
     }
     actors = cast;
   }
 
-  // 5. Camera framing
+  // 5. Camera framing (prefer wide/full/medium so the background diorama is always clearly visible!)
   const rawCam = String(director?.camera || scene.camera || "auto").toLowerCase();
-  let cameraShot: BlockyCameraShot = "medium";
-  if (rawCam === "closeup" || rawCam === "crash") cameraShot = rawCam === "crash" ? "crash" : "closeup";
-  else if (rawCam === "wide" || rawCam === "pull") cameraShot = "wide";
-  else if (rawCam === "over_shoulder") cameraShot = "over_shoulder";
+  let cameraShot: BlockyCameraShot = actors.length > 1 ? "wide" : sceneIndex % 2 === 0 ? "wide" : "full";
+  if (rawCam === "closeup" || rawCam === "crash") {
+    cameraShot = actors.length > 1 ? "full" : rawCam === "crash" ? "crash" : "closeup";
+  } else if (rawCam === "extreme") {
+    cameraShot = actors.length > 1 ? "medium" : "extreme";
+  } else if (rawCam === "wide" || rawCam === "pull") cameraShot = "wide";
+  else if (rawCam === "full") cameraShot = "full";
+  else if (rawCam === "medium") cameraShot = "medium";
+  else if (rawCam === "over_shoulder") cameraShot = actors.length > 1 ? "wide" : "over_shoulder";
   else if (rawCam === "low_angle" || rawCam === "tilt-up") cameraShot = "low_angle";
   else if (rawCam === "shake") cameraShot = "shake";
   else if (rawCam === "orbit") cameraShot = "orbit";
-  else if (heroAction === "kaget" || heroAction === "marah") cameraShot = "closeup";
-  else if (actors.length > 1 && sceneIndex % 2 === 1) cameraShot = "over_shoulder";
-  else if (sceneIndex % 3 === 2) cameraShot = "wide";
+  else if (rawCam === "pan_left" || rawCam === "pan-left") cameraShot = "pan_left";
+  else if (rawCam === "pan_right" || rawCam === "pan-right") cameraShot = "pan_right";
+  else if (rawCam === "push") cameraShot = "push";
+  else if (heroAction === "kaget" || heroAction === "marah") cameraShot = actors.length > 1 ? "full" : "medium";
+  else if (sceneIndex % 3 === 1) cameraShot = "medium";
 
   return {
     environment,
@@ -2727,7 +2837,6 @@ export function renderBlocky3dFrame(
   if (!eng || eng.contextLost) return false;
 
   const { progress, globalTime, sceneIndex } = renderData;
-  const spec = inferFromScene(renderData);
   const t = Math.max(0, progress) * Math.max(1, Number(renderData.scene.durationSec) || 4);
   const dur = Math.max(1, Number(renderData.scene.durationSec) || 4);
 
@@ -2736,6 +2845,10 @@ export function renderBlocky3dFrame(
   const scaleDown = Math.max(w, h) > maxDim ? maxDim / Math.max(w, h) : 1;
   const rw = Math.max(160, Math.round(w * scaleDown));
   const rh = Math.max(160, Math.round(h * scaleDown));
+
+  const aspect = rw / rh;
+  const isPortrait = aspect < 0.85;
+  const spec = inferFromScene(renderData, isPortrait);
 
   if (eng.glCanvas.width !== rw || eng.glCanvas.height !== rh) {
     eng.renderer.setSize(rw, rh, false);
@@ -2864,10 +2977,8 @@ export function renderBlocky3dFrame(
     actorsGroup.add(rig.root);
   });
 
-  // Dynamic Camera framing based on aspect ratio + shot type
-  const aspect = rw / rh;
-  const isPortrait = aspect < 0.85;
-  const fov = isPortrait ? 44 : 38;
+  // Dynamic Camera framing based on aspect ratio + shot type (wider baseline so backgrounds read clearly!)
+  const fov = isPortrait ? 48 : 42;
   const cam = eng.camera;
   if (cam.fov !== fov || Math.abs(cam.aspect - aspect) > 0.001) {
     cam.fov = fov;
@@ -2875,9 +2986,27 @@ export function renderBlocky3dFrame(
     cam.updateProjectionMatrix();
   }
 
-  const fx = spec.cameraFocusX;
+  // Compute exact horizontal bounds across all actors to guarantee nobody ever clips out of frame
+  let minActorX = Infinity;
+  let maxActorX = -Infinity;
+  let avgActorZ = 0;
+  actors.forEach((a) => {
+    const ax = a.x ?? 0;
+    const az = a.z ?? 0;
+    const sc = a.scale ?? 1;
+    const halfBodyW = 0.62 * sc;
+    minActorX = Math.min(minActorX, ax - halfBodyW);
+    maxActorX = Math.max(maxActorX, ax + halfBodyW);
+    avgActorZ += az;
+  });
+  const hasActors = actors.length > 0 && Number.isFinite(minActorX);
+  const actorMidX = hasActors ? (minActorX + maxActorX) * 0.5 : spec.cameraFocusX;
+  const actorSpanHalf = hasActors ? (maxActorX - minActorX) * 0.5 : 0.66;
+  const actorMidZ = hasActors ? avgActorZ / actors.length : spec.cameraFocusZ;
+
+  const fx = actors.length > 1 ? actorMidX : spec.cameraFocusX;
   const fy = spec.cameraFocusY;
-  const fz = spec.cameraFocusZ;
+  const fz = actors.length > 1 ? actorMidZ : spec.cameraFocusZ;
 
   // Entry smooth push
   const p = Math.min(1, Math.max(0, progress));
@@ -2887,59 +3016,81 @@ export function renderBlocky3dFrame(
   if (shot === "closeup") {
     const heroX = actors[0]?.x ?? 0;
     const heroZ = actors[0]?.z ?? 0;
-    cam.position.set(heroX + 0.32 - ease * 0.18, 1.44, heroZ + 2.25 - ease * 0.3);
-    _v2.set(heroX, 1.32, heroZ);
+    cam.position.set(heroX + 0.35 - ease * 0.18, 1.48, heroZ + (isPortrait ? 3.7 : 3.2) - ease * 0.25);
+    _v2.set(heroX, 1.24, heroZ);
   } else if (shot === "crash") {
     const heroX = actors[0]?.x ?? 0;
     const heroZ = actors[0]?.z ?? 0;
     const snap = Math.min(1, p * 4);
     const snapEase = 1 - Math.pow(1 - snap, 3);
-    cam.position.set(heroX + 0.18, 1.42, heroZ + (3.65 - snapEase * 1.55));
-    _v2.set(heroX, 1.30, heroZ);
+    cam.position.set(heroX + 0.2, 1.48, heroZ + ((isPortrait ? 4.9 : 4.2) - snapEase * 1.25));
+    _v2.set(heroX, 1.22, heroZ);
   } else if (shot === "wide") {
-    cam.position.set(-1.1 + ease * 1.4, 2.15, isPortrait ? 5.4 : 4.75);
-    _v2.set(fx, 0.98, fz - 0.3);
+    cam.position.set(fx + (-0.65 + ease * 1.3), 1.92, fz + (isPortrait ? 6.2 : 5.6));
+    _v2.set(fx, 0.86, fz - 0.35);
   } else if (shot === "low_angle") {
-    cam.position.set(0.7 - ease * 0.35, 0.58, isPortrait ? 3.35 : 2.95);
-    _v2.set(fx, 1.24, fz);
+    cam.position.set(fx + (0.6 - ease * 0.35), 0.72, fz + (isPortrait ? 4.8 : 4.2));
+    _v2.set(fx, 1.16, fz);
   } else if (shot === "over_shoulder") {
-    cam.position.set(-1.75 + ease * 0.42, 1.58, 2.75 - ease * 0.25);
-    _v2.set(0.42, 1.18, 0.05);
+    cam.position.set(fx + (-1.45 + ease * 0.4), 1.66, fz + (isPortrait ? 4.8 : 4.1) - ease * 0.25);
+    _v2.set(fx + 0.28, 1.08, fz);
   } else if (shot === "orbit") {
-    const ang = -0.35 + ease * 0.7;
-    const dist = isPortrait ? 4.2 : 3.7;
-    cam.position.set(Math.sin(ang) * dist, 1.52, Math.cos(ang) * dist);
-    _v2.set(fx, fy, fz);
+    const ang = -0.32 + ease * 0.64;
+    const dist = isPortrait ? 5.6 : 4.9;
+    cam.position.set(fx + Math.sin(ang) * dist, 1.72, fz + Math.cos(ang) * dist);
+    _v2.set(fx, 0.94, fz);
   } else if (shot === "shake") {
     const sx = Math.sin(globalTime * 42) * 0.08;
     const sy = Math.cos(globalTime * 36) * 0.07;
-    cam.position.set(0.22 + sx, 1.44 + sy, isPortrait ? 3.5 : 3.1);
-    _v2.set(fx + sx * 0.5, fy + sy * 0.5, fz);
+    cam.position.set(fx + 0.18 + sx, 1.64 + sy, fz + (isPortrait ? 5.0 : 4.3));
+    _v2.set(fx + sx * 0.5, 0.92 + sy * 0.5, fz);
   } else if (shot === "full") {
-    cam.position.set(-0.32 + ease * 0.42, 1.36, isPortrait ? 4.75 : 4.1);
-    _v2.set(fx, 0.90, fz);
+    cam.position.set(fx + (-0.35 + ease * 0.45), 1.72, fz + (isPortrait ? 5.5 : 4.9));
+    _v2.set(fx, 0.88, fz);
   } else if (shot === "extreme") {
     const heroX = actors[0]?.x ?? 0;
     const heroZ = actors[0]?.z ?? 0;
-    cam.position.set(heroX + 0.12, 1.44, heroZ + 1.65 - ease * 0.12);
-    _v2.set(heroX, 1.36, heroZ);
+    cam.position.set(heroX + 0.14, 1.46, heroZ + (isPortrait ? 3.05 : 2.65) - ease * 0.15);
+    _v2.set(heroX, 1.28, heroZ);
   } else if (shot === "push") {
-    cam.position.set(0.16, 1.42, (isPortrait ? 4.3 : 3.75) - ease * 0.9);
-    _v2.set(fx, fy, fz);
+    cam.position.set(fx + 0.16, 1.68, fz + (isPortrait ? 5.7 : 5.0) - ease * 0.85);
+    _v2.set(fx, 0.92, fz);
   } else if (shot === "pull") {
-    cam.position.set(-0.16, 1.50, (isPortrait ? 3.1 : 2.75) + ease * 1.1);
-    _v2.set(fx, fy, fz);
+    cam.position.set(fx - 0.16, 1.74, fz + (isPortrait ? 4.6 : 4.1) + ease * 1.15);
+    _v2.set(fx, 0.90, fz);
   } else if (shot === "pan_left") {
-    cam.position.set(0.9 - ease * 1.8, 1.44, isPortrait ? 4.0 : 3.45);
-    _v2.set(fx + (0.22 - ease * 0.44), fy, fz);
+    cam.position.set(fx + (0.85 - ease * 1.7), 1.68, fz + (isPortrait ? 5.3 : 4.7));
+    _v2.set(fx + (0.18 - ease * 0.36), 0.92, fz);
   } else if (shot === "pan_right") {
-    cam.position.set(-0.9 + ease * 1.8, 1.44, isPortrait ? 4.0 : 3.45);
-    _v2.set(fx + (-0.22 + ease * 0.44), fy, fz);
+    cam.position.set(fx + (-0.85 + ease * 1.7), 1.68, fz + (isPortrait ? 5.3 : 4.7));
+    _v2.set(fx + (-0.18 + ease * 0.36), 0.92, fz);
   } else {
-    // medium lively comedy framing (faces kept in upper safe zone above subtitles)
-    const pan = (sceneIndex % 2 === 0 ? 1 : -1) * (ease - 0.5) * 0.5;
-    cam.position.set(pan, 1.46, (isPortrait ? 4.1 : 3.5) - ease * 0.32);
-    _v2.set(fx, fy - 0.04, fz);
+    // medium-wide sitcom framing (shows background clearly + faces in upper safe zone above subtitles)
+    const pan = (sceneIndex % 2 === 0 ? 1 : -1) * (ease - 0.5) * 0.45;
+    cam.position.set(fx + pan, 1.68, fz + (isPortrait ? 5.1 : 4.5) - ease * 0.28);
+    _v2.set(fx, fy - 0.12, fz);
+  }
+
+  // Safe-fit auto-pullback: guarantee ALL characters stay comfortably inside frame with visible background margins
+  const hwFactor = Math.tan(THREE.MathUtils.degToRad(fov * 0.5)) * aspect;
+  const padMult = actors.length >= 3 ? 1.16 : actors.length === 2 ? 1.24 : 1.48;
+  const minFitDist = (actorSpanHalf * padMult) / Math.max(0.18, hwFactor);
+  const dx = cam.position.x - _v2.x;
+  const dz = cam.position.z - _v2.z;
+  const horizDist = Math.hypot(dx, dz) || 0.001;
+  if (horizDist < minFitDist) {
+    const scaleOut = minFitDist / horizDist;
+    cam.position.x = _v2.x + dx * scaleOut;
+    cam.position.z = _v2.z + dz * scaleOut;
+    // Gently lift camera a touch as it pulls back so floor shadows and upper wall remain balanced
+    cam.position.y = Math.max(cam.position.y, 1.55 + Math.max(0, minFitDist - 4.5) * 0.11);
+  }
+
+  // Keep fog pushed behind the camera pullback so wide/multi-actor frames stay crisp & colorful
+  if (threeScene.fog instanceof THREE.Fog) {
+    const fogPull = Math.max(0, Math.hypot(cam.position.x - _v2.x, cam.position.z - _v2.z) - 4.5);
+    threeScene.fog.near = fogNear + fogPull;
+    threeScene.fog.far = fogFar + fogPull * 1.4;
   }
 
   _v1.copy(cam.position);
