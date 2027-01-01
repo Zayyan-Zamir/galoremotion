@@ -414,14 +414,14 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
 
   const blockyStoryDirectorBlock = isBlockyStoryStyle
     ? `
-## Gaya Khusus: 3D Blocky Story (WAJIB Panggil \`s.blocky(...)\` Engine Three.js!)
-- **PENTING — GUNAKAN ENGINE 3D ASLI**: Pada gaya ini, JANGAN menggambar latar/karakter 2D secara manual dan JANGAN panggil \`s.char(...)\` 2D! Cukup panggil \`s.blocky({ ... })\` di awal frame untuk merender panggung 3D Three.js penuh bayangan, ekspresi wajah animatif & kamera sinematik, lalu tambahkan efek komik tipis / gradasi pengaman & \`s.drawSubtitle(1120)\` di atasnya!
+## Gaya Khusus: 3D Blocky Story — Pastel Cel-Shaded 2.5D Diorama (WAJIB Panggil \`s.blocky(...)\`!)
+- **PENTING — GUNAKAN ENGINE 3D ASLI**: Pada gaya ini, JANGAN menggambar latar/karakter 2D secara manual dan JANGAN panggil \`s.char(...)\` 2D! Panggil \`s.blocky({ ... })\` di awal frame untuk merender panggung 3D cel-shaded pastel dengan outline tinta cokelat hangat (\`#3A2418\`), bayangan 3-step matte, ekspresi wajah hidup & kamera sinematik, lalu tambahkan gradasi tipis & \`s.drawSubtitle(1120)\` di atasnya!
 - **Format Panggilan \`s.blocky({ ... })\`**:
   \`\`\`js
   s.blocky({
     environment: "ruang_tamu", // pilih: "ruang_tamu" | "kamar" | "dapur" | "jalan" | "kantor" | "studio"
-    mood: "paper", // pilih: "paper" (cerah) | "dusk" (senja) | "night" (malam)
-    camera: s.p < 0.6 ? "over_shoulder" : "closeup", // pilih: "medium" | "closeup" | "wide" | "low_angle" | "over_shoulder" | "crash" | "shake" | "orbit"
+    mood: "day", // pilih 9 mood pastel diorama: "day" | "interior" | "golden" | "overcast" | "dream" | "dusk" | "night" | "dark" | "eerie"
+    camera: s.p < 0.6 ? "over_shoulder" : "closeup", // pilih: "wide" | "full" | "medium" | "closeup" | "extreme" | "low_angle" | "over_shoulder" | "push" | "pull" | "pan_left" | "pan_right" | "crash" | "shake" | "orbit"
     speakingActorIndex: 0, // indeks aktor yang bibirnya bergerak berbicara (0, 1, atau 2)
     actors: [
       {
@@ -432,8 +432,8 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
         x: s.lerp(-1.2, -0.65, s.ease.out(s.p)),
         z: 0.25,
         rotY: 0.55,
-        action: s.p < 0.5 ? "bicara" : "kaget", // "idle" | "bicara" | "berjalan" | "berlari" | "kaget" | "marah" | "sedih" | "tertawa" | "berpikir" | "nunjuk" | "main_hp" | "duduk" | "melambai"
-        expression: s.p < 0.5 ? "bicara" : "kaget", // "normal" | "bicara" | "kaget" | "marah" | "sedih" | "senang" | "curiga" | "tidur"
+        action: s.p < 0.5 ? "bicara" : "kaget", // "idle" | "bicara" | "berjalan" | "berlari" | "kaget" | "marah" | "sedih" | "tertawa" | "berpikir" | "nunjuk" | "main_hp" | "duduk" | "melambai" | "jempol" | "tepuk_tangan" | "angkat_bahu" | "joget" | "mengangguk" | "geleng" | "tutup_muka" | "sujud_lelah" | "merayakan" | "mengendap"
+        expression: s.p < 0.5 ? "bicara" : "panik", // "normal" | "bicara" | "kaget" | "marah" | "sedih" | "senang" | "curiga" | "tidur" | "panik" | "malu" | "bangga" | "bingung" | "mengantuk" | "sinis" | "jijik" | "terharu"
         prop: "hp", // "none" | "hp" | "uang" | "mangkok" | "sapu" | "buku" | "laptop" | "kopi" | "kado" | "mic"
       },
       {
@@ -452,11 +452,12 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
     ]
   });
   \`\`\`
-- **Konsistensi Pemeran Antar Scene (Kunci Cerita Viral ala Kacaurus)**:
-  - Tetapkan warna baju & \`archetype\` yang SAMA persis untuk tokoh yang sama di seluruh scene (mis. Hero selalu berbaju sama, Ibu selalu \`cewek_berhijab\` warna sama, Adik/Teman \`dino_kostum\` hijau \`#22C55E\` selalu sama).
-  - Buat **perubahan aksi & ekspresi di tengah scene** memakai \`s.p\` (misal dari \`"idle"\` mendadak jadi \`"kaget"\` saat plot twist di \`s.p >= 0.55\`) disertai \`camera: s.p >= 0.55 ? "crash" : "medium"\` dan \`s.sfx("impact", ...)\` / \`s.sfx("boing", ...)\`!
-- **Finishing 2D Tipis di Atas 3D**:
-  - Setelah \`s.blocky(...)\`, gambar garis kejut komik tipis saat \`kaget\`/\`marah\`, kotak gradasi bawah tipis agar subtitle kontras, dan panggil \`s.drawSubtitle(1120)\` (atau render \`s.caption.lines\` jika \`s.caption.size > 0\`).`
+- **Aturan Visual & Staging Diorama 2.5D**:
+  - Tetapkan warna baju, warna kulit, rambut & \`archetype\` yang SAMA persis untuk tokoh yang sama di seluruh scene (jarak antar aktor \`0.75–1.0\`).
+  - **Jangan pakai ukuran & sudut kamera yang sama berturut-turut** (variasikan \`wide\` → \`medium\` → \`over_shoulder\` → \`closeup\` / \`extreme\`; pakai \`orbit\` maksimal 1 kali per video untuk momen reveal!).
+  - **Zona aman**: jaga wajah tokoh di area 60% atas frame supaya subtitle di bawah (sekitar 72–82%) tidak pernah menutup wajah.
+  - **Reaksi & sebab-akibat**: beri ekspresi/aksi pada tokoh yang sedang mendengarkan, ubah aksi/ekspresi di tengah scene memakai \`s.p\` (misal \`"idle"\` → \`"panik"\` saat plot twist di \`s.p >= 0.55\`) disertai \`camera: s.p >= 0.55 ? "crash" : "medium"\` dan \`s.sfx(...)\`.
+  - **Subtitle ringkas**: jaga tampilan maksimal 4 kata per baris saat menggambar \`s.drawSubtitle(1120)\`, kontras tinggi di atas gradasi bawah tipis, dan tanpa watermark/logo buatan di dalam frame.`
     : "";
 
   const taskHeader =

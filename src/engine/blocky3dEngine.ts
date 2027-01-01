@@ -10,15 +10,33 @@ import type {
 } from "../types/motion";
 
 export type BlockyEnvId = "ruang_tamu" | "kamar" | "dapur" | "jalan" | "kantor" | "studio";
+export type BlockyMoodId =
+  | "day"
+  | "interior"
+  | "golden"
+  | "overcast"
+  | "dream"
+  | "dusk"
+  | "night"
+  | "dark"
+  | "eerie"
+  | "paper";
+
 export type BlockyCameraShot =
   | "medium"
+  | "full"
   | "closeup"
+  | "extreme"
   | "wide"
   | "low_angle"
   | "over_shoulder"
   | "crash"
   | "shake"
-  | "orbit";
+  | "orbit"
+  | "push"
+  | "pull"
+  | "pan_left"
+  | "pan_right";
 
 export type BlockyExpression =
   | "normal"
@@ -28,7 +46,15 @@ export type BlockyExpression =
   | "sedih"
   | "senang"
   | "curiga"
-  | "tidur";
+  | "tidur"
+  | "panik"
+  | "malu"
+  | "bangga"
+  | "bingung"
+  | "mengantuk"
+  | "sinis"
+  | "jijik"
+  | "terharu";
 
 export type BlockyAction =
   | "idle"
@@ -43,7 +69,17 @@ export type BlockyAction =
   | "nunjuk"
   | "main_hp"
   | "duduk"
-  | "melambai";
+  | "melambai"
+  | "jempol"
+  | "tepuk_tangan"
+  | "angkat_bahu"
+  | "joget"
+  | "mengangguk"
+  | "geleng"
+  | "tutup_muka"
+  | "sujud_lelah"
+  | "merayakan"
+  | "mengendap";
 
 export type BlockyPropId =
   | "none"
@@ -85,7 +121,7 @@ export interface BlockyActorSpec {
 
 export interface BlockyDirectorInput {
   environment?: BlockyEnvId | string;
-  mood?: "paper" | "dusk" | "night" | string;
+  mood?: BlockyMoodId | string;
   camera?: BlockyCameraShot | CameraMotion | string;
   actors?: BlockyActorSpec[];
   accentColor?: string;
@@ -128,8 +164,10 @@ interface EngineSingleton {
   envCache: Map<string, { group: THREE.Group; animatedBars: { mesh: THREE.Mesh; phase: number }[] }>;
   activeEnvKey: string;
   geoCache: Map<string, THREE.BufferGeometry>;
-  matCache: Map<string, THREE.MeshStandardMaterial>;
+  matCache: Map<string, THREE.Material>;
   texCache: Map<string, THREE.CanvasTexture>;
+  toonGradientTex: THREE.DataTexture;
+  inkOutlineMat: THREE.MeshBasicMaterial;
   faceTexPool: {
     canvas: HTMLCanvasElement;
     ctx: CanvasRenderingContext2D;
@@ -137,6 +175,226 @@ interface EngineSingleton {
     lastKey: string;
   }[];
   contactShadowTex: THREE.CanvasTexture;
+}
+
+// 9 pastel cel-shaded diorama mood palettes (sky, fog, light, shadow & vignette)
+interface MoodConfig {
+  sky: string;
+  fogColor: string;
+  fogNear: number;
+  fogFar: number;
+  hemiSky: string;
+  hemiGround: string;
+  hemiIntensity: number;
+  keyColor: string;
+  keyIntensity: number;
+  keyPos: [number, number, number];
+  rimIntensity: number;
+  vignette: number;
+  gradeTint: string | null;
+  legacyStageMood: "paper" | "dusk" | "night";
+}
+
+const MOOD_PRESETS: Record<Exclude<BlockyMoodId, "paper">, MoodConfig> = {
+  day: {
+    sky: "#98D4F5",
+    fogColor: "#D8EEF4",
+    fogNear: 11,
+    fogFar: 28,
+    hemiSky: "#E8F6FF",
+    hemiGround: "#C9B093",
+    hemiIntensity: 1.38,
+    keyColor: "#FFF6DE",
+    keyIntensity: 1.55,
+    keyPos: [-3.8, 6.4, 5.2],
+    rimIntensity: 0.42,
+    vignette: 0.16,
+    gradeTint: null,
+    legacyStageMood: "paper",
+  },
+  interior: {
+    sky: "#E8D9B8",
+    fogColor: "#E6DCC8",
+    fogNear: 11,
+    fogFar: 27,
+    hemiSky: "#FFF4E0",
+    hemiGround: "#B89A78",
+    hemiIntensity: 1.35,
+    keyColor: "#FFF1C4",
+    keyIntensity: 1.55,
+    keyPos: [-3.4, 5.8, 5.6],
+    rimIntensity: 0.36,
+    vignette: 0.22,
+    gradeTint: "rgba(255, 241, 200, 0.04)",
+    legacyStageMood: "paper",
+  },
+  golden: {
+    sky: "#F5B87F",
+    fogColor: "#F7CF9C",
+    fogNear: 9.5,
+    fogFar: 24,
+    hemiSky: "#FFE4B5",
+    hemiGround: "#A3858F",
+    hemiIntensity: 1.28,
+    keyColor: "#FFD494",
+    keyIntensity: 1.72,
+    keyPos: [-5.4, 4.2, 4.8],
+    rimIntensity: 0.55,
+    vignette: 0.26,
+    gradeTint: "rgba(255, 196, 128, 0.07)",
+    legacyStageMood: "dusk",
+  },
+  overcast: {
+    sky: "#ADC3CF",
+    fogColor: "#CFD9DE",
+    fogNear: 8.5,
+    fogFar: 22,
+    hemiSky: "#DCE6EC",
+    hemiGround: "#8E96A3",
+    hemiIntensity: 1.4,
+    keyColor: "#EEF3F7",
+    keyIntensity: 1.05,
+    keyPos: [-2.6, 7.2, 4.8],
+    rimIntensity: 0.28,
+    vignette: 0.28,
+    gradeTint: "rgba(180, 200, 214, 0.06)",
+    legacyStageMood: "paper",
+  },
+  dream: {
+    sky: "#D4C2F5",
+    fogColor: "#F1D9EE",
+    fogNear: 9,
+    fogFar: 24,
+    hemiSky: "#F7E6FA",
+    hemiGround: "#9E84B8",
+    hemiIntensity: 1.38,
+    keyColor: "#FFEAF8",
+    keyIntensity: 1.45,
+    keyPos: [-2.8, 6.2, 5.4],
+    rimIntensity: 0.6,
+    vignette: 0.2,
+    gradeTint: "rgba(232, 180, 255, 0.07)",
+    legacyStageMood: "paper",
+  },
+  dusk: {
+    sky: "#6D629C",
+    fogColor: "#B38BA5",
+    fogNear: 8.5,
+    fogFar: 22,
+    hemiSky: "#EFA79B",
+    hemiGround: "#5D4F7A",
+    hemiIntensity: 1.02,
+    keyColor: "#FFC29E",
+    keyIntensity: 1.48,
+    keyPos: [-5.2, 3.6, 4.6],
+    rimIntensity: 0.62,
+    vignette: 0.36,
+    gradeTint: "rgba(218, 128, 146, 0.06)",
+    legacyStageMood: "dusk",
+  },
+  night: {
+    sky: "#23305C",
+    fogColor: "#334374",
+    fogNear: 8,
+    fogFar: 22,
+    hemiSky: "#7D95D6",
+    hemiGround: "#2C3152",
+    hemiIntensity: 0.92,
+    keyColor: "#C8E2FF",
+    keyIntensity: 1.25,
+    keyPos: [3.6, 6.2, 5.0],
+    rimIntensity: 0.72,
+    vignette: 0.48,
+    gradeTint: "rgba(92, 120, 200, 0.07)",
+    legacyStageMood: "night",
+  },
+  dark: {
+    sky: "#151A2E",
+    fogColor: "#1B2238",
+    fogNear: 6.5,
+    fogFar: 18,
+    hemiSky: "#6B7AA8",
+    hemiGround: "#1E2236",
+    hemiIntensity: 0.78,
+    keyColor: "#FFE8C4",
+    keyIntensity: 1.28,
+    keyPos: [2.8, 5.0, 4.8],
+    rimIntensity: 0.68,
+    vignette: 0.6,
+    gradeTint: "rgba(20, 26, 48, 0.12)",
+    legacyStageMood: "night",
+  },
+  eerie: {
+    sky: "#1E352B",
+    fogColor: "#2E4A3E",
+    fogNear: 6.5,
+    fogFar: 18,
+    hemiSky: "#84C2A6",
+    hemiGround: "#253833",
+    hemiIntensity: 0.88,
+    keyColor: "#CCF8DE",
+    keyIntensity: 1.22,
+    keyPos: [3.0, 5.6, 4.8],
+    rimIntensity: 0.68,
+    vignette: 0.54,
+    gradeTint: "rgba(70, 150, 118, 0.08)",
+    legacyStageMood: "night",
+  },
+};
+
+function resolveMoodConfig(moodId: string): { id: Exclude<BlockyMoodId, "paper">; cfg: MoodConfig } {
+  const key = moodId.toLowerCase();
+  if (key === "paper") return { id: "day", cfg: MOOD_PRESETS.day };
+  if (key in MOOD_PRESETS) {
+    const id = key as Exclude<BlockyMoodId, "paper">;
+    return { id, cfg: MOOD_PRESETS[id] };
+  }
+  return { id: "day", cfg: MOOD_PRESETS.day };
+}
+
+function createToonGradientMap(): THREE.DataTexture {
+  // 3-step soft cel shading: warm shadow floor (~66%), crisp midtone (~85%), bright highlight (100%)
+  const data = new Uint8Array([
+    168, 168, 168, 255,
+    218, 218, 218, 255,
+    255, 255, 255, 255,
+  ]);
+  const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+const INK_OUTLINE_HEX = "#3A2418";
+
+function attachInkOutlines(eng: EngineSingleton, root: THREE.Object3D, thickness = 0.026): void {
+  const targets: THREE.Mesh[] = [];
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.userData?.isInkOutline || obj.userData?.skipOutline) return;
+    if (obj.geometry instanceof THREE.PlaneGeometry) return;
+    const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+    if (mat && "transparent" in mat && mat.transparent) return;
+    targets.push(obj);
+  });
+
+  for (const mesh of targets) {
+    const geo = mesh.geometry;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    const box = geo.boundingBox;
+    if (!box) continue;
+    const sx = Math.max(0.06, box.max.x - box.min.x);
+    const sy = Math.max(0.06, box.max.y - box.min.y);
+    const sz = Math.max(0.06, box.max.z - box.min.z);
+    // Slightly thinner contour on tiny accessories so shapes stay crisp
+    const localThick = Math.min(thickness, Math.min(sx, sy, sz) * 0.14);
+    const hull = new THREE.Mesh(geo, eng.inkOutlineMat);
+    hull.userData.isInkOutline = true;
+    hull.scale.set(1 + (localThick * 2) / sx, 1 + (localThick * 2) / sy, 1 + (localThick * 2) / sz);
+    mesh.add(hull);
+  }
 }
 
 let engineSingleton: EngineSingleton | null = null;
@@ -166,9 +424,9 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   const g = c.getContext("2d");
   if (g) {
     const grad = g.createRadialGradient(64, 64, 6, 64, 64, 60);
-    grad.addColorStop(0, "rgba(10, 14, 24, 0.58)");
-    grad.addColorStop(0.55, "rgba(10, 14, 24, 0.24)");
-    grad.addColorStop(1, "rgba(10, 14, 24, 0)");
+    grad.addColorStop(0, "rgba(58, 36, 24, 0.36)");
+    grad.addColorStop(0.58, "rgba(58, 36, 24, 0.16)");
+    grad.addColorStop(1, "rgba(58, 36, 24, 0)");
     g.fillStyle = grad;
     g.fillRect(0, 0, 128, 128);
   }
@@ -200,6 +458,8 @@ function disposeEngine(eng: EngineSingleton) {
     eng.faceTexPool.forEach((slot) => slot.tex.dispose());
     eng.faceTexPool.length = 0;
     eng.contactShadowTex.dispose();
+    eng.toonGradientTex.dispose();
+    eng.inkOutlineMat.dispose();
     eng.envMap.dispose();
     eng.keyLight.shadow.map?.dispose();
     eng.renderer.dispose();
@@ -230,8 +490,8 @@ function getEngine(): EngineSingleton | null {
       preserveDrawingBuffer: true,
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.toneMappingExposure = 1.0;
     renderer.setPixelRatio(1);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -295,6 +555,14 @@ function getEngine(): EngineSingleton | null {
       geoCache: new Map(),
       matCache: new Map(),
       texCache: new Map(),
+      toonGradientTex: createToonGradientMap(),
+      inkOutlineMat: Object.assign(
+        new THREE.MeshBasicMaterial({
+          color: INK_OUTLINE_HEX,
+          side: THREE.BackSide,
+        }),
+        { userData: { shared: true, isInkOutline: true } }
+      ),
       faceTexPool: [],
       contactShadowTex: createContactShadowTexture(),
     };
@@ -386,22 +654,22 @@ function getCylinderGeometry(
 function getMaterial(
   eng: EngineSingleton,
   colorHex: string,
-  roughness = 0.68,
-  metalness = 0.04,
+  _roughness = 0.72,
+  _metalness = 0.04,
   emissiveHex?: string,
   emissiveIntensity = 0
-): THREE.MeshStandardMaterial {
-  const key = `mat:${colorHex}:${roughness.toFixed(2)}:${metalness.toFixed(2)}:${emissiveHex || ""}:${emissiveIntensity.toFixed(2)}`;
+): THREE.MeshToonMaterial {
+  const key = `toon:${colorHex}:${emissiveHex || ""}:${emissiveIntensity.toFixed(2)}`;
   const cached = eng.matCache.get(key);
-  if (cached) return cached;
-  const mat = new THREE.MeshStandardMaterial({
+  if (cached instanceof THREE.MeshToonMaterial) return cached;
+  const mat = new THREE.MeshToonMaterial({
     color: colorHex,
-    roughness,
-    metalness,
+    gradientMap: eng.toonGradientTex,
     ...(emissiveHex
       ? { emissive: emissiveHex, emissiveIntensity }
       : {}),
   });
+  mat.userData.shared = true;
   eng.matCache.set(key, mat);
   return mat;
 }
@@ -527,7 +795,8 @@ function drawBlockyFaceToCanvas(
 
   // Contoured expressive eyebrows
   ctx.fillStyle = "#1E1B18";
-  ctx.strokeStyle = "#1E1B18";
+  ctx.fillStyle = INK_OUTLINE_HEX;
+  ctx.strokeStyle = INK_OUTLINE_HEX;
   ctx.lineCap = "round";
   if (expression === "marah") {
     ctx.save();
@@ -613,6 +882,77 @@ function drawBlockyFaceToCanvas(
     ctx.quadraticCurveTo(42, 70, 32, 80);
     ctx.quadraticCurveTo(22, 70, 32, 52);
     ctx.fill();
+  } else if (expression === "panik") {
+    ctx.save();
+    ctx.translate(leftEyeX, eyeY - 46);
+    ctx.rotate(-0.34);
+    ctx.beginPath();
+    ctx.roundRect(-24, -5.5, 48, 11, 5);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.translate(rightEyeX, eyeY - 46);
+    ctx.rotate(0.34);
+    ctx.beginPath();
+    ctx.roundRect(-24, -5.5, 48, 11, 5);
+    ctx.fill();
+    ctx.restore();
+    // Double panic sweatdrops
+    ctx.fillStyle = "#5CC8F5";
+    [[30, 56], [224, 50]].forEach(([sx, sy]) => {
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.quadraticCurveTo(sx + 12, sy + 20, sx, sy + 32);
+      ctx.quadraticCurveTo(sx - 12, sy + 20, sx, sy);
+      ctx.fill();
+    });
+  } else if (expression === "malu") {
+    ctx.save();
+    ctx.translate(leftEyeX, eyeY - 34);
+    ctx.rotate(-0.18);
+    ctx.beginPath();
+    ctx.roundRect(-20, -4.5, 40, 9, 4);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.translate(rightEyeX, eyeY - 34);
+    ctx.rotate(0.18);
+    ctx.beginPath();
+    ctx.roundRect(-20, -4.5, 40, 9, 4);
+    ctx.fill();
+    ctx.restore();
+    // Extra warm rosy cheeks
+    ctx.fillStyle = "rgba(240, 110, 128, 0.55)";
+    ctx.beginPath();
+    ctx.ellipse(leftEyeX - 18, eyeY + 34, 24, 13, 0, 0, Math.PI * 2);
+    ctx.ellipse(rightEyeX + 18, eyeY + 34, 24, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (expression === "bangga" || expression === "sinis") {
+    ctx.beginPath();
+    ctx.roundRect(leftEyeX - 22, eyeY - 36, 44, 10, 5);
+    ctx.fill();
+    ctx.save();
+    ctx.translate(rightEyeX, eyeY - 40);
+    ctx.rotate(-0.2);
+    ctx.beginPath();
+    ctx.roundRect(-24, -5.5, 48, 11, 5);
+    ctx.fill();
+    ctx.restore();
+  } else if (expression === "bingung") {
+    ctx.save();
+    ctx.translate(leftEyeX, eyeY - 30);
+    ctx.rotate(0.12);
+    ctx.beginPath();
+    ctx.roundRect(-22, -5, 44, 10, 5);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.translate(rightEyeX, eyeY - 46);
+    ctx.rotate(-0.22);
+    ctx.beginPath();
+    ctx.roundRect(-22, -5, 44, 10, 5);
+    ctx.fill();
+    ctx.restore();
   } else {
     ctx.beginPath();
     ctx.roundRect(leftEyeX - 22, eyeY - 38, 44, 10, 5);
@@ -621,8 +961,8 @@ function drawBlockyFaceToCanvas(
   }
 
   // Expressive layered eyes
-  if (expression === "tidur" || blinkAmt > 0.72) {
-    ctx.strokeStyle = "#18181B";
+  if (expression === "tidur" || expression === "mengantuk" || blinkAmt > 0.72) {
+    ctx.strokeStyle = INK_OUTLINE_HEX;
     ctx.lineWidth = 9;
     ctx.lineCap = "round";
     ctx.beginPath();
@@ -631,8 +971,8 @@ function drawBlockyFaceToCanvas(
     ctx.moveTo(rightEyeX - 20, eyeY + 2);
     ctx.quadraticCurveTo(rightEyeX, eyeY + 10, rightEyeX + 20, eyeY + 2);
     ctx.stroke();
-  } else if (expression === "senang") {
-    ctx.strokeStyle = "#18181B";
+  } else if (expression === "senang" || expression === "terharu") {
+    ctx.strokeStyle = INK_OUTLINE_HEX;
     ctx.lineWidth = 11;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
@@ -661,8 +1001,8 @@ function drawBlockyFaceToCanvas(
       ctx.fill();
     });
   } else {
-    const eyeH = expression === "kaget" ? 50 : expression === "curiga" ? 22 : 38;
-    const eyeW = expression === "kaget" ? 42 : 38;
+    const eyeH = expression === "kaget" || expression === "panik" ? 50 : expression === "curiga" || expression === "sinis" ? 22 : 38;
+    const eyeW = expression === "kaget" || expression === "panik" ? 42 : 38;
     const eyeTop = eyeY - eyeH / 2;
 
     // Rounded sclera + soft border outline
@@ -739,8 +1079,8 @@ function drawBlockyFaceToCanvas(
 
   // Expressive rounded comedy mouths with teeth & tongue depth
   const mouthY = actorStyle.hasMustache ? 182 : 176;
-  ctx.fillStyle = "#18181B";
-  if (expression === "kaget") {
+  ctx.fillStyle = INK_OUTLINE_HEX;
+  if (expression === "kaget" || expression === "panik") {
     ctx.beginPath();
     ctx.roundRect(104, mouthY - 22, 48, 52, 18);
     ctx.fill();
@@ -804,13 +1144,13 @@ function drawBlockyFaceToCanvas(
       ctx.ellipse(128, mouthY + mh / 2 - 6, mw * 0.3, 6, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-  } else if (expression === "curiga") {
-    ctx.strokeStyle = "#18181B";
+  } else if (expression === "curiga" || expression === "bingung" || expression === "sinis" || expression === "jijik") {
+    ctx.strokeStyle = INK_OUTLINE_HEX;
     ctx.lineWidth = 8;
     ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(100, mouthY + 4);
-    ctx.lineTo(154, mouthY - 2);
+    ctx.moveTo(100, mouthY + (expression === "jijik" ? 6 : 4));
+    ctx.lineTo(154, mouthY - (expression === "sinis" ? 6 : 2));
     ctx.stroke();
   } else {
     // Warm friendly rounded smile
@@ -1378,16 +1718,13 @@ function buildBlockyActor(
 
   const faceSlot = getFaceTextureSlot(eng, faceSlotIdx);
   const rawExpr = String(actor.expression || "normal").toLowerCase();
-  const validExpr: BlockyExpression =
-    rawExpr === "kaget" ||
-    rawExpr === "marah" ||
-    rawExpr === "sedih" ||
-    rawExpr === "senang" ||
-    rawExpr === "curiga" ||
-    rawExpr === "tidur" ||
-    rawExpr === "bicara"
-      ? (rawExpr as BlockyExpression)
-      : "normal";
+  const allowedExprs = new Set<BlockyExpression>([
+    "normal", "bicara", "kaget", "marah", "sedih", "senang", "curiga", "tidur",
+    "panik", "malu", "bangga", "bingung", "mengantuk", "sinis", "jijik", "terharu",
+  ]);
+  const validExpr: BlockyExpression = allowedExprs.has(rawExpr as BlockyExpression)
+    ? (rawExpr as BlockyExpression)
+    : "normal";
 
   drawBlockyFaceToCanvas(faceSlot, skinHex, validExpr, mouthOpen, blinkAmt, gazeX, {
     role: roleLower,
@@ -1395,10 +1732,9 @@ function buildBlockyActor(
     hasMustache: isDad,
   });
 
-  const faceMat = new THREE.MeshStandardMaterial({
+  const faceMat = new THREE.MeshToonMaterial({
     map: faceSlot.tex,
-    roughness: 0.48,
-    metalness: 0.02,
+    gradientMap: eng.toonGradientTex,
   });
 
   // Cube head with face on +Z face (material index 4 on BoxGeometry)
@@ -1507,6 +1843,9 @@ function buildBlockyActor(
   if (propMesh) {
     rightArm.mount.add(propMesh);
   }
+
+  // Crisp pastel cel-shaded brown ink contour around all solid actor & prop parts
+  attachInkOutlines(eng, root, 0.026);
 
   return {
     root,
@@ -1627,6 +1966,59 @@ function poseBlockyActor(
     rig.rightArmPivot.rotation.z = -0.45 + Math.sin(phase * 10) * 0.38;
     rig.headPivot.rotation.z = -0.08;
     rig.hips.position.y = 0.72 + Math.abs(Math.sin(phase * 4)) * 0.05;
+  } else if (action === "jempol") {
+    rig.torso.rotation.y = -0.14;
+    rig.rightArmPivot.rotation.x = -1.25;
+    rig.rightArmPivot.rotation.z = -0.15;
+    rig.headPivot.rotation.z = -0.06;
+    rig.hips.position.y = 0.72 + Math.abs(Math.sin(phase * 3.5)) * 0.03;
+  } else if (action === "tepuk_tangan") {
+    const clap = Math.sin(phase * 14) * 0.25;
+    rig.rightArmPivot.rotation.x = -1.15;
+    rig.rightArmPivot.rotation.z = 0.42 + clap;
+    rig.leftArmPivot.rotation.x = -1.15;
+    rig.leftArmPivot.rotation.z = -0.42 - clap;
+    rig.hips.position.y = 0.72 + Math.abs(Math.sin(phase * 7)) * 0.05;
+  } else if (action === "angkat_bahu") {
+    rig.leftArmPivot.rotation.x = -0.5;
+    rig.leftArmPivot.rotation.z = 0.65;
+    rig.rightArmPivot.rotation.x = -0.5;
+    rig.rightArmPivot.rotation.z = -0.65;
+    rig.headPivot.rotation.z = 0.16;
+  } else if (action === "joget" || action === "merayakan") {
+    const bounce = Math.abs(Math.sin(phase * 9)) * 0.16;
+    rig.hips.position.y = 0.72 + bounce;
+    rig.torso.rotation.z = Math.sin(phase * 4.5) * 0.12;
+    rig.leftArmPivot.rotation.x = -2.25 + Math.sin(phase * 9) * 0.35;
+    rig.leftArmPivot.rotation.z = 0.35;
+    rig.rightArmPivot.rotation.x = -2.25 - Math.sin(phase * 9) * 0.35;
+    rig.rightArmPivot.rotation.z = -0.35;
+  } else if (action === "mengangguk") {
+    rig.headPivot.rotation.x = Math.sin(phase * 8) * 0.24;
+    rig.hips.position.y = 0.72 + Math.sin(phase * 2.5) * 0.02;
+  } else if (action === "geleng") {
+    rig.headPivot.rotation.y = Math.sin(phase * 9) * 0.34;
+    rig.hips.position.y = 0.72 + Math.sin(phase * 2.5) * 0.02;
+  } else if (action === "tutup_muka") {
+    rig.headPivot.rotation.x = 0.22;
+    rig.leftArmPivot.rotation.x = -1.95;
+    rig.leftArmPivot.rotation.z = -0.34;
+    rig.rightArmPivot.rotation.x = -1.95;
+    rig.rightArmPivot.rotation.z = 0.34;
+  } else if (action === "sujud_lelah") {
+    rig.hips.position.y = 0.56;
+    rig.torso.rotation.x = 0.32;
+    rig.headPivot.rotation.x = 0.28;
+    rig.leftArmPivot.rotation.x = 0.18;
+    rig.rightArmPivot.rotation.x = 0.18;
+  } else if (action === "mengendap") {
+    const step = Math.sin(phase * 6);
+    rig.hips.position.y = 0.62 + Math.abs(step) * 0.04;
+    rig.torso.rotation.x = 0.22;
+    rig.leftLegPivot.rotation.x = step * 0.4;
+    rig.rightLegPivot.rotation.x = -step * 0.4;
+    rig.leftArmPivot.rotation.x = -0.65;
+    rig.rightArmPivot.rotation.x = -0.65;
   } else if (action === "bicara") {
     rig.torso.rotation.y = Math.sin(phase * 3.1) * 0.08;
     rig.headPivot.rotation.x = Math.sin(phase * 6.5) * 0.07;
@@ -2042,18 +2434,31 @@ function inferFromScene(ctx: BlockyRenderContext): Required<BlockyDirectorInput>
   const { scene, sceneIndex, style, accentColor, character, director } = ctx;
   const text = `${scene.headline || ""} ${scene.narasi || ""} ${scene.visualAction || ""} ${scene.visualCue || ""}`.toLowerCase();
 
-  // 1. Resolve Mood
+  // 1. Resolve Mood (supports 9 pastel diorama moods + Indonesian keyword inference)
   const rawMood = String(director?.mood || scene.sceneMood || "auto").toLowerCase();
-  const mood: "paper" | "dusk" | "night" =
-    rawMood === "night" || /\bmalam|gelap|horor|hantu|jam 2|tengah malam|begadang|listrik mati\b/.test(text)
-      ? "night"
-      : rawMood === "dusk" || /\bsore|senja|magrib|pulang\b/.test(text)
-        ? "dusk"
-        : rawMood === "paper"
-          ? "paper"
-          : sceneIndex % 4 === 3
-            ? "dusk"
-            : "paper";
+  const explicitMoods: BlockyMoodId[] = [
+    "day", "interior", "golden", "overcast", "dream", "dusk", "night", "dark", "eerie", "paper",
+  ];
+  let mood: Exclude<BlockyMoodId, "paper">;
+  if (rawMood !== "auto" && explicitMoods.includes(rawMood as BlockyMoodId)) {
+    mood = resolveMoodConfig(rawMood).id;
+  } else if (/\bhoror|hantu|setan|listrik mati|seram|misteri gelap\b/.test(text)) {
+    mood = "dark";
+  } else if (/\bhutan|angker|kabut|misteri\b/.test(text)) {
+    mood = "eerie";
+  } else if (/\bmalam|gelap|jam 2|tengah malam|begadang\b/.test(text)) {
+    mood = "night";
+  } else if (/\bsore|senja|nostalgia|haru|pulang\b/.test(text)) {
+    mood = "golden";
+  } else if (/\bmagrib|petang\b/.test(text)) {
+    mood = "dusk";
+  } else if (/\bhujan|mendung|gerimis\b/.test(text)) {
+    mood = "overcast";
+  } else if (/\bmimpi|ajaib|khayal|kenangan\b/.test(text)) {
+    mood = "dream";
+  } else {
+    mood = sceneIndex % 4 === 3 ? "golden" : "day";
+  }
 
   // 2. Resolve Environment
   const rawEnv = String(director?.environment || "").toLowerCase();
@@ -2328,44 +2733,37 @@ export function renderBlocky3dFrame(
   }
 
   const threeScene = eng.scene;
+  const { id: resolvedMoodId, cfg: moodCfg } = resolveMoodConfig(spec.mood);
 
-  const skyColor =
-    spec.mood === "night"
-      ? "#0B1120"
-      : spec.mood === "dusk"
-        ? "#FDBA74"
-        : "#7DD3FC";
   if (!(threeScene.background instanceof THREE.Color)) {
-    threeScene.background = new THREE.Color(skyColor);
+    threeScene.background = new THREE.Color(moodCfg.sky);
   } else {
-    threeScene.background.set(skyColor);
+    threeScene.background.set(moodCfg.sky);
   }
-  const fogNear = spec.environment === "jalan" ? 9 : 11;
-  const fogFar = spec.environment === "jalan" ? 25 : 28;
+  const fogNear = spec.environment === "jalan" ? moodCfg.fogNear - 1 : moodCfg.fogNear;
+  const fogFar = spec.environment === "jalan" ? moodCfg.fogFar - 2 : moodCfg.fogFar;
   if (!(threeScene.fog instanceof THREE.Fog)) {
-    threeScene.fog = new THREE.Fog(skyColor, fogNear, fogFar);
+    threeScene.fog = new THREE.Fog(moodCfg.fogColor, fogNear, fogFar);
   } else {
-    threeScene.fog.color.set(skyColor);
+    threeScene.fog.color.set(moodCfg.fogColor);
     threeScene.fog.near = fogNear;
     threeScene.fog.far = fogFar;
   }
 
-  // Update persistent three-point studio lights
-  const hemiSky = spec.mood === "night" ? "#6366F1" : spec.mood === "dusk" ? "#FDE047" : "#E0F2FE";
-  const hemiGround = spec.mood === "night" ? "#1E1B4B" : "#78350F";
-  eng.hemiLight.color.set(hemiSky);
-  eng.hemiLight.groundColor.set(hemiGround);
-  eng.hemiLight.intensity = spec.mood === "night" ? 0.75 : 1.05;
+  // Soft 3-step cel-shaded pastel diorama lighting rig
+  eng.hemiLight.color.set(moodCfg.hemiSky);
+  eng.hemiLight.groundColor.set(moodCfg.hemiGround);
+  eng.hemiLight.intensity = moodCfg.hemiIntensity;
 
-  const keyColor = spec.mood === "night" ? "#93C5FD" : spec.mood === "dusk" ? "#FDBA74" : "#FFFBEB";
-  eng.keyLight.color.set(keyColor);
-  eng.keyLight.intensity = spec.mood === "night" ? 1.45 : 1.85;
+  eng.keyLight.color.set(moodCfg.keyColor);
+  eng.keyLight.intensity = moodCfg.keyIntensity;
+  eng.keyLight.position.set(moodCfg.keyPos[0], moodCfg.keyPos[1], moodCfg.keyPos[2]);
 
-  eng.rimLight.color.set(spec.accentColor);
-  eng.rimLight.intensity = 0.9;
+  eng.rimLight.color.set(resolvedMoodId === "day" || resolvedMoodId === "interior" ? "#FFF7E6" : spec.accentColor);
+  eng.rimLight.intensity = moodCfg.rimIntensity;
 
-  // Reuse cached environment stage per (env | mood | accent | secondary)
-  const envKey = `${spec.environment}|${spec.mood}|${spec.accentColor}|${spec.secondaryColor}`;
+  // Reuse cached environment stage per (env | legacyMood | accent | secondary)
+  const envKey = `${spec.environment}|${moodCfg.legacyStageMood}|${spec.accentColor}|${spec.secondaryColor}`;
   if (eng.activeEnvKey !== envKey) {
     if (eng.activeEnvKey) {
       const prevEnv = eng.envCache.get(eng.activeEnvKey);
@@ -2395,7 +2793,7 @@ export function renderBlocky3dFrame(
       const group = buildEnvironmentSet(
         eng,
         spec.environment as BlockyEnvId,
-        spec.mood as "paper" | "dusk" | "night",
+        moodCfg.legacyStageMood,
         spec.accentColor,
         spec.secondaryColor,
         globalTime
@@ -2508,11 +2906,31 @@ export function renderBlocky3dFrame(
     const sy = Math.cos(globalTime * 36) * 0.075;
     cam.position.set(0.25 + sx, 1.66 + sy, isPortrait ? 3.65 : 3.25);
     _v2.set(fx + sx * 0.5, fy + sy * 0.5, fz);
+  } else if (shot === "full") {
+    cam.position.set(-0.35 + ease * 0.45, 1.55, isPortrait ? 4.9 : 4.25);
+    _v2.set(fx, 1.05, fz);
+  } else if (shot === "extreme") {
+    const heroX = actors[0]?.x ?? 0;
+    const heroZ = actors[0]?.z ?? 0;
+    cam.position.set(heroX + 0.14, 1.62, heroZ + 1.72 - ease * 0.12);
+    _v2.set(heroX, 1.5, heroZ);
+  } else if (shot === "push") {
+    cam.position.set(0.18, 1.64, (isPortrait ? 4.45 : 3.9) - ease * 0.95);
+    _v2.set(fx, fy, fz);
+  } else if (shot === "pull") {
+    cam.position.set(-0.18, 1.72, (isPortrait ? 3.25 : 2.85) + ease * 1.15);
+    _v2.set(fx, fy, fz);
+  } else if (shot === "pan_left") {
+    cam.position.set(0.95 - ease * 1.9, 1.66, isPortrait ? 4.15 : 3.6);
+    _v2.set(fx + (0.25 - ease * 0.5), fy, fz);
+  } else if (shot === "pan_right") {
+    cam.position.set(-0.95 + ease * 1.9, 1.66, isPortrait ? 4.15 : 3.6);
+    _v2.set(fx + (-0.25 + ease * 0.5), fy, fz);
   } else {
-    // medium lively comedy framing
+    // medium lively comedy framing (faces kept in upper safe zone above subtitles)
     const pan = (sceneIndex % 2 === 0 ? 1 : -1) * (ease - 0.5) * 0.55;
     cam.position.set(pan, 1.68, (isPortrait ? 4.25 : 3.65) - ease * 0.35);
-    _v2.set(fx, fy, fz);
+    _v2.set(fx, fy - 0.08, fz);
   }
 
   _v1.copy(cam.position);
@@ -2524,6 +2942,24 @@ export function renderBlocky3dFrame(
     if (!eng.contextLost) {
       // Blit rendered WebGL frame directly onto caller's 2D Canvas
       ctx.drawImage(eng.glCanvas, 0, 0, w, h);
+
+      // Soft cel-shaded diorama grade tint & mood-adaptive vignette (zero grain)
+      if (moodCfg.gradeTint) {
+        ctx.save();
+        ctx.fillStyle = moodCfg.gradeTint;
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
+      }
+      if (moodCfg.vignette > 0.05) {
+        ctx.save();
+        const rMax = Math.hypot(w, h) * 0.62;
+        const vg = ctx.createRadialGradient(w * 0.5, h * 0.44, rMax * 0.42, w * 0.5, h * 0.5, rMax);
+        vg.addColorStop(0, "rgba(26, 20, 32, 0)");
+        vg.addColorStop(1, `rgba(26, 20, 32, ${Math.min(0.68, moodCfg.vignette).toFixed(2)})`);
+        ctx.fillStyle = vg;
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
+      }
       ok = true;
     }
   } catch {
@@ -2532,13 +2968,14 @@ export function renderBlocky3dFrame(
     // Cleanly clear temporary actor rigs & dispose ONLY inline per-frame materials/geometries
     actorsGroup.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
+        if (obj.userData?.isInkOutline) return;
         if (obj.geometry instanceof THREE.PlaneGeometry) {
           obj.geometry.dispose();
         }
         if (Array.isArray(obj.material)) {
-          // index 4 is the per-actor faceMeshStandardMaterial (shares cached faceSlot.tex)
+          // index 4 is the per-actor faceMeshToonMaterial (shares cached faceSlot.tex)
           obj.material[4]?.dispose();
-        } else if (obj.material instanceof THREE.MeshBasicMaterial) {
+        } else if (obj.material instanceof THREE.MeshBasicMaterial && !obj.material.userData?.shared) {
           obj.material.dispose();
         } else if (obj.material instanceof THREE.Material && obj.material.userData?.disposePerFrame) {
           obj.material.dispose();
@@ -2646,12 +3083,13 @@ export function renderBlocky3dCharacterThumb(
   } finally {
     actorsGroup.traverse((obj: THREE.Object3D) => {
       if (obj instanceof THREE.Mesh) {
+        if (obj.userData?.isInkOutline) return;
         if (obj.geometry instanceof THREE.PlaneGeometry) {
           obj.geometry.dispose();
         }
         if (Array.isArray(obj.material)) {
           obj.material[4]?.dispose();
-        } else if (obj.material instanceof THREE.MeshBasicMaterial) {
+        } else if (obj.material instanceof THREE.MeshBasicMaterial && !obj.material.userData?.shared) {
           obj.material.dispose();
         } else if (obj.material instanceof THREE.Material && obj.material.userData?.disposePerFrame) {
           obj.material.dispose();
