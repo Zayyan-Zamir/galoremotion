@@ -1458,6 +1458,7 @@ function getCompiledRunner(code: string): CompiledRunner | null {
 
 export interface RunCustomSceneOptions {
   scene?: SceneItem;
+  allScenes?: SceneItem[];
   subtitleStyle?: SubtitleStyle;
   subtitleScale?: number;
   hideCaption?: boolean;
@@ -1658,6 +1659,7 @@ export function runCustomSceneCode(
       ctx.globalCompositeOperation = "source-over";
       const ok = renderBlocky3dFrame(ctx, w, h, {
         scene: fallbackScene,
+        allScenes: options?.allScenes,
         sceneIndex: options?.sceneIndex || 0,
         progress: p,
         globalTime: t + (options?.sceneIndex || 0) * dur,

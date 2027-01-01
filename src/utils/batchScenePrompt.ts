@@ -419,9 +419,9 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
 - **Format Panggilan \`s.blocky({ ... })\`**:
   \`\`\`js
   s.blocky({
-    environment: "ruang_tamu", // pilih: "ruang_tamu" | "kamar" | "dapur" | "jalan" | "kantor" | "studio"
+    environment: "teras", // pilih: "teras" (paket/COD/kurir/depan rumah) | "ruang_tamu" | "kamar" | "dapur" | "jalan" | "kantor" | "studio"
     mood: "day", // pilih 9 mood pastel diorama: "day" | "interior" | "golden" | "overcast" | "dream" | "dusk" | "night" | "dark" | "eerie"
-    camera: s.p < 0.6 ? "over_shoulder" : "closeup", // pilih: "wide" | "full" | "medium" | "closeup" | "extreme" | "low_angle" | "over_shoulder" | "push" | "pull" | "pan_left" | "pan_right" | "crash" | "shake" | "orbit"
+    camera: "wide", // utamakan: "wide" | "full" | "medium" (hindari closeup/over_shoulder untuk 2+ karakter!)
     speakingActorIndex: 0, // indeks aktor yang bibirnya bergerak berbicara (0, 1, atau 2)
     actors: [
       {
@@ -429,9 +429,9 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
         archetype: "cowok_biasa", // "cowok_biasa" | "cowok_modis" | "cowok_berjaket" | "cowok_muslim" | "cewek_biasa" | "cewek_modis" | "cewek_berhijab" | "cewek_bercadar" | "dino_kostum"
         shirtColor: "#0EA5E9",
         pantsColor: "#1E293B",
-        x: s.lerp(-1.2, -0.65, s.ease.out(s.p)),
-        z: 0.25,
-        rotY: 0.55,
+        x: -0.68,
+        z: 0.12,
+        rotY: 0.50, // WAJIB POSITIF (+) untuk aktor kiri agar menghadap ke kanan (ke arah lawan main!)
         action: s.p < 0.5 ? "bicara" : "kaget", // "idle" | "bicara" | "berjalan" | "berlari" | "kaget" | "marah" | "sedih" | "tertawa" | "berpikir" | "nunjuk" | "main_hp" | "duduk" | "melambai" | "jempol" | "tepuk_tangan" | "angkat_bahu" | "joget" | "mengangguk" | "geleng" | "tutup_muka" | "sujud_lelah" | "merayakan" | "mengendap"
         expression: s.p < 0.5 ? "bicara" : "panik", // "normal" | "bicara" | "kaget" | "marah" | "sedih" | "senang" | "curiga" | "tidur" | "panik" | "malu" | "bangga" | "bingung" | "mengantuk" | "sinis" | "jijik" | "terharu"
         prop: "hp", // "none" | "hp" | "uang" | "mangkok" | "sapu" | "buku" | "laptop" | "kopi" | "kado" | "mic"
@@ -442,9 +442,9 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
         shirtColor: "#EC4899",
         pantsColor: "#4C1D95",
         hairColor: "#F43F5E",
-        x: 0.78,
-        z: 0.05,
-        rotY: -0.62,
+        x: 0.68,
+        z: 0.08,
+        rotY: -0.50, // WAJIB NEGATIF (-) untuk aktor kanan agar menghadap ke kiri (saling berhadapan!)
         action: "marah",
         expression: "marah",
         prop: "sapu",
@@ -453,10 +453,12 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
   });
   \`\`\`
 - **Aturan Visual & Staging Diorama 2.5D**:
-  - **KONSISTENSI LATAR WAJIB**: Pakai \`environment\` dan \`mood\` yang SAMA persis di scene-scene berurutan selama cerita masih di lokasi yang sama! JANGAN lompat tiba-tiba dari dalam ruangan (\`ruang_tamu\`/\`kamar\`/\`dapur\`/\`kantor\`) ke luar ruangan (\`jalan\`) atau \`studio\` kecuali narasi memang jelas menyebut tokoh berpindah tempat.
+  - **PILIH LATAR LOGIS**: cerita paket COD / kurir / antar paket / depan rumah WAJIB pakai \`environment: "teras"\` (BUKAN \`"jalan"\`!).
+  - **KONSISTENSI LATAR & MOOD WAJIB**: Pakai \`environment\` dan \`mood\` yang SAMA persis di seluruh video selama cerita masih di lokasi & waktu yang sama! JANGAN ganti \`mood\` ke \`"night"\` cuma karena dialog menyebut "semalam" atau "tengah malam"!
   - Tetapkan warna baju, warna kulit, rambut & \`archetype\` yang SAMA persis untuk tokoh yang sama di seluruh scene.
-  - **Jarak & Posisi Aktor Aman (Anti Out-of-Frame)**: untuk 2 aktor pakai \`x: -0.60\` dan \`x: +0.60\` (jangan melebihi \`±0.75\` di layar vertikal 9:16!); untuk 3 aktor pakai \`x: -0.90\`, \`0\`, \`+0.90\` dengan aktor tengah sedikit di belakang (\`z: -0.32\`).
-  - **Kamera Lebih Wide agar Latar Terlihat Jelas**: utamakan \`"wide"\`, \`"full"\`, dan \`"medium"\` (terutama saat ada 2+ karakter dalam scene!). Hindari terlalu sering memakai \`"closeup"\` / \`"extreme"\` / \`"over_shoulder"\`; pakai \`"orbit"\` maksimal 1 kali per video untuk momen reveal.
+  - **Aktor 2+ WAJIB Saling Berhadapan & Berjarak Aman**: aktor kiri \`x: -0.68, rotY: 0.50\`, aktor kanan \`x: 0.68, rotY: -0.50\`; untuk 3 aktor pakai \`x: -1.04 (rotY: 0.54)\`, \`0 (z: -0.38)\`, \`+1.04 (rotY: -0.54)\`.
+  - **JANGAN Gambar Properti 2D Melayang di Depan Wajah**: gunakan \`prop\` 3D bawaan (\`"hp"\`, \`"kado"\`, \`"uang"\`, \`"buku"\`, \`"kopi"\`, dll.) dan jangan menumpuk kotak/clipboard/kendaraan 2D di depan wajah tokoh!
+  - **Kamera Lebih Wide agar Latar Terlihat Jelas**: utamakan \`"wide"\`, \`"full"\`, dan \`"medium"\` (terutama saat ada 2+ karakter dalam scene!).
   - **Zona aman**: jaga wajah tokoh di area 60% atas frame supaya subtitle di bawah (sekitar 72–82%) tidak pernah menutup wajah.
   - **Reaksi & sebab-akibat**: beri ekspresi/aksi pada tokoh yang sedang mendengarkan, ubah aksi/ekspresi di tengah scene memakai \`s.p\` (misal \`"idle"\` → \`"panik"\` saat plot twist di \`s.p >= 0.55\`) disertai \`s.sfx(...)\`.
   - **Subtitle ringkas**: jaga tampilan maksimal 4 kata per baris saat menggambar \`s.drawSubtitle(1120)\`, kontras tinggi di atas gradasi bawah tipis, dan tanpa watermark/logo buatan di dalam frame.`

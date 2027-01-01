@@ -2750,6 +2750,7 @@ export function renderMotionFrame(
       accentColor,
       {
         scene,
+        allScenes: data.allScenes,
         subtitleStyle: safeData.subtitleStyle,
         subtitleScale: safeData.subtitleScale,
         hideCaption: Boolean(safeData.hideChrome || useEngineSubtitle),
@@ -2792,6 +2793,7 @@ export function renderMotionFrame(
       accentColor,
       {
         scene,
+        allScenes: data.allScenes,
         subtitleStyle: safeData.subtitleStyle,
         subtitleScale: safeData.subtitleScale,
         character: data.character,

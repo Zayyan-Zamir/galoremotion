@@ -9,7 +9,7 @@ import type {
   VisualStyle,
 } from "../types/motion";
 
-export type BlockyEnvId = "ruang_tamu" | "kamar" | "dapur" | "jalan" | "kantor" | "studio";
+export type BlockyEnvId = "ruang_tamu" | "teras" | "kamar" | "dapur" | "jalan" | "kantor" | "studio";
 export type BlockyMoodId =
   | "day"
   | "interior"
@@ -2186,6 +2186,179 @@ function buildEnvironmentSet(
     return g;
   }
 
+  if (env === "teras") {
+    // Cozy Indonesian house front terrace (teras rumah) — ideal for COD/paket/kurir/tetangga scenes!
+    const tileTex = getTileFloorTexture(
+      eng,
+      isNight ? "#473A32" : "#F3E5D0",
+      isNight ? "#332922" : "#DFC5A4",
+      10,
+      10,
+      "tile"
+    );
+    const porchFloorMat = new THREE.MeshStandardMaterial({ map: tileTex, roughness: 0.72, metalness: 0.03 });
+    porchFloorMat.userData.disposePerFrame = true;
+    const porchFloor = new THREE.Mesh(new THREE.PlaneGeometry(22, 22), porchFloorMat);
+    porchFloor.rotation.x = -Math.PI / 2;
+    porchFloor.receiveShadow = true;
+    g.add(porchFloor);
+
+    // Subtle front yard grass strip beyond the terrace edge
+    const yard = new THREE.Mesh(
+      getBoxGeometry(eng, 24, 0.04, 8),
+      getMaterial(eng, isNight ? "#143D2E" : isDusk ? "#35734E" : "#6EE787", 0.9, 0.02)
+    );
+    yard.position.set(0, 0.02, -5.8);
+    yard.receiveShadow = true;
+    g.add(yard);
+
+    // Warm cream/pastel stucco house front facade behind actors
+    const houseWallMat = getMaterial(eng, isNight ? "#31364A" : isDusk ? "#F6DFC6" : "#FFF6E5", 0.88, 0.02);
+    const backWall = new THREE.Mesh(getBoxGeometry(eng, 14.5, 8.6, 0.35), houseWallMat);
+    backWall.position.set(0, 4.3, -3.15);
+    backWall.receiveShadow = true;
+    g.add(backWall);
+
+    // Lower terracotta/stone wainscot trim along the bottom of the house wall
+    const trimMat = getMaterial(eng, isNight ? "#4B423D" : "#D9A97E", 0.82, 0.03);
+    const wainscot = new THREE.Mesh(getBoxGeometry(eng, 14.5, 0.95, 0.42), trimMat);
+    wainscot.position.set(0, 0.475, -3.12);
+    wainscot.receiveShadow = true;
+    g.add(wainscot);
+
+    // Soft side walls enclosing the porch cleanly on wide/pan shots
+    const sideL = new THREE.Mesh(getBoxGeometry(eng, 0.3, 8.6, 14), houseWallMat);
+    sideL.position.set(-5.8, 4.3, 2.8);
+    sideL.receiveShadow = true;
+    const sideR = new THREE.Mesh(getBoxGeometry(eng, 0.3, 8.6, 14), houseWallMat);
+    sideR.position.set(5.8, 4.3, 2.8);
+    sideR.receiveShadow = true;
+    g.add(sideL, sideR);
+
+    // Cozy wooden front door + brass handle + welcome mat
+    const doorFrame = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, 1.85, 3.0, 0.16, 0.02),
+      getMaterial(eng, "#F8FAFC", 0.65, 0.04)
+    );
+    doorFrame.position.set(0, 1.5, -2.96);
+    const door = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, 1.58, 2.82, 0.1, 0.02),
+      getMaterial(eng, "#9A5B36", 0.72, 0.05)
+    );
+    door.position.set(0, 1.41, -2.92);
+    const doorGlass = new THREE.Mesh(
+      getBoxGeometry(eng, 0.9, 0.52, 0.06),
+      getMaterial(eng, isNight ? "#FDE047" : "#BAE6FD", 0.25, 0.1, isNight ? "#FACC15" : "#7DD3FC", isNight ? 0.95 : 0.35)
+    );
+    doorGlass.position.set(0, 2.25, -2.86);
+    const knob = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, 0.12, 0.12, 0.12, 0.9),
+      getMaterial(eng, "#FACC15", 0.28, 0.72)
+    );
+    knob.position.set(0.56, 1.32, -2.83);
+    const welcomeMat = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, 1.65, 0.045, 0.85, 0.015),
+      getMaterial(eng, "#B45309", 0.92, 0.02)
+    );
+    welcomeMat.position.set(0, 0.023, -2.18);
+    welcomeMat.receiveShadow = true;
+    g.add(doorFrame, door, doorGlass, knob, welcomeMat);
+
+    // Front house window with curtains + warm glass
+    const winFrame = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, 1.75, 1.45, 0.14, 0.02),
+      getMaterial(eng, "#FFFFFF", 0.55, 0.04)
+    );
+    winFrame.position.set(-2.55, 2.2, -2.95);
+    const winPaneColor = isNight ? "#FEF08A" : isDusk ? "#FDBA74" : "#93C5FD";
+    const winPane = new THREE.Mesh(
+      getBoxGeometry(eng, 1.45, 1.15, 0.06),
+      getMaterial(eng, winPaneColor, 0.22, 0.1, winPaneColor, isNight ? 0.95 : 0.45)
+    );
+    winPane.position.set(-2.55, 2.2, -2.89);
+    const winSill = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, 1.9, 0.12, 0.28, 0.02),
+      getMaterial(eng, "#D9A97E", 0.75, 0.03)
+    );
+    winSill.position.set(-2.55, 1.44, -2.86);
+    g.add(winFrame, winPane, winSill);
+
+    // Warm wall sconce lamp right beside the door
+    const sconceBase = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, 0.24, 0.34, 0.16, 0.02),
+      getMaterial(eng, "#3A2418", 0.5, 0.4)
+    );
+    sconceBase.position.set(1.38, 2.25, -2.9);
+    const sconceBulb = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, 0.2, 0.22, 0.2, 0.8),
+      getMaterial(eng, "#FEF3C7", 0.2, 0.05, "#FDE047", isNight || isDusk ? 1.8 : 0.35)
+    );
+    sconceBulb.position.set(1.38, 2.25, -2.74);
+    g.add(sconceBase, sconceBulb);
+
+    // Sloping porch canopy / awning framing the top of the frame warmly
+    const awning = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, 13.0, 0.38, 2.6, 0.05),
+      getMaterial(eng, isNight ? "#5B3126" : "#DC6B4A", 0.78, 0.04)
+    );
+    awning.position.set(0, 4.15, -2.1);
+    awning.rotation.x = 0.22;
+    g.add(awning);
+
+    // Two cozy porch columns supporting the awning
+    const pillarMat = getMaterial(eng, isNight ? "#475569" : "#FFFFFF", 0.72, 0.04);
+    [-3.75, 3.75].forEach((px) => {
+      const pillar = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.38, 4.1, 0.38, 0.03), pillarMat);
+      pillar.position.set(px, 2.05, -0.95);
+      pillar.receiveShadow = true;
+      const plinth = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.52, 0.55, 0.52, 0.03), trimMat);
+      plinth.position.set(px, 0.275, -0.95);
+      g.add(pillar, plinth);
+    });
+
+    // Potted green plants flanking the porch doorway
+    [-1.75, 2.25].forEach((px) => {
+      const pot = new THREE.Mesh(
+        getCylinderGeometry(eng, 0.32, 0.23, 0.48, 12),
+        getMaterial(eng, "#C26D4A", 0.85, 0.02)
+      );
+      pot.position.set(px, 0.24, -2.35);
+      const bush1 = new THREE.Mesh(
+        getRoundedPillowGeometry(eng, 0.62, 0.55, 0.58, 0.85),
+        getMaterial(eng, isNight ? "#1E4D37" : "#4ADE80", 0.8, 0.02)
+      );
+      bush1.position.set(px, 0.68, -2.35);
+      const bush2 = new THREE.Mesh(
+        getRoundedPillowGeometry(eng, 0.42, 0.4, 0.4, 0.85),
+        getMaterial(eng, isNight ? "#166534" : "#22C55E", 0.8, 0.02)
+      );
+      bush2.position.set(px + 0.14, 0.98, -2.3);
+      g.add(pot, bush1, bush2);
+    });
+
+    // Cute neat parcel boxes sitting off to the right side of the porch (subtle storytelling prop!)
+    const box1 = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, 0.56, 0.42, 0.48, 0.03),
+      getMaterial(eng, "#D4A373", 0.88, 0.02)
+    );
+    box1.position.set(2.95, 0.21, -2.15);
+    box1.rotation.y = -0.22;
+    const tape1 = new THREE.Mesh(
+      getBoxGeometry(eng, 0.58, 0.06, 0.1),
+      getMaterial(eng, "#FEF08A", 0.6, 0.02)
+    );
+    tape1.position.set(2.95, 0.43, -2.15);
+    tape1.rotation.y = -0.22;
+    const mailBox = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, 0.46, 0.34, 0.22, 0.025),
+      getMaterial(eng, "#3B82F6", 0.62, 0.18)
+    );
+    mailBox.position.set(2.35, 1.85, -2.92);
+    g.add(box1, tape1, mailBox);
+
+    return g;
+  }
+
   if (env === "studio") {
     const floorTex = getTileFloorTexture(eng, "#0F172A", "#1E293B", 10, 10, "tile");
     const studioFloorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.35, metalness: 0.15 });
@@ -2450,7 +2623,14 @@ function getSceneText(sc: SceneItem): string {
 }
 
 function detectExplicitEnvironment(text: string): BlockyEnvId | null {
-  // Match only strong physical setting phrases so casual dialogue words never teleport characters indoor <-> outdoor
+  // Prioritize front terrace / porch for COD, parcel delivery, courier, and front-of-house stories!
+  if (
+    /\b(paket|cod|kurir|kardus|antar paket|terima paket|ongkir|resi|checkout|depan rumah|teras|teras rumah|pagar|bel rumah|ketok pintu|halaman rumah|kotak surat)\b/.test(
+      text
+    )
+  ) {
+    return "teras";
+  }
   if (/\b(di|ke|dalam)\s+(kamar|kamar tidur|kamarnya|tempat tidur)\b|\b(kasur|selimut|bantal|bangun tidur|tiduran di kasur)\b/.test(text)) {
     return "kamar";
   }
@@ -2460,7 +2640,7 @@ function detectExplicitEnvironment(text: string): BlockyEnvId | null {
   if (/\b(di|ke|dalam)\s+(kantor|kantornya|kelas|kampus|ruang rapat|ruang kerja)\b|\b(meja kerja|lembur di kantor|rapat kantor|deadline kantor)\b/.test(text)) {
     return "kantor";
   }
-  if (/\b(di|ke)\s+(jalan|jalanan|luar rumah|teras|halaman|gang|pasar|taman|sekolah|halte)\b|\b(naik motor|di luar|pinggir jalan|di jalan|jalan kaki ke)\b/.test(text)) {
+  if (/\b(di|ke)\s+(jalan|jalanan|gang|pasar|taman|sekolah|halte|trotoar)\b|\b(naik motor di jalan|pinggir jalan|di jalan raya|jalan kaki ke)\b/.test(text)) {
     return "jalan";
   }
   if (/\b(di|ke|dalam)\s+(rumah|ruang tamu|ruangan|ruang tengah|kos|kost|kontrakan)\b|\b(sofa|televisi|karpet|ruang tamu)\b/.test(text)) {
@@ -2475,24 +2655,13 @@ function resolveConsistentEnvironment(
   currentScene: SceneItem,
   explicitRawEnv: string
 ): BlockyEnvId {
-  if (
-    explicitRawEnv === "kamar" ||
-    explicitRawEnv === "dapur" ||
-    explicitRawEnv === "jalan" ||
-    explicitRawEnv === "kantor" ||
-    explicitRawEnv === "studio" ||
-    explicitRawEnv === "ruang_tamu"
-  ) {
-    return explicitRawEnv as BlockyEnvId;
-  }
+  const validEnvs: BlockyEnvId[] = ["ruang_tamu", "teras", "kamar", "dapur", "jalan", "kantor", "studio"];
+  const isValidExplicit = validEnvs.includes(explicitRawEnv as BlockyEnvId);
 
-  if (!allScenes || allScenes.length === 0) {
-    return detectExplicitEnvironment(getSceneText(currentScene)) || "ruang_tamu";
-  }
-
-  // Pick the story's anchor environment from strong mentions across the whole script (default: ruang_tamu)
+  // Build story-level counts across all scenes so the whole video shares a logical primary setting
   const counts: Record<BlockyEnvId, number> = {
     ruang_tamu: 0,
+    teras: 0,
     kamar: 0,
     dapur: 0,
     jalan: 0,
@@ -2500,22 +2669,46 @@ function resolveConsistentEnvironment(
     studio: 0,
   };
   let firstExplicit: BlockyEnvId | null = null;
-  for (let i = 0; i < allScenes.length; i++) {
-    const det = detectExplicitEnvironment(getSceneText(allScenes[i]));
+  if (allScenes && allScenes.length > 0) {
+    for (let i = 0; i < allScenes.length; i++) {
+      const det = detectExplicitEnvironment(getSceneText(allScenes[i]));
+      if (det) {
+        counts[det] += 1;
+        if (!firstExplicit) firstExplicit = det;
+      }
+    }
+  } else {
+    const det = detectExplicitEnvironment(getSceneText(currentScene));
     if (det) {
-      counts[det] += 1;
-      if (!firstExplicit) firstExplicit = det;
+      counts[det] = 1;
+      firstExplicit = det;
     }
   }
 
   let anchor: BlockyEnvId = firstExplicit || "ruang_tamu";
   let bestCount = firstExplicit ? counts[firstExplicit] : 0;
-  (["ruang_tamu", "kamar", "dapur", "jalan", "kantor", "studio"] as BlockyEnvId[]).forEach((k) => {
+  validEnvs.forEach((k) => {
     if (counts[k] > bestCount) {
       bestCount = counts[k];
       anchor = k;
     }
   });
+
+  // Even if AI @advanced code passed "jalan", upgrade automatically to "teras" when the story is about packages/COD/front porch
+  if (isValidExplicit) {
+    if (explicitRawEnv === "jalan" && counts.teras > 0) {
+      return "teras";
+    }
+    // Also prevent random AI "studio" flash inside a home/terrace story
+    if (explicitRawEnv === "studio" && anchor !== "studio" && bestCount > 0) {
+      return anchor;
+    }
+    return explicitRawEnv as BlockyEnvId;
+  }
+
+  if (!allScenes || allScenes.length === 0) {
+    return firstExplicit || "ruang_tamu";
+  }
 
   // Walk forward with carryover: only switch when a scene explicitly names a new physical setting
   let activeEnv: BlockyEnvId = anchor;
@@ -2528,13 +2721,17 @@ function resolveConsistentEnvironment(
 }
 
 function detectExplicitMood(text: string): Exclude<BlockyMoodId, "paper"> | null {
-  if (/\b(horor|hantu|setan|listrik mati|seram|misteri gelap)\b/.test(text)) return "dark";
-  if (/\b(hutan angker|angker|kabut|berhantu)\b/.test(text)) return "eerie";
-  if (/\b(malam hari|tengah malam|jam \d{1,2} malam|begadang|larut malam)\b/.test(text)) return "night";
-  if (/\b(magrib|maghrib|petang)\b/.test(text)) return "dusk";
-  if (/\b(sore hari|senja|matahari terbenam)\b/.test(text)) return "golden";
-  if (/\b(hujan deras|mendung|gerimis|badai)\b/.test(text)) return "overcast";
-  if (/\b(mimpi|bermimpi|khayalan|bayangan masa lalu)\b/.test(text)) return "dream";
+  // Ignore past-tense references like "semalam", "sampai tengah malam", "kemarin malam" so dialogue doesn't turn daytime black!
+  const cleaned = text
+    .replace(/\b(semalam|kemarin malam|tadi malam|sampai tengah malam|hingga tengah malam|tiap malam|setiap malam|nanti malam)\b/g, " ")
+    .replace(/\s+/g, " ");
+  if (/\b(horor|hantu|setan|listrik mati|seram|misteri gelap)\b/.test(cleaned)) return "dark";
+  if (/\b(hutan angker|angker|kabut tebal|berhantu)\b/.test(cleaned)) return "eerie";
+  if (/\b(malam hari ini|suasana malam|gelap gulita|larut malam di luar)\b/.test(cleaned)) return "night";
+  if (/\b(saat magrib|menjelang magrib|petang hari)\b/.test(cleaned)) return "dusk";
+  if (/\b(sore hari ini|matahari terbenam|langit senja)\b/.test(cleaned)) return "golden";
+  if (/\b(hujan deras turun|cuaca mendung|sedang gerimis|badai besar)\b/.test(cleaned)) return "overcast";
+  if (/\b(sedang bermimpi|alam mimpi|dunia khayalan)\b/.test(cleaned)) return "dream";
   return null;
 }
 
@@ -2548,15 +2745,22 @@ function resolveConsistentMood(
   const explicitMoods: BlockyMoodId[] = [
     "day", "interior", "golden", "overcast", "dream", "dusk", "night", "dark", "eerie", "paper",
   ];
-  if (rawMood !== "auto" && explicitMoods.includes(rawMood as BlockyMoodId)) {
-    return resolveMoodConfig(rawMood).id;
-  }
+  const defaultMood: Exclude<BlockyMoodId, "paper"> =
+    environment === "jalan" || environment === "teras" ? "day" : "interior";
 
-  const defaultMood: Exclude<BlockyMoodId, "paper"> = environment === "jalan" ? "day" : "interior";
+  // Ignore erratic per-scene AI mood flashes (day -> golden -> night -> day) unless the story truly shifts time!
   if (!allScenes || allScenes.length === 0) {
+    if (rawMood !== "auto" && explicitMoods.includes(rawMood as BlockyMoodId)) {
+      const detCur = detectExplicitMood(getSceneText(currentScene));
+      if (rawMood === "night" || rawMood === "dark" || rawMood === "golden" || rawMood === "dusk") {
+        return detCur || defaultMood;
+      }
+      return resolveMoodConfig(rawMood).id;
+    }
     return detectExplicitMood(getSceneText(currentScene)) || defaultMood;
   }
 
+  // Pick anchor mood from explicit sceneMoods across the whole story (if consistently set) or defaultMood
   let activeMood: Exclude<BlockyMoodId, "paper"> = defaultMood;
   const targetIdx = Math.min(Math.max(0, sceneIndex), allScenes.length - 1);
   for (let i = 0; i <= targetIdx; i++) {
@@ -2583,7 +2787,7 @@ function inferFromScene(
   const rawEnv = String(director?.environment || "").toLowerCase();
   const environment = resolveConsistentEnvironment(allScenes, sceneIndex, scene, rawEnv);
 
-  // 2. Resolve Mood consistently across scenes (no random every-4th-scene golden flip!)
+  // 2. Resolve Mood consistently across scenes (prevents erratic day -> golden -> night -> day flashing!)
   const rawMood = String(director?.mood || scene.sceneMood || "auto").toLowerCase();
   const mood = resolveConsistentMood(allScenes, sceneIndex, scene, environment, rawMood);
 
@@ -2771,26 +2975,65 @@ function inferFromScene(
 
     // Stage spacing cleanly for 1, 2, or 3 sitcom actors (portrait-aware so nobody gets cropped!)
     if (cast.length === 2) {
-      const gap = isPortrait ? 0.62 : 0.88;
+      const gap = isPortrait ? 0.68 : 0.90;
       cast[0].x = -gap;
-      cast[0].z = isPortrait ? 0.16 : 0.22;
-      cast[0].rotY = isPortrait ? 0.44 : 0.52;
+      cast[0].z = isPortrait ? 0.14 : 0.18;
+      cast[0].rotY = isPortrait ? 0.50 : 0.56;
       cast[1].x = gap;
-      cast[1].z = 0.06;
-      cast[1].rotY = isPortrait ? -0.44 : -0.52;
+      cast[1].z = 0.08;
+      cast[1].rotY = isPortrait ? -0.50 : -0.56;
     } else if (cast.length >= 3) {
-      const spread = isPortrait ? 0.92 : 1.28;
+      const spread = isPortrait ? 1.02 : 1.34;
       cast[0].x = -spread;
-      cast[0].z = 0.18;
-      cast[0].rotY = isPortrait ? 0.48 : 0.55;
+      cast[0].z = 0.16;
+      cast[0].rotY = isPortrait ? 0.54 : 0.58;
       cast[1].x = 0;
-      cast[1].z = -0.34;
+      cast[1].z = -0.36;
       cast[1].rotY = 0;
       cast[2].x = spread;
-      cast[2].z = 0.18;
-      cast[2].rotY = isPortrait ? -0.48 : -0.55;
+      cast[2].z = 0.16;
+      cast[2].rotY = isPortrait ? -0.54 : -0.58;
     }
     actors = cast;
+  }
+
+  // Enforce clean non-overlapping separation AND conversational facing-each-other rotY for ALL 2+ actor scenes
+  // (including AI @advanced director.actors where actors sometimes overlap or face the same side!)
+  if (actors.length === 2) {
+    const minSep = isPortrait ? 1.34 : 1.62;
+    const ax0 = Number.isFinite(actors[0].x) ? Number(actors[0].x) : -minSep * 0.5;
+    const ax1 = Number.isFinite(actors[1].x) ? Number(actors[1].x) : minSep * 0.5;
+    const leftIdx = ax0 <= ax1 ? 0 : 1;
+    const rightIdx = leftIdx === 0 ? 1 : 0;
+    const mid = (ax0 + ax1) * 0.5;
+    const halfGap = Math.max(minSep * 0.5, Math.abs(ax1 - ax0) * 0.5);
+    actors[leftIdx].x = mid - halfGap;
+    actors[rightIdx].x = mid + halfGap;
+    // Keep Z close so shadows don't drape across partner's face
+    actors[leftIdx].z = 0.12;
+    actors[rightIdx].z = 0.08;
+    // Force crisp 3/4 facing-each-other angles (+rotY = look right toward partner, -rotY = look left toward partner)
+    actors[leftIdx].rotY = isPortrait ? 0.50 : 0.56;
+    actors[rightIdx].rotY = isPortrait ? -0.50 : -0.56;
+  } else if (actors.length >= 3) {
+    const spread = isPortrait ? 1.04 : 1.38;
+    const order = [0, 1, 2].sort(
+      (i, j) => (Number(actors[i].x) || 0) - (Number(actors[j].x) || 0)
+    );
+    actors[order[0]].x = -spread;
+    actors[order[0]].z = 0.16;
+    actors[order[0]].rotY = isPortrait ? 0.54 : 0.58;
+    actors[order[1]].x = 0;
+    actors[order[1]].z = -0.38;
+    actors[order[1]].rotY =
+      (director?.speakingActorIndex ?? autoSpeakingIdx) === order[0]
+        ? -0.22
+        : (director?.speakingActorIndex ?? autoSpeakingIdx) === order[2]
+          ? 0.22
+          : 0;
+    actors[order[2]].x = spread;
+    actors[order[2]].z = 0.16;
+    actors[order[2]].rotY = isPortrait ? -0.54 : -0.58;
   }
 
   // 5. Camera framing (prefer wide/full/medium so the background diorama is always clearly visible!)
@@ -2958,14 +3201,19 @@ export function renderBlocky3dFrame(
         actorSpec.action === "marah" ||
         actorSpec.expression === "bicara");
     const mouthOpen = isSpeaking ? Math.abs(Math.sin(globalTime * 14.5 + idx)) * 0.9 : 0;
+    const avgGroupX =
+      actors.length > 0
+        ? actors.reduce((sum, a) => sum + (a.x ?? 0), 0) / actors.length
+        : 0;
+    const ax = actorSpec.x ?? 0;
     const gazeX =
       actors.length > 1
-        ? idx === 0
-          ? 0.35
-          : idx === actors.length - 1
-            ? -0.35
-            : Math.sin(globalTime * 1.4 + idx) * 0.25
-        : Math.sin(globalTime * 1.3 + idx) * 0.25;
+        ? ax < avgGroupX - 0.15
+          ? 0.40
+          : ax > avgGroupX + 0.15
+            ? -0.40
+            : Math.sin(globalTime * 1.4 + idx) * 0.2
+        : Math.sin(globalTime * 1.3 + idx) * 0.2;
 
     const rig = buildBlockyActor(eng, actorSpec, idx, mouthOpen, blinkAmt, gazeX);
     rig.root.position.set(actorSpec.x ?? 0, 0, actorSpec.z ?? 0);

@@ -65,6 +65,10 @@ const FAST_ID_FUNCTION_WORDS = new Set([
   "aja", "juga", "jg", "dari", "dr", "se", "ku", "mu", "dah", "udah",
 ]);
 
+const EXPRESSIVE_INTERJECTIONS = new Set([
+  "loh", "eh", "astaga", "waduh", "duh", "yah", "wah", "hehe", "haha", "nah", "oh", "hah", "aduh", "et", "ee", "eee", "mmm",
+]);
+
 function countIndonesianSyllables(rawWord: string): number {
   const w = rawWord.toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]/gi, "");
   if (!w) return 1;
@@ -83,8 +87,35 @@ function countIndonesianSyllables(rawWord: string): number {
   // Rapid casual Indonesian function words are spoken ~28% faster than content words
   if (FAST_ID_FUNCTION_WORDS.has(w)) {
     score = Math.max(0.55, score * 0.72);
+  } else if (EXPRESSIVE_INTERJECTIONS.has(w)) {
+    // Expressive spoken openers ("Loh,", "Astaga,", "Hehe,") are often stretched in dialogue
+    score = Math.max(score, 1.85);
   }
   return score;
+}
+
+/**
+ * Estimates relative spoken duration of an Indonesian line for accurate multi-scene
+ * audio splitting (accounts for syllables, numbers, acronyms like COD/HP, fast words, and punctuation pauses).
+ */
+export function estimateIndonesianSpeechWeight(text: string): number {
+  const clean = (text || "")
+    .replace(/\((?:mendesah|tertawa|berbisik|sedih|batuk|marah|ngos-ngosan|jeda)\)/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!clean) return 3;
+  const tokens = clean.split(/\s+/).filter(Boolean);
+  let total = 0;
+  for (const tok of tokens) {
+    const rawAlpha = tok.replace(/[^A-Za-z]/g, "");
+    // All-caps acronyms ("COD", "HP", "KTP", "ATM") are spelled letter-by-letter!
+    const isAcronym = rawAlpha.length >= 2 && rawAlpha.length <= 5 && rawAlpha === rawAlpha.toUpperCase();
+    let w = isAcronym ? rawAlpha.length * 1.15 : countIndonesianSyllables(tok);
+    if (/[,;:]/.test(tok)) w += 0.9;
+    else if (/[.!?]/.test(tok)) w += 1.45;
+    total += w;
+  }
+  return Math.max(2.5, total);
 }
 
 /**
@@ -134,8 +165,8 @@ export function alignWordTimingsToAudioBuffer(
   if (p95 < 0.004) {
     return { durationSec: exactDur, wordTimings: baseTimings };
   }
-  const thresh = Math.max(p15 * 1.9, p15 + (p95 - p15) * 0.085);
-  const tailThresh = Math.max(p15 * 2.4, p15 + (p95 - p15) * 0.14);
+  const thresh = Math.max(p15 * 2.1, p15 + (p95 - p15) * 0.105);
+  const tailThresh = Math.max(p15 * 2.6, p15 + (p95 - p15) * 0.155);
 
   // Raw binary speech mask (1 = speech, 0 = silence)
   const active = new Uint8Array(frameCount);
@@ -216,7 +247,7 @@ export function alignWordTimingsToAudioBuffer(
     wordEndSpeechPos[i] = (accW / totalWeight) * totalSpeechFrames;
   }
 
-  // Anchor punctuation word ends to nearby real pauses (monotonically, within ±450ms of speech time)
+  // Anchor punctuation word ends to nearby real pauses (monotonically, within ±650ms of speech time)
   const usedValleys = new Set<number>();
   let lastAnchorSpeech = 0;
   const anchors: { wordIdx: number; speechPos: number }[] = [];
@@ -224,15 +255,16 @@ export function alignWordTimingsToAudioBuffer(
     if (!/[,;:—–.!?]/.test(baseTimings[i].text)) continue;
     const est = wordEndSpeechPos[i];
     let bestVIdx = -1;
-    let bestDist = 45; // ±45 frames (~450ms) of speech time
+    let bestDist = 65; // ±65 frames (~650ms) of speech time
     for (let v = 0; v < pauseValleys.length; v++) {
       if (usedValleys.has(v)) continue;
       const pv = pauseValleys[v];
-      if (pv.speechPos <= lastAnchorSpeech + 12) continue;
+      if (pv.speechPos <= lastAnchorSpeech + 10) continue;
       const d = Math.abs(pv.speechPos - est);
-      // Slightly prefer longer pauses for full-stop sentences
-      const score = /[.!?]/.test(baseTimings[i].text) ? d - Math.min(12, pv.len * 0.25) : d;
-      if (d <= 45 && score < bestDist) {
+      // Prefer longer pauses for sentence endings & mid-scene clause breaks so middle words snap accurately!
+      const lenBonus = Math.min(20, pv.len * 0.45);
+      const score = /[.!?]/.test(baseTimings[i].text) ? d - lenBonus : d - lenBonus * 0.55;
+      if (d <= 65 && score < bestDist) {
         bestDist = score;
         bestVIdx = v;
       }
@@ -357,33 +389,58 @@ export function findSilenceCutSec(
   const safeMax = Math.min(buffer.duration - 0.1, maxSec);
   if (safeMax <= safeMin) return approxSec;
 
-  const searchStart = Math.max(safeMin, approxSec - 0.85);
-  const searchEnd = Math.min(safeMax, approxSec + 0.85);
+  const searchRadius = 1.25;
+  const searchStart = Math.max(safeMin, approxSec - searchRadius);
+  const searchEnd = Math.min(safeMax, approxSec + searchRadius);
   const sampleRate = buffer.sampleRate;
   const channel = buffer.getChannelData(0);
-  const winSamples = Math.max(1, Math.floor(sampleRate * 0.06));
-  const stepSamples = Math.max(1, Math.floor(sampleRate * 0.03));
-
-  let bestSec = Math.min(safeMax, Math.max(safeMin, approxSec));
-  let bestEnergy = Number.POSITIVE_INFINITY;
+  const stepSec = 0.02;
+  const winSamples = Math.max(1, Math.floor(sampleRate * 0.04));
+  const stepSamples = Math.max(1, Math.floor(sampleRate * stepSec));
 
   const startIdx = Math.floor(searchStart * sampleRate);
-  const endIdx = Math.floor(searchEnd * sampleRate);
-
+  const endIdx = Math.min(channel.length, Math.floor(searchEnd * sampleRate));
+  const frames: number[] = [];
   for (let idx = startIdx; idx + winSamples <= endIdx; idx += stepSamples) {
     let sumSq = 0;
     for (let j = 0; j < winSamples; j++) {
       const s = channel[idx + j] ?? 0;
       sumSq += s * s;
     }
-    const energy = sumSq / winSamples;
-    if (energy < bestEnergy) {
-      bestEnergy = energy;
-      bestSec = (idx + winSamples * 0.5) / sampleRate;
+    frames.push(Math.sqrt(sumSq / winSamples));
+  }
+  if (frames.length === 0) return Math.min(safeMax, Math.max(safeMin, approxSec));
+
+  const sorted = [...frames].sort((a, b) => a - b);
+  const p15 = sorted[Math.floor(sorted.length * 0.15)] ?? 0;
+  const p90 = sorted[Math.floor(sorted.length * 0.9)] ?? 0.05;
+  const quietThresh = p15 + (p90 - p15) * 0.18;
+
+  // Score real inter-sentence silence valleys by width (duration), depth (quietness), and proximity to approxSec
+  let bestSec = Math.min(safeMax, Math.max(safeMin, approxSec));
+  let bestScore = -Infinity;
+  let runStart = -1;
+  for (let f = 0; f <= frames.length; f++) {
+    const isQuiet = f < frames.length && frames[f] <= quietThresh;
+    if (isQuiet) {
+      if (runStart < 0) runStart = f;
+    } else if (runStart >= 0) {
+      const runLen = f - runStart;
+      // Pick the midpoint of the silence valley (prevents cutting off trailing consonants or leading next-scene words!)
+      const midFrame = runStart + Math.floor(runLen * 0.5);
+      const sec = searchStart + midFrame * stepSec;
+      const distPenalty = (Math.abs(sec - approxSec) / searchRadius) * 0.55;
+      const widthBonus = Math.min(1.4, runLen * stepSec * 2.2);
+      const score = widthBonus - distPenalty;
+      if (score > bestScore) {
+        bestScore = score;
+        bestSec = sec;
+      }
+      runStart = -1;
     }
   }
 
-  return bestSec;
+  return Math.min(safeMax, Math.max(safeMin, bestSec));
 }
 
 export interface AudioSegmentRange {

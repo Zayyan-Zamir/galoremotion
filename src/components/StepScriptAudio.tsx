@@ -43,8 +43,8 @@ import {
   base64ToBlob,
   decodeMediaBlobToAudioBuffer,
   encodeCloneReferenceWavDataUrl,
+  estimateIndonesianSpeechWeight,
   findSilenceCutSec,
-  getAudioDurationSec,
   sliceAudioBufferToWavDataUrl,
 } from "../engine/audioEngine";
 import { CHARACTER_POSES } from "../engine/characterRenderer";
@@ -1262,10 +1262,7 @@ ${humanized}
         const audioBuffer = await decodeMediaBlobToAudioBuffer(audioBlob);
         const totalSecAudio = Math.max(1, audioBuffer.duration);
 
-        const weights = chunk.map((sc) => {
-          const words = sc.narasi.trim().split(/\s+/).filter(Boolean).length;
-          return Math.max(3, words);
-        });
+        const weights = chunk.map((sc) => estimateIndonesianSpeechWeight(sc.narasi || sc.headline || ""));
         const totalWeight = weights.reduce((a, b) => a + b, 0);
 
         let cursor = 0;
@@ -1360,11 +1357,8 @@ ${humanized}
       return;
     }
 
-    // Split proportionally across all scenes based on word count
-    const weights = project.scenes.map((sc) => {
-      const wordCount = sc.narasi.trim().split(/\s+/).filter(Boolean).length;
-      return Math.max(3, wordCount || Math.round(sc.durationSec * 2) || 6);
-    });
+    // Split proportionally across all scenes based on Indonesian syllable + pause weight, snapped to real silence valleys
+    const weights = project.scenes.map((sc) => estimateIndonesianSpeechWeight(sc.narasi || sc.headline || ""));
     const totalWeight = weights.reduce((a, b) => a + b, 0);
 
     let cursor = 0;
@@ -1372,7 +1366,11 @@ ${humanized}
     for (let i = 0; i < project.scenes.length; i++) {
       const share = (weights[i] / totalWeight) * totalAudioSec;
       const start = cursor;
-      const end = i === project.scenes.length - 1 ? totalAudioSec : Math.min(totalAudioSec, cursor + share);
+      const rawEnd = cursor + share;
+      const end =
+        i === project.scenes.length - 1
+          ? totalAudioSec
+          : findSilenceCutSec(buffer, rawEnd, start + 0.8, totalAudioSec - 0.6);
       cursor = end;
 
       const { dataUrl } = await sliceAudioBufferToWavDataUrl(buffer, start, end);
@@ -1534,11 +1532,15 @@ ${humanized}
         const reader = new FileReader();
         reader.onload = async () => {
           if (typeof reader.result === "string") {
-            const dur = await getAudioDurationSec(reader.result);
+            const aligned = await analyzeAudioAndComputeWordTimings({
+              ...scene,
+              audioDataUrl: reader.result,
+            });
             updateScene(scene.id, {
               audioDataUrl: reader.result,
               audioSource: "mic",
-              durationSec: Math.max(2.5, Math.round((dur + 0.3) * 10) / 10),
+              durationSec: aligned.durationSec,
+              wordTimings: aligned.wordTimings,
             });
           }
         };
