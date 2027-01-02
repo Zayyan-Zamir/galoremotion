@@ -749,12 +749,12 @@ export const BUILTIN_CHARACTERS: CharacterPreset[] = [
   {
     id: "blocky_3d_cowok_santai",
     name: "Raka (3D Blocky)",
-    description: "karakter 3D ala komedi harian, kaos kasual teal, jeans & sneakers",
+    description: "karakter 3D hoodie abu-abu quilted bergaris merah, celana pendek hitam, sandal navy strap putih & rambut jambul kotak (© ZAV)",
     archetype: "cowok_biasa",
-    primaryColor: "#0EA5E9",
-    secondaryColor: "#1E293B",
-    skinColor: "#F3C6A5",
-    hairOrHeadwearColor: "#1E1B18",
+    primaryColor: "#8F9199",
+    secondaryColor: "#26211F",
+    skinColor: "#EAA35A",
+    hairOrHeadwearColor: "#2B241F",
     renderStyle: "3d_blocky",
   },
   {

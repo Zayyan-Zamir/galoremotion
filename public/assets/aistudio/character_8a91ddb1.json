@@ -1,0 +1,849 @@
+{
+ "_watermark": "© ZAV | Kacaurus Final | Watermark ini wajib tetap ada",
+ "_credit": ["ZIP ini dibuat oleh Zulky Al Viero (ZAV)", "TikTok Resmi ZAV: https://www.tiktok.com/@zulky.alviero?_r=1&_t=ZS-9CcNc5bGGAh", "Instagram Resmi ZAV: https://www.instagram.com/kyazrril?cnvx=bzZ2MWlnYXoxNGs3", "Saluran WhatsApp: https://whatsapp.com/channel/0029VbE8oAmHVvTczOQvL03F"],
+ "id": "char-01",
+ "display_name": "Raka",
+ "image_file": "sheet.jpg",
+ "sheet_views": [
+  "front",
+  "left",
+  "right",
+  "back",
+  "detail close-ups"
+ ],
+ "locked": true,
+ "role_and_voice": "Main point-of-view character. Expressive, sensible, easily annoyed by overconfidence.",
+ "proportions": {
+  "unit": "1.0 = head block height",
+  "head": 1.0,
+  "hair_block_above_head": 0.15,
+  "torso_height": 1.2,
+  "arm_upper": 0.4,
+  "arm_lower": 0.43,
+  "legs": 0.62,
+  "total_height": 3.0,
+  "head_to_body_ratio": "about 1 : 2, chibi",
+  "scale_against_char-01": 1,
+  "height_metres_in_engine": 1.5
+ },
+ "silhouette": "Flat-top square hair with a jagged blocky fringe, three tiny tufts on top, puffy hoodie wider than the head",
+ "silhouette_markers_never_change": [
+  "jagged block fringe",
+  "three small tufts on top",
+  "puffy grey hoodie with quilt lines",
+  "one vertical red stripe on the chest",
+  "round-hex emblem on sleeves and back",
+  "black shorts",
+  "navy sandals with white straps"
+ ],
+ "part_list": [
+  {
+   "part": "head",
+   "shape": "rounded box, slightly narrower chin",
+   "relative_size": [
+    0.92,
+    1.0,
+    0.84
+   ],
+   "position": "directly on the torso, almost no neck"
+  },
+  {
+   "part": "ears",
+   "shape": "small flattened ovals",
+   "relative_size": [
+    0.13,
+    0.28,
+    0.2
+   ],
+   "position": "low on both sides"
+  },
+  {
+   "part": "hair_block_1",
+   "shape": "rounded box",
+   "relative_size": [
+    1.05,
+    0.34,
+    0.96
+   ],
+   "center_offset_from_chin": [
+    0.0,
+    0.88,
+    0.0
+   ],
+   "rotation_deg": [
+    0,
+    0,
+    0
+   ],
+   "mirrored": false
+  },
+  {
+   "part": "hair_block_2",
+   "shape": "rounded box",
+   "relative_size": [
+    1.04,
+    0.72,
+    0.3
+   ],
+   "center_offset_from_chin": [
+    0.0,
+    0.66,
+    -0.35
+   ],
+   "rotation_deg": [
+    0,
+    0,
+    0
+   ],
+   "mirrored": false
+  },
+  {
+   "part": "hair_block_3",
+   "shape": "rounded box",
+   "relative_size": [
+    0.1,
+    0.34,
+    0.62
+   ],
+   "center_offset_from_chin": [
+    0.49,
+    0.65,
+    -0.12
+   ],
+   "rotation_deg": [
+    0,
+    0,
+    0
+   ],
+   "mirrored": true
+  },
+  {
+   "part": "hair_block_4",
+   "shape": "rounded box",
+   "relative_size": [
+    0.23,
+    0.2,
+    0.15
+   ],
+   "center_offset_from_chin": [
+    -0.4,
+    0.66,
+    0.41
+   ],
+   "rotation_deg": [
+    0,
+    0,
+    9
+   ],
+   "mirrored": false
+  },
+  {
+   "part": "hair_block_5",
+   "shape": "rounded box",
+   "relative_size": [
+    0.21,
+    0.2,
+    0.15
+   ],
+   "center_offset_from_chin": [
+    -0.23,
+    0.7,
+    0.41
+   ],
+   "rotation_deg": [
+    0,
+    0,
+    -9
+   ],
+   "mirrored": false
+  },
+  {
+   "part": "hair_block_6",
+   "shape": "rounded box",
+   "relative_size": [
+    0.24,
+    0.2,
+    0.15
+   ],
+   "center_offset_from_chin": [
+    -0.06,
+    0.67,
+    0.41
+   ],
+   "rotation_deg": [
+    0,
+    0,
+    9
+   ],
+   "mirrored": false
+  },
+  {
+   "part": "hair_block_7",
+   "shape": "rounded box",
+   "relative_size": [
+    0.22,
+    0.2,
+    0.15
+   ],
+   "center_offset_from_chin": [
+    0.12,
+    0.71,
+    0.41
+   ],
+   "rotation_deg": [
+    0,
+    0,
+    -9
+   ],
+   "mirrored": false
+  },
+  {
+   "part": "hair_block_8",
+   "shape": "rounded box",
+   "relative_size": [
+    0.19,
+    0.2,
+    0.15
+   ],
+   "center_offset_from_chin": [
+    0.27,
+    0.64,
+    0.41
+   ],
+   "rotation_deg": [
+    0,
+    0,
+    9
+   ],
+   "mirrored": false
+  },
+  {
+   "part": "hair_block_9",
+   "shape": "rounded box",
+   "relative_size": [
+    0.22,
+    0.2,
+    0.15
+   ],
+   "center_offset_from_chin": [
+    0.42,
+    0.7,
+    0.41
+   ],
+   "rotation_deg": [
+    0,
+    0,
+    -9
+   ],
+   "mirrored": false
+  },
+  {
+   "part": "hair_block_10",
+   "shape": "rounded box",
+   "relative_size": [
+    0.17,
+    0.14,
+    0.15
+   ],
+   "center_offset_from_chin": [
+    -0.02,
+    1.08,
+    0.0
+   ],
+   "rotation_deg": [
+    6,
+    0,
+    17
+   ],
+   "mirrored": false
+  },
+  {
+   "part": "hair_block_11",
+   "shape": "rounded box",
+   "relative_size": [
+    0.17,
+    0.14,
+    0.15
+   ],
+   "center_offset_from_chin": [
+    0.14,
+    1.08,
+    0.04
+   ],
+   "rotation_deg": [
+    6,
+    17,
+    -20
+   ],
+   "mirrored": false
+  },
+  {
+   "part": "hair_block_12",
+   "shape": "rounded box",
+   "relative_size": [
+    0.17,
+    0.14,
+    0.15
+   ],
+   "center_offset_from_chin": [
+    0.04,
+    1.08,
+    -0.12
+   ],
+   "rotation_deg": [
+    6,
+    34,
+    6
+   ],
+   "mirrored": false
+  },
+  {
+   "part": "torso",
+   "shape": "rounded box with soft horizontal quilt rolls",
+   "relative_size": [
+    1.12,
+    1.2,
+    0.84
+   ],
+   "position": "under the head, shoulders taper"
+  },
+  {
+   "part": "upper_arm_block",
+   "shape": "rounded sleeve block",
+   "relative_size": [
+    0.35,
+    0.54,
+    0.36
+   ],
+   "position": "both shoulders"
+  },
+  {
+   "part": "lower_arm_block",
+   "shape": "one skin or sleeve block ending in a soft round fingerless tip, not a perfect sphere",
+   "relative_size": [
+    0.31,
+    0.62,
+    0.3
+   ],
+   "position": "continues the sleeve"
+  },
+  {
+   "part": "bottom",
+   "shape": "short boxy shorts",
+   "relative_size": [
+    0.92,
+    0.4,
+    0.72
+   ],
+   "position": "hips"
+  },
+  {
+   "part": "legs",
+   "shape": "two short blocks",
+   "relative_size": [
+    0.29,
+    0.4,
+    0.31
+   ],
+   "position": "under the shorts"
+  },
+  {
+   "part": "feet",
+   "shape": "bare skin block foot on a thin flat navy sole with one white V strap",
+   "relative_size": [
+    0.4,
+    0.25,
+    0.66
+   ],
+   "position": "ground"
+  }
+ ],
+ "palette_sampled_from_sheet": {
+  "skin": "#e09a5f",
+  "hair": "#2e291d",
+  "top": "#94928e",
+  "top_stripe": "#dd412b",
+  "bottom": "#2e2821",
+  "shoe_sole": "#2e3750",
+  "shoe_strap": "#f1ece2"
+ },
+ "materials": {
+  "skin": "flat matte",
+  "hair": "flat matte near-black block, no strands",
+  "clothes": "flat matte cloth, very low noise, thin drawn seam lines",
+  "outline": "thin warm dark brown"
+ },
+ "face_layout": {
+  "style": "two tall black ovals with white highlights, thin brows, tiny mouth, orange blush",
+  "eye_spacing_from_center": 0.132,
+  "eye_height_from_chin": 0.48,
+  "eye_size": [
+   0.091,
+   0.148
+  ],
+  "mouth": "small, centered, about one eye-height below the eyes",
+  "glasses": "none",
+  "blush": "soft orange ovals under both eyes"
+ },
+ "arms": {
+  "segments": 2,
+  "fingers": false,
+  "separate_hand": false,
+  "tip": "soft round, slightly flattened"
+ },
+ "allowed_expressions": [
+  "neutral",
+  "smile",
+  "happy",
+  "laugh",
+  "shocked",
+  "scared",
+  "doubt",
+  "angry",
+  "worried",
+  "proud",
+  "confident",
+  "panic",
+  "shy",
+  "grumpy",
+  "disgusted",
+  "confused",
+  "stern",
+  "warm",
+  "content",
+  "sad",
+  "cry",
+  "sleepy",
+  "asleep",
+  "curious",
+  "determined",
+  "smug"
+ ],
+ "allowed_poses": [
+  "walk",
+  "run",
+  "turn",
+  "look",
+  "face",
+  "sit",
+  "stand",
+  "point",
+  "reach",
+  "pick",
+  "hold",
+  "put",
+  "give",
+  "swap",
+  "throw",
+  "wave",
+  "cheer",
+  "shrug",
+  "think",
+  "facepalm",
+  "scared",
+  "tremble",
+  "startle",
+  "laugh",
+  "cry",
+  "nod",
+  "shake_head",
+  "look_around",
+  "jump",
+  "hop",
+  "crouch",
+  "hands_on_hips",
+  "clap",
+  "bow",
+  "dance",
+  "flex",
+  "sneak",
+  "push",
+  "pull",
+  "knock",
+  "type",
+  "salute",
+  "shh",
+  "slump",
+  "breathe",
+  "eat",
+  "idle"
+ ],
+ "do": [
+  "keep every silhouette marker readable in every shot",
+  "turn the head toward the camera side when speaking"
+ ],
+ "do_not_change": [
+  "hair or headwear shape",
+  "outfit colors",
+  "accessories",
+  "body proportions",
+  "face layout",
+  "no realistic hands, no fingers, no new outfit unless the user asks",
+  "confident overacting pose used as neutral"
+ ],
+ "engine_build": {
+  "name": "Raka",
+  "scale": 1,
+  "skin": "#eaa35a",
+  "torso": {
+   "shape": "puffy",
+   "w": 0.56,
+   "h": 0.6,
+   "d": 0.42,
+   "color": "#8f9199"
+  },
+  "collar": true,
+  "sleeves": "long",
+  "sleeve_emblem": {
+   "style": "swirl",
+   "color": "#55525c"
+  },
+  "bottoms": {
+   "type": "shorts",
+   "color": "#26211f"
+  },
+  "feet": {
+   "type": "sandals",
+   "sole": "#232a5c",
+   "strap": "#f4efe6"
+  },
+  "hair_color": "#2b241f",
+  "shoulder": 0.24,
+  "face": {
+   "shape": "square",
+   "eye_gap": 75,
+   "eye_y": 258,
+   "eye_w": 26,
+   "eye_h": 42
+  },
+  "face_default": {},
+  "hair": [
+   {
+    "size": [
+     0.525,
+     0.17,
+     0.48
+    ],
+    "r": 0.035,
+    "pos": [
+     0,
+     0.44,
+     0
+    ]
+   },
+   {
+    "size": [
+     0.52,
+     0.36,
+     0.15
+    ],
+    "r": 0.03,
+    "pos": [
+     0,
+     0.33,
+     -0.175
+    ]
+   },
+   {
+    "size": [
+     0.05,
+     0.17,
+     0.31
+    ],
+    "r": 0.018,
+    "pos": [
+     0.243,
+     0.325,
+     -0.06
+    ],
+    "mirror": true
+   },
+   {
+    "size": [
+     0.115,
+     0.1,
+     0.075
+    ],
+    "r": 0.02,
+    "pos": [
+     -0.2,
+     0.329,
+     0.205
+    ],
+    "rot": [
+     0,
+     0,
+     9
+    ],
+    "thin": true
+   },
+   {
+    "size": [
+     0.105,
+     0.1,
+     0.075
+    ],
+    "r": 0.02,
+    "pos": [
+     -0.115,
+     0.349,
+     0.205
+    ],
+    "rot": [
+     0,
+     0,
+     -9
+    ],
+    "thin": true
+   },
+   {
+    "size": [
+     0.12,
+     0.1,
+     0.075
+    ],
+    "r": 0.02,
+    "pos": [
+     -0.03,
+     0.334,
+     0.205
+    ],
+    "rot": [
+     0,
+     0,
+     9
+    ],
+    "thin": true
+   },
+   {
+    "size": [
+     0.11,
+     0.1,
+     0.075
+    ],
+    "r": 0.02,
+    "pos": [
+     0.06,
+     0.354,
+     0.205
+    ],
+    "rot": [
+     0,
+     0,
+     -9
+    ],
+    "thin": true
+   },
+   {
+    "size": [
+     0.095,
+     0.1,
+     0.075
+    ],
+    "r": 0.02,
+    "pos": [
+     0.135,
+     0.32,
+     0.205
+    ],
+    "rot": [
+     0,
+     0,
+     9
+    ],
+    "thin": true
+   },
+   {
+    "size": [
+     0.11,
+     0.1,
+     0.075
+    ],
+    "r": 0.02,
+    "pos": [
+     0.21,
+     0.349,
+     0.205
+    ],
+    "rot": [
+     0,
+     0,
+     -9
+    ],
+    "thin": true
+   },
+   {
+    "size": [
+     0.085,
+     0.07,
+     0.075
+    ],
+    "r": 0.02,
+    "pos": [
+     -0.01,
+     0.54,
+     0
+    ],
+    "rot": [
+     6,
+     0,
+     17
+    ]
+   },
+   {
+    "size": [
+     0.085,
+     0.07,
+     0.075
+    ],
+    "r": 0.02,
+    "pos": [
+     0.07,
+     0.54,
+     0.02
+    ],
+    "rot": [
+     6,
+     17,
+     -20
+    ]
+   },
+   {
+    "size": [
+     0.085,
+     0.07,
+     0.075
+    ],
+    "r": 0.02,
+    "pos": [
+     0.02,
+     0.54,
+     -0.06
+    ],
+    "rot": [
+     6,
+     34,
+     6
+    ]
+   }
+  ],
+  "print": [
+   {
+    "op": "curve",
+    "side": "both",
+    "pts": [
+     60,
+     150,
+     256,
+     166,
+     452,
+     150
+    ]
+   },
+   {
+    "op": "curve",
+    "side": "both",
+    "pts": [
+     60,
+     235,
+     256,
+     251,
+     452,
+     235
+    ]
+   },
+   {
+    "op": "curve",
+    "side": "both",
+    "pts": [
+     60,
+     330,
+     256,
+     346,
+     452,
+     330
+    ]
+   },
+   {
+    "op": "curve",
+    "side": "both",
+    "pts": [
+     60,
+     420,
+     256,
+     436,
+     452,
+     420
+    ]
+   },
+   {
+    "op": "curve",
+    "side": "front",
+    "w": 4,
+    "pts": [
+     150,
+     300,
+     190,
+     310,
+     205,
+     345,
+     256,
+     372,
+     307,
+     345,
+     322,
+     310,
+     362,
+     300
+    ]
+   },
+   {
+    "op": "rect",
+    "side": "front",
+    "x": 219,
+    "y": 96,
+    "w": 74,
+    "h": 372,
+    "c": "#e9321f",
+    "line": "#8c1d12",
+    "lw": 4
+   },
+   {
+    "op": "ngon",
+    "side": "back",
+    "x": 256,
+    "y": 275,
+    "r": 36,
+    "n": 8,
+    "line": "#4a3023",
+    "lw": 6
+   },
+   {
+    "op": "curve",
+    "side": "back",
+    "w": 6,
+    "pts": [
+     256,
+     250,
+     256,
+     275,
+     256,
+     300
+    ]
+   },
+   {
+    "op": "curve",
+    "side": "back",
+    "w": 6,
+    "pts": [
+     234,
+     275,
+     256,
+     275,
+     278,
+     275
+    ]
+   }
+  ]
+ }
+}

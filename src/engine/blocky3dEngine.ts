@@ -849,6 +849,251 @@ function getClothMaterial(
   return mat;
 }
 
+// === Raka Character Sheet Assets (© ZAV | Kacaurus Final) ===
+function getRakaQuiltTexture(
+  eng: EngineSingleton,
+  colorHex: string,
+  variant: "torso" | "sleeve"
+): THREE.CanvasTexture {
+  const key = `rakaquilt:${variant}:${colorHex}`;
+  const cached = eng.texCache.get(key);
+  if (cached) return cached;
+
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 512;
+  const g = c.getContext("2d");
+  if (g) {
+    g.fillStyle = colorHex;
+    g.fillRect(0, 0, 512, 512);
+
+    // Flat matte cloth subtle vertical shading (low noise per sheet spec)
+    const grad = g.createLinearGradient(0, 0, 0, 512);
+    grad.addColorStop(0, "rgba(255,255,255,0.08)");
+    grad.addColorStop(0.55, "rgba(255,255,255,0)");
+    grad.addColorStop(1, "rgba(42,27,20,0.12)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 512, 512);
+
+    // Horizontal puffy quilt roll seam lines (matches engine_build.print)
+    g.strokeStyle = "rgba(58,36,24,0.34)";
+    g.lineWidth = variant === "torso" ? 5 : 4;
+    g.lineCap = "round";
+    const ys = variant === "torso" ? [142, 226, 316, 404] : [165, 290, 395];
+    for (const fy of ys) {
+      g.beginPath();
+      g.moveTo(0, fy);
+      g.quadraticCurveTo(128, fy + 10, 256, fy + 2);
+      g.quadraticCurveTo(384, fy - 6, 512, fy);
+      g.stroke();
+
+      // Soft highlight ridge right below seam for puffy quilt feel
+      g.strokeStyle = "rgba(255,255,255,0.14)";
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(0, fy + 6);
+      g.quadraticCurveTo(128, fy + 16, 256, fy + 8);
+      g.quadraticCurveTo(384, fy, 512, fy + 6);
+      g.stroke();
+      g.strokeStyle = "rgba(58,36,24,0.34)";
+      g.lineWidth = variant === "torso" ? 5 : 4;
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = eng.maxAnisotropy;
+  tex.needsUpdate = true;
+  eng.texCache.set(key, tex);
+  return tex;
+}
+
+function getRakaQuiltMaterial(
+  eng: EngineSingleton,
+  colorHex: string,
+  variant: "torso" | "sleeve"
+): THREE.MeshToonMaterial {
+  const key = `toonraka:${variant}:${colorHex}`;
+  const cached = eng.matCache.get(key);
+  if (cached instanceof THREE.MeshToonMaterial) return cached;
+  const mat = new THREE.MeshToonMaterial({
+    map: getRakaQuiltTexture(eng, colorHex, variant),
+    gradientMap: eng.toonGradientTex,
+  });
+  mat.userData.shared = true;
+  eng.matCache.set(key, mat);
+  return mat;
+}
+
+function getRakaDecalMaterial(
+  eng: EngineSingleton,
+  kind: "back_emblem" | "sleeve_emblem" | "front_seam"
+): THREE.MeshBasicMaterial {
+  const key = `rakadecal:${kind}`;
+  const cached = eng.matCache.get(key);
+  if (cached instanceof THREE.MeshBasicMaterial) return cached;
+
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext("2d");
+  if (g) {
+    g.clearRect(0, 0, 256, 256);
+    if (kind === "back_emblem") {
+      // Exact octagon + crosshair back emblem (#4a3023)
+      const cx = 128;
+      const cy = 128;
+      const r = 74;
+      g.fillStyle = "rgba(95,94,102,0.45)";
+      g.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const ang = (Math.PI / 4) * i + Math.PI / 8;
+        const px = cx + Math.cos(ang) * r;
+        const py = cy + Math.sin(ang) * r;
+        if (i === 0) g.moveTo(px, py);
+        else g.lineTo(px, py);
+      }
+      g.closePath();
+      g.fill();
+      g.strokeStyle = "#4A3023";
+      g.lineWidth = 14;
+      g.lineJoin = "round";
+      g.stroke();
+
+      g.lineWidth = 11;
+      g.lineCap = "round";
+      g.beginPath();
+      g.moveTo(cx, cy - 52);
+      g.lineTo(cx, cy + 52);
+      g.moveTo(cx - 48, cy);
+      g.lineTo(cx + 48, cy);
+      g.stroke();
+    } else if (kind === "sleeve_emblem") {
+      // Round-hex swirl emblem (#55525c) on outer hoodie sleeves
+      const cx = 128;
+      const cy = 128;
+      const r = 82;
+      g.fillStyle = "rgba(85,82,92,0.32)";
+      g.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const ang = (Math.PI / 3) * i;
+        const px = cx + Math.cos(ang) * r;
+        const py = cy + Math.sin(ang) * r;
+        if (i === 0) g.moveTo(px, py);
+        else g.lineTo(px, py);
+      }
+      g.closePath();
+      g.fill();
+      g.strokeStyle = "#4A4650";
+      g.lineWidth = 14;
+      g.lineJoin = "round";
+      g.stroke();
+
+      // Inner swirl cross
+      g.strokeStyle = "#4A4650";
+      g.lineWidth = 12;
+      g.lineCap = "round";
+      g.beginPath();
+      g.arc(cx, cy, 38, 0, Math.PI * 1.45);
+      g.stroke();
+      g.beginPath();
+      g.moveTo(cx - 40, cy);
+      g.lineTo(cx + 40, cy);
+      g.moveTo(cx, cy - 40);
+      g.lineTo(cx, cy + 40);
+      g.stroke();
+    } else {
+      // Curved front hoodie pocket seam matching engine_build.print
+      g.strokeStyle = "rgba(58,36,24,0.42)";
+      g.lineWidth = 8;
+      g.lineCap = "round";
+      g.beginPath();
+      g.moveTo(22, 82);
+      g.bezierCurveTo(66, 98, 76, 152, 128, 176);
+      g.bezierCurveTo(180, 152, 190, 98, 234, 82);
+      g.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = eng.maxAnisotropy;
+  tex.needsUpdate = true;
+  eng.texCache.set(key, tex);
+
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  mat.userData.shared = true;
+  eng.matCache.set(key, mat);
+  return mat;
+}
+
+function addRakaExactHair(eng: EngineSingleton, headMount: THREE.Group, hairHex: string) {
+  const hairMat = getMaterial(eng, hairHex, 0.78, 0.01);
+  const deg = Math.PI / 180;
+  // Exact 12-block flat-top square hair + 6 jagged fringe blocks + 3 tiny tufts from character_8a91ddb1.json
+  const sx = 1.62;
+  const sy = 1.48;
+  const sz = 1.60;
+  const yBase = 0.215;
+
+  const addBlock = (
+    w: number,
+    h: number,
+    d: number,
+    px: number,
+    py: number,
+    pz: number,
+    rx = 0,
+    ry = 0,
+    rz = 0,
+    power = 0.28,
+    thin = false
+  ) => {
+    const m = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, w, h, d, power),
+      hairMat
+    );
+    m.position.set(px, py, pz);
+    m.rotation.set(rx * deg, ry * deg, rz * deg);
+    m.castShadow = true;
+    if (thin) m.userData.thinOutline = true;
+    headMount.add(m);
+  };
+
+  // hair_block_1: flat-top square cap
+  addBlock(0.525 * sx, 0.17 * sy, 0.48 * sz, 0, (0.44 - yBase) * sy, 0, 0, 0, 0, 0.24);
+  // hair_block_2: solid back block
+  addBlock(0.52 * sx, 0.36 * sy, 0.15 * sz, 0, (0.33 - yBase) * sy, -0.175 * sz, 0, 0, 0, 0.26);
+  // hair_block_3: mirrored left & right sideburns
+  addBlock(0.05 * sx, 0.17 * sy, 0.31 * sz, 0.243 * sx, (0.325 - yBase) * sy, -0.06 * sz, 0, 0, 0, 0.30);
+  addBlock(0.05 * sx, 0.17 * sy, 0.31 * sz, -0.243 * sx, (0.325 - yBase) * sy, -0.06 * sz, 0, 0, 0, 0.30);
+
+  // hair_block_4..9: 6 jagged alternating-tilt fringe blocks across the forehead
+  const fringe: [number, number, number, number, number, number, number][] = [
+    [0.115, 0.10, 0.075, -0.20, 0.329, 0.205, 9],
+    [0.105, 0.10, 0.075, -0.115, 0.349, 0.205, -9],
+    [0.12, 0.10, 0.075, -0.03, 0.334, 0.205, 9],
+    [0.11, 0.10, 0.075, 0.06, 0.354, 0.205, -9],
+    [0.095, 0.10, 0.075, 0.135, 0.32, 0.205, 9],
+    [0.11, 0.10, 0.075, 0.21, 0.349, 0.205, -9],
+  ];
+  for (const [bw, bh, bd, bx, by, bz, rzd] of fringe) {
+    addBlock(bw * sx, bh * sy, bd * sz, bx * sx, (by - yBase) * sy, bz * sz, 0, 0, rzd, 0.32, true);
+  }
+
+  // hair_block_10..12: 3 signature tiny tufts on top of the flat-top crown
+  addBlock(0.085 * sx, 0.07 * sy, 0.075 * sz, -0.01 * sx, (0.54 - yBase) * sy, 0, 6, 0, 17, 0.42, true);
+  addBlock(0.085 * sx, 0.07 * sy, 0.075 * sz, 0.07 * sx, (0.54 - yBase) * sy, 0.02 * sz, 6, 17, -20, 0.42, true);
+  addBlock(0.085 * sx, 0.07 * sy, 0.075 * sz, 0.02 * sx, (0.54 - yBase) * sy, -0.06 * sz, 6, 34, 6, 0.42, true);
+}
+
 function getTileFloorTexture(
   eng: EngineSingleton,
   baseHex: string,
@@ -1568,6 +1813,11 @@ function buildBlockyActor(
     /\b(ibu|bu|mama|mamah|bunda|emak|tante|nenek|umi|bulek|kakak|mbak|teh|neng|rani|siti|dina|cewek)\b/.test(roleLower);
   const isDad = !isFemale && /\b(ayah|bapak|pak|darmo|abah|papa|om|kakek|haji|ustadz|ustad|rt|rw|mandor|juragan)\b/.test(roleLower);
 
+  const isRaka =
+    !isFemale &&
+    !isDad &&
+    (actor.id === "blocky_3d_cowok_santai" || /\braka\b/.test(roleLower));
+
   // Soft warm contact shadow disc grounded at y = 0.014
   const shadowPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(1.38, 1.38),
@@ -1583,13 +1833,18 @@ function buildBlockyActor(
   root.add(shadowPlane);
 
   const shirtCenterStripe = archetype === "cowok_berjaket" ? "#E14434" : undefined;
-  const shirtMat = getClothMaterial(eng, shirtHex, !isFemale && archetype !== "cowok_berjaket" && archetype !== "dino_kostum", shirtCenterStripe);
+  const shirtMat = isRaka
+    ? getRakaQuiltMaterial(eng, shirtHex, "torso")
+    : getClothMaterial(eng, shirtHex, !isFemale && archetype !== "cowok_berjaket" && archetype !== "dino_kostum", shirtCenterStripe);
+  const sleeveMat = isRaka
+    ? getRakaQuiltMaterial(eng, shirtHex, "sleeve")
+    : getMaterial(eng, shirtHex, 0.72, 0.02);
   const shirtSolidMat = getMaterial(eng, shirtHex, 0.72, 0.02);
   const pantsMat = getMaterial(eng, pantsHex, 0.76, 0.02);
   const skinMat = getMaterial(eng, skinHex, 0.72, 0.02);
   const soleMat = getMaterial(eng, "#232A5C", 0.76, 0.02);
   const strapMat = getMaterial(eng, "#F4EFE6", 0.72, 0.02);
-  const useSandals = !isDad && archetype !== "cowok_muslim" && archetype !== "cewek_berhijab" && archetype !== "cewek_bercadar";
+  const useSandals = isRaka || (!isDad && archetype !== "cowok_muslim" && archetype !== "cewek_berhijab" && archetype !== "cewek_bercadar");
 
   // Short chunky rounded chibi legs + soft rounded feet/sandals
   const makeLeg = (xOffset: number) => {
@@ -1632,13 +1887,34 @@ function buildBlockyActor(
     pivot.add(sole);
 
     if (useSandals) {
-      const strap = new THREE.Mesh(
-        getRoundedPillowGeometry(eng, 0.285, 0.05, 0.09, 0.6),
-        strapMat
-      );
-      strap.userData.thinOutline = true;
-      strap.position.set(0, -0.37, 0.085);
-      pivot.add(strap);
+      if (isRaka) {
+        // Signature white V-strap sandal matching Raka LEG & SANDAL DETAIL
+        const strapGeo = getRoundedPillowGeometry(eng, 0.042, 0.042, 0.24, 0.58);
+        const strapL = new THREE.Mesh(strapGeo, strapMat);
+        strapL.userData.thinOutline = true;
+        strapL.position.set(-0.072, -0.37, 0.105);
+        strapL.rotation.set(0.32, 0.54, 0.08);
+        const strapR = new THREE.Mesh(strapGeo, strapMat);
+        strapR.userData.thinOutline = true;
+        strapR.position.set(0.072, -0.37, 0.105);
+        strapR.rotation.set(0.32, -0.54, -0.08);
+        // Subtle toe split seam at front of foot
+        const toeLine = new THREE.Mesh(
+          getBoxGeometry(eng, 0.016, 0.09, 0.04),
+          getMaterial(eng, "#5B3B28", 0.8, 0)
+        );
+        toeLine.userData.skipOutline = true;
+        toeLine.position.set(0, -0.415, 0.225);
+        pivot.add(strapL, strapR, toeLine);
+      } else {
+        const strap = new THREE.Mesh(
+          getRoundedPillowGeometry(eng, 0.285, 0.05, 0.09, 0.6),
+          strapMat
+        );
+        strap.userData.thinOutline = true;
+        strap.position.set(0, -0.37, 0.085);
+        pivot.add(strap);
+      }
     }
 
     return pivot;
@@ -1653,10 +1929,10 @@ function buildBlockyActor(
   torso.position.y = 0.0;
   hips.add(torso);
 
-  const torsoW = isFemale ? 0.68 : isDad ? 0.80 : 0.74;
-  const torsoD = isFemale ? 0.48 : isDad ? 0.58 : 0.52;
+  const torsoW = isFemale ? 0.68 : isDad ? 0.80 : isRaka ? 0.78 : 0.74;
+  const torsoD = isFemale ? 0.48 : isDad ? 0.58 : isRaka ? 0.56 : 0.52;
   const torsoMesh = new THREE.Mesh(
-    getRoundedPillowGeometry(eng, torsoW, 0.68, torsoD, 0.5, 1.0, isDad ? 0.18 : 0.12),
+    getRoundedPillowGeometry(eng, torsoW, 0.68, torsoD, isRaka ? 0.46 : 0.5, 1.0, isDad ? 0.18 : isRaka ? 0.16 : 0.12),
     shirtMat
   );
   torsoMesh.position.y = 0.31;
@@ -1664,10 +1940,51 @@ function buildBlockyActor(
   torsoMesh.receiveShadow = true;
   torso.add(torsoMesh);
 
+  // Raka signature outfit details: vertical red chest stripe, curved front seam, octagon back emblem
+  if (isRaka) {
+    // Curved front hoodie pocket seam decal (hugging lower belly surface z ≈ 0.337)
+    const frontSeam = new THREE.Mesh(
+      getCurvedFaceGeometry(eng, torsoW * 0.78, 0.30, 0.05, 0.014),
+      getRakaDecalMaterial(eng, "front_seam")
+    );
+    frontSeam.userData.skipOutline = true;
+    frontSeam.userData.cachedGeo = true;
+    frontSeam.position.set(0, 0.23, 0.348);
+    torso.add(frontSeam);
+
+    // Iconic single vertical red stripe down center chest (#e9321f with dark red border)
+    const redBorder = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, 0.132, 0.495, 0.068, 0.24),
+      getMaterial(eng, "#8C1D12", 0.72, 0.02)
+    );
+    redBorder.userData.skipOutline = true;
+    redBorder.position.set(0, 0.295, 0.308);
+    redBorder.rotation.x = -0.09;
+    const redStripe = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, 0.112, 0.478, 0.072, 0.22),
+      getMaterial(eng, "#E9321F", 0.72, 0.02)
+    );
+    redStripe.userData.skipOutline = true;
+    redStripe.position.set(0, 0.295, 0.312);
+    redStripe.rotation.x = -0.09;
+    torso.add(redBorder, redStripe);
+
+    // Iconic octagon crosshair emblem on back of hoodie (back surface z ≈ -0.320)
+    const backEmblem = new THREE.Mesh(
+      getCurvedFaceGeometry(eng, 0.22, 0.22, 0.018, 0.01),
+      getRakaDecalMaterial(eng, "back_emblem")
+    );
+    backEmblem.userData.skipOutline = true;
+    backEmblem.userData.cachedGeo = true;
+    backEmblem.position.set(0, 0.31, -0.332);
+    backEmblem.rotation.y = Math.PI;
+    torso.add(backEmblem);
+  }
+
   // Simple clean collar rim (no heavy Lego belt/buckle!)
   if (archetype !== "cewek_berhijab" && archetype !== "cewek_bercadar") {
     const collar = new THREE.Mesh(
-      getRoundedPillowGeometry(eng, 0.38, 0.09, 0.32, 0.68),
+      getRoundedPillowGeometry(eng, isRaka ? 0.44 : 0.38, isRaka ? 0.11 : 0.09, isRaka ? 0.38 : 0.32, 0.66),
       archetype === "cowok_muslim" ? getMaterial(eng, "#F8F6F0", 0.72, 0.02) : shirtSolidMat
     );
     collar.userData.thinOutline = true;
@@ -1798,21 +2115,44 @@ function buildBlockyActor(
   const headgearMount = new THREE.Group();
   headgearMount.position.y = 0.34;
   headPivot.add(headgearMount);
-  addBlockyHeadgear(eng, headgearMount, archetype, hairHex, shirtHex);
+  if (isRaka) {
+    addRakaExactHair(eng, headgearMount, hairHex);
+  } else {
+    addBlockyHeadgear(eng, headgearMount, archetype, hairHex, shirtHex);
+  }
 
   // Seamless rounded chunky chibi arms with soft rounded mitt hands (NO fingers, NO watch, NO boxy cuff!)
-  const makeArm = (xOffset: number, attachMount: boolean) => {
+  const makeArm = (xOffset: number, side: -1 | 1, attachMount: boolean) => {
     const pivot = new THREE.Group();
     pivot.position.set(xOffset, 0.51, 0);
 
-    const isShortSleeve = archetype === "cowok_biasa" || archetype === "cowok_modis";
+    const isShortSleeve = !isRaka && (archetype === "cowok_biasa" || archetype === "cowok_modis");
+    const sleeveW = isRaka ? 0.265 : 0.24;
     const sleeve = new THREE.Mesh(
-      getRoundedPillowGeometry(eng, 0.24, isShortSleeve ? 0.28 : 0.44, 0.24, 0.72),
-      shirtSolidMat
+      getRoundedPillowGeometry(eng, sleeveW, isShortSleeve ? 0.28 : 0.44, sleeveW, isRaka ? 0.58 : 0.72),
+      sleeveMat
     );
     sleeve.position.y = isShortSleeve ? -0.10 : -0.18;
     sleeve.castShadow = true;
     pivot.add(sleeve);
+
+    if (isRaka) {
+      // Iconic round-hex swirl emblems on both upper & lower outer hoodie sleeve (matching sheet!)
+      const emblemGeo = getCurvedFaceGeometry(eng, 0.115, 0.115, 0.012, 0.008);
+      const emblemMat = getRakaDecalMaterial(eng, "sleeve_emblem");
+      const upperEmblem = new THREE.Mesh(emblemGeo, emblemMat);
+      upperEmblem.userData.skipOutline = true;
+      upperEmblem.userData.cachedGeo = true;
+      upperEmblem.position.set(side * (sleeveW * 0.5 + 0.010), -0.095, 0.01);
+      upperEmblem.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+
+      const lowerEmblem = new THREE.Mesh(emblemGeo, emblemMat);
+      lowerEmblem.userData.skipOutline = true;
+      lowerEmblem.userData.cachedGeo = true;
+      lowerEmblem.position.set(side * (sleeveW * 0.5 + 0.010), -0.275, 0.01);
+      lowerEmblem.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+      pivot.add(upperEmblem, lowerEmblem);
+    }
 
     if (isShortSleeve) {
       const forearm = new THREE.Mesh(
@@ -1843,8 +2183,8 @@ function buildBlockyActor(
   };
 
   const armX = torsoW * 0.5 + 0.04;
-  const leftArm = makeArm(-armX, false);
-  const rightArm = makeArm(armX, true);
+  const leftArm = makeArm(-armX, -1, false);
+  const rightArm = makeArm(armX, 1, true);
   torso.add(leftArm.pivot, rightArm.pivot);
 
   const propId = (actor.prop as BlockyPropId) || "none";
@@ -2817,6 +3157,7 @@ function resolveConsistentMood(
 type SpeakerRoleCategory = "dad" | "mom" | "courier_or_bro" | "sis" | "kid" | "hero";
 
 interface StoryCastEntry {
+  id?: string;
   key: string;
   displayName: string;
   tokens: string[];
@@ -2881,7 +3222,7 @@ function buildStoryCastRegistry(
   const sisShirts = ["#F59E0B", "#EC4899", "#8B5CF6", "#06B6D4"];
   const kidShirts = ["#22C55E", "#84CC16", "#F97316"];
   const heroShirts = [
-    primaryCharacter?.primaryColor || "#0EA5E9",
+    primaryCharacter?.primaryColor || "#8F9199",
     "#EF4444",
     "#10B981",
     "#8B5CF6",
@@ -2910,14 +3251,24 @@ function buildStoryCastRegistry(
     const cIdx = catCounts[category]++;
     const usePrimary =
       category === "hero" && cIdx === 0 && Boolean(primaryCharacter);
+    const isNamedRaka = /\braka\b/.test(key);
 
+    let id: string | undefined;
     let archetype: CharacterArchetype | "dino_kostum" = "cowok_biasa";
     let shirtColor = heroShirts[cIdx % heroShirts.length];
     let pantsColor = "#1E293B";
     let skinColor = primaryCharacter?.skinColor || "#F3C6A5";
     let hairColor = "#1E1B18";
 
-    if (usePrimary && primaryCharacter) {
+    if (isNamedRaka) {
+      id = "blocky_3d_cowok_santai";
+      archetype = "cowok_biasa";
+      shirtColor = "#8F9199";
+      pantsColor = "#26211F";
+      skinColor = "#EAA35A";
+      hairColor = "#2B241F";
+    } else if (usePrimary && primaryCharacter) {
+      id = primaryCharacter.id;
       archetype = primaryCharacter.archetype;
       shirtColor = primaryCharacter.primaryColor;
       pantsColor = primaryCharacter.secondaryColor;
@@ -2951,6 +3302,7 @@ function buildStoryCastRegistry(
     }
 
     registry.set(key, {
+      id,
       key,
       displayName: raw,
       tokens: key.split(" ").filter(Boolean),
@@ -3103,6 +3455,7 @@ function inferFromScene(
                   : "cowok_biasa");
       return {
         ...a,
+        id: a.id || regEntry?.id || (idx === 0 && character?.id === "blocky_3d_cowok_santai" ? character.id : undefined),
         role: roleStr || regEntry?.displayName || (idx === 0 ? "hero" : `teman_${idx}`),
         archetype: a.archetype || fallbackArchetype,
         shirtColor:
@@ -3148,6 +3501,7 @@ function inferFromScene(
         const spEntry = castRegistry.get(speakerKey);
         const injectedActor: BlockyActorSpec = spEntry
           ? {
+              id: spEntry.id,
               role: spEntry.displayName,
               archetype: spEntry.archetype,
               shirtColor: spEntry.shirtColor,
@@ -3256,6 +3610,7 @@ function inferFromScene(
       const spAction: BlockyAction =
         heroAction === "berpikir" ? "bicara" : heroAction;
       return {
+        id: entry.id,
         role: entry.displayName,
         archetype: entry.archetype,
         shirtColor: entry.shirtColor,
@@ -3288,6 +3643,7 @@ function inferFromScene(
               : "hero";
 
     const heroActor: BlockyActorSpec = {
+      id: character?.id,
       role: heroRoleFromPreset,
       archetype: character?.archetype || "cowok_biasa",
       shirtColor: character?.primaryColor || "#0EA5E9",
@@ -3846,7 +4202,8 @@ export function renderBlocky3dCharacterThumb(
   const action: BlockyAction = options?.action || "melambai";
   const expr: BlockyExpression = options?.expression || "senang";
   const actorSpec: BlockyActorSpec = {
-    role,
+    id: character.id,
+    role: character.id === "blocky_3d_cowok_santai" ? "raka" : role,
     archetype: character.archetype,
     shirtColor: character.primaryColor,
     pantsColor: character.secondaryColor,
