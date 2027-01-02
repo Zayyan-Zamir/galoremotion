@@ -49,6 +49,7 @@ import {
   buildBatchSceneFixPrompt,
   buildBatchScenePrompt,
   buildPendingSceneRuns,
+  buildPromptProjectPayload,
   isSceneVisualGenerated,
   parseBatchSceneJsResponse,
 } from "../utils/batchScenePrompt";
@@ -505,7 +506,7 @@ export function StepPreviewExport({
         }>(
           "/api/gemini/draw-batch/start",
           {
-            project: { ...project, scenes: workingScenes },
+            project: buildPromptProjectPayload(project, workingScenes),
             activeStyle,
             sceneStartIndex: r.startIdx,
             batchSize: r.count,
@@ -602,7 +603,7 @@ export function StepPreviewExport({
         }>(
           "/api/gemini/draw-batch/start",
           {
-            project: { ...project, scenes: workingScenes },
+            project: buildPromptProjectPayload(project, workingScenes),
             activeStyle,
             sceneStartIndex: r.startIdx,
             batchSize: r.count,
@@ -698,7 +699,7 @@ export function StepPreviewExport({
       }>(
         "/api/gemini/draw-2d/start",
         {
-          project,
+          project: buildPromptProjectPayload(project),
           activeStyle,
           sceneIndex: safeSceneIdx,
           revisionInstruction: revisionNote.trim(),

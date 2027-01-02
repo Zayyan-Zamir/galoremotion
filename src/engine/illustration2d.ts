@@ -1464,6 +1464,9 @@ export interface RunCustomSceneOptions {
   hideCaption?: boolean;
   character?: CharacterPreset;
   sceneIndex?: number;
+  loadedImages?: Map<string, HTMLImageElement>;
+  photoUrls?: string[];
+  onPhotoDrawn?: () => void;
 }
 
 export function runCustomSceneCode(
@@ -1599,6 +1602,40 @@ export function runCustomSceneCode(
     return (origDrawImage as (...a: unknown[]) => void).apply(this, args);
   } as CanvasRenderingContext2D["drawImage"];
 
+  const rawPhotoUrls = Array.isArray(options?.photoUrls)
+    ? options!.photoUrls.filter((u): u is string => typeof u === "string" && u.length > 0)
+    : [];
+  const loadedImagesMap = options?.loadedImages;
+  const resolvedScenePhotoIndex =
+    rawPhotoUrls.length > 0
+      ? sceneForCaption && typeof sceneForCaption.photoIndex === "number" && sceneForCaption.photoIndex >= 0
+        ? sceneForCaption.photoIndex % rawPhotoUrls.length
+        : (options?.sceneIndex || 0) % rawPhotoUrls.length
+      : -1;
+
+  const traceRoundedPhotoRect = (rx: number, ry: number, rw: number, rh: number, rad: number) => {
+    const r = Math.max(0, Math.min(rad, rw * 0.5, rh * 0.5));
+    ctx.beginPath();
+    ctx.moveTo(rx + r, ry);
+    ctx.arcTo(rx + rw, ry, rx + rw, ry + rh, r);
+    ctx.arcTo(rx + rw, ry + rh, rx, ry + rh, r);
+    ctx.arcTo(rx, ry + rh, rx, ry, r);
+    ctx.arcTo(rx, ry, rx + rw, ry, r);
+    ctx.closePath();
+  };
+
+  interface DrawPhotoOpts {
+    radius?: number;
+    fit?: "cover" | "contain";
+    zoom?: number;
+    frame?: boolean;
+    shadow?: boolean;
+    borderColor?: string;
+    tilt?: number;
+    alpha?: number;
+    anchor?: "top-left" | "center";
+  }
+
   const sApi = {
     t,
     dur,
@@ -1611,6 +1648,140 @@ export function runCustomSceneCode(
     hasCharacter: Boolean(activeCharacter),
     characterName: activeCharacter?.name || "",
     autoPose: autoScenePose,
+    photoCount: rawPhotoUrls.length,
+    hasPhoto: rawPhotoUrls.length > 0 || Boolean(sceneForCaption?.customImageDataUrl),
+    scenePhotoIndex: resolvedScenePhotoIndex,
+    drawPhoto: (
+      indexOrX = 0,
+      xOrY?: number,
+      yOrW?: number,
+      wOrH?: number,
+      hOrOpts?: number | DrawPhotoOpts,
+      maybeOpts?: DrawPhotoOpts
+    ): boolean => {
+      // Support both s.drawPhoto(index, x, y, w, h, opts) AND shorthand s.drawPhoto(x, y, w, h, opts)
+      const isShorthand =
+        typeof wOrH === "number" &&
+        (hOrOpts === undefined || typeof hOrOpts === "object") &&
+        typeof maybeOpts === "undefined";
+      const reqIndex = isShorthand
+        ? resolvedScenePhotoIndex >= 0
+          ? resolvedScenePhotoIndex
+          : 0
+        : Number(indexOrX);
+      const rawX = isShorthand ? Number(indexOrX) : Number(xOrY);
+      const rawY = isShorthand ? Number(xOrY) : Number(yOrW);
+      const rawW = isShorthand ? Number(yOrW) : Number(wOrH);
+      const rawH = isShorthand ? Number(wOrH) : Number(hOrOpts);
+      const photoOpts: DrawPhotoOpts =
+        (isShorthand && typeof hOrOpts === "object" && hOrOpts ? hOrOpts : maybeOpts) || {};
+
+      const px = Number.isFinite(rawX) ? rawX : 110;
+      const py = Number.isFinite(rawY) ? rawY : 270;
+      const pw = Math.max(24, Number.isFinite(rawW) ? rawW : 500);
+      const ph = Math.max(24, Number.isFinite(rawH) ? rawH : 500);
+
+      let url = "";
+      if (rawPhotoUrls.length > 0) {
+        const idxInt = Number.isFinite(reqIndex) ? Math.round(reqIndex) : 0;
+        const safeIdx = ((idxInt % rawPhotoUrls.length) + rawPhotoUrls.length) % rawPhotoUrls.length;
+        url = rawPhotoUrls[safeIdx] || "";
+      } else if (sceneForCaption?.customImageDataUrl) {
+        url = sceneForCaption.customImageDataUrl;
+      }
+      const img = url && loadedImagesMap ? loadedImagesMap.get(url) : undefined;
+      if (!img || !img.complete || img.naturalWidth <= 0) return false;
+
+      const boxX = photoOpts.anchor === "center" ? px - pw * 0.5 : px;
+      const boxY = photoOpts.anchor === "center" ? py - ph * 0.5 : py;
+      const cx = boxX + pw * 0.5;
+      const cy = boxY + ph * 0.5;
+      const useFrame = photoOpts.frame !== false;
+      const pad = useFrame ? Math.max(8, Math.round(Math.min(pw, ph) * 0.032)) : 0;
+      const radius = Number.isFinite(photoOpts.radius) ? Math.max(0, Number(photoOpts.radius)) : 22;
+      const zoom = Number.isFinite(photoOpts.zoom) ? Math.max(0.5, Math.min(2.5, Number(photoOpts.zoom))) : 1;
+      const tilt = Number.isFinite(photoOpts.tilt) ? Number(photoOpts.tilt) : 0;
+      const alpha = Number.isFinite(photoOpts.alpha) ? clamp01(Number(photoOpts.alpha)) : 1;
+
+      ctx.save();
+      if (alpha < 1) ctx.globalAlpha *= alpha;
+      if (tilt !== 0) {
+        ctx.translate(cx, cy);
+        ctx.rotate(tilt);
+        ctx.translate(-cx, -cy);
+      }
+
+      if (photoOpts.shadow !== false) {
+        ctx.save();
+        ctx.shadowColor = "rgba(2, 6, 23, 0.36)";
+        ctx.shadowBlur = 26;
+        ctx.shadowOffsetY = 12;
+        traceRoundedPhotoRect(boxX, boxY, pw, ph, radius);
+        ctx.fillStyle = useFrame ? "#ffffff" : "rgba(15, 23, 42, 0.45)";
+        ctx.fill();
+        ctx.restore();
+      }
+
+      if (useFrame) {
+        traceRoundedPhotoRect(boxX, boxY, pw, ph, radius);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.strokeStyle = photoOpts.borderColor || `${accent}66`;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+
+      const ix = boxX + pad;
+      const iy = boxY + pad;
+      const iw = Math.max(8, pw - pad * 2);
+      const ih = Math.max(8, ph - pad * 2);
+      const innerR = Math.max(4, radius - pad * 0.45);
+
+      ctx.save();
+      traceRoundedPhotoRect(ix, iy, iw, ih, innerR);
+      ctx.clip();
+
+      const imgRatio = img.naturalWidth / img.naturalHeight;
+      const boxRatio = iw / ih;
+      const aspectMismatch = Math.max(imgRatio / boxRatio, boxRatio / imgRatio);
+      const fitMode = photoOpts.fit || (aspectMismatch > 1.38 ? "contain" : "cover");
+
+      if (fitMode === "contain") {
+        const bgGrad = ctx.createLinearGradient(ix, iy, ix, iy + ih);
+        bgGrad.addColorStop(0, "#f8fafc");
+        bgGrad.addColorStop(1, "#e2e8f0");
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(ix, iy, iw, ih);
+      }
+
+      let dw = iw * zoom;
+      let dh = ih * zoom;
+      if (fitMode === "contain") {
+        const fitPadScale = 0.94 * zoom;
+        if (imgRatio > boxRatio) {
+          dw = iw * fitPadScale;
+          dh = dw / imgRatio;
+        } else {
+          dh = ih * fitPadScale;
+          dw = dh * imgRatio;
+        }
+      } else {
+        if (imgRatio > boxRatio) {
+          dh = ih * zoom;
+          dw = dh * imgRatio;
+        } else {
+          dw = iw * zoom;
+          dh = dw / imgRatio;
+        }
+      }
+      ctx.drawImage(img, ix + (iw - dw) * 0.5, iy + (ih - dh) * 0.5, dw, dh);
+      ctx.restore();
+      ctx.restore();
+
+      if (blockyFailed) drewAfterBlockyFailure = true;
+      options?.onPhotoDrawn?.();
+      return true;
+    },
     char: (
       x: number,
       y: number,

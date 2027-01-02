@@ -2733,11 +2733,110 @@ export function renderMotionFrame(
     }
   }
 
+  const photoUrls = Array.isArray(data.photoUrls) ? data.photoUrls.filter(Boolean) : [];
+  const resolveShowcasePhotoImg = (): HTMLImageElement | null => {
+    if (photoUrls.length === 0) return null;
+    const rawIdx =
+      typeof scene.photoIndex === "number" && scene.photoIndex >= 0
+        ? scene.photoIndex % photoUrls.length
+        : data.sceneIndex % photoUrls.length;
+    const url = photoUrls[rawIdx] || photoUrls[0];
+    const img = url ? data.loadedImages.get(url) : undefined;
+    return img && img.complete && img.naturalWidth > 0 ? img : null;
+  };
+  const maybeDrawFallbackUploadedPhoto = () => {
+    const img = resolveShowcasePhotoImg();
+    if (!img) return;
+    const hasExplicitPhotoSceneInProject = (data.allScenes || [scene]).some(
+      (sc) => sc.motionPreset === "photo_showcase" || (typeof sc.photoIndex === "number" && sc.photoIndex >= 0)
+    );
+    const sceneTextForPhoto = `${scene.headline || ""} ${scene.narasi || ""} ${scene.visualAction || ""}`.toLowerCase();
+    const sceneMentionsProductShowcase =
+      /\b(produk|kemasan|botol|kotak|box|varian|promo|diskon|harga|order|pesan|beli|checkout|keranjang|ini dia|kenalin|perkenalkan|cobain|spesial|unggulan|terlaris)\b/.test(
+        sceneTextForPhoto
+      );
+    const shouldEnforce =
+      scene.motionPreset === "photo_showcase" ||
+      (typeof scene.photoIndex === "number" && scene.photoIndex >= 0) ||
+      (!hasExplicitPhotoSceneInProject && sceneMentionsProductShowcase);
+    if (!shouldEnforce) return;
+
+    const minDim = Math.min(w, h);
+    const isWideStage = w > h * 1.15;
+    const imgRatio = img.naturalWidth / img.naturalHeight;
+    const entryP = easeOutCubic(progress / 0.24);
+    const popP = easeOutBack(progress / 0.3);
+    const exitFade = progress > 0.9 ? clamp01((1 - progress) / 0.1) : 1;
+
+    const cardH = isWideStage
+      ? h * 0.5
+      : Math.min(h * 0.44, (w * 0.72) / Math.max(0.75, Math.min(1.25, imgRatio)));
+    const cardW = isWideStage
+      ? Math.min(w * 0.48, cardH * Math.max(0.8, Math.min(1.45, imgRatio)))
+      : Math.min(w * 0.74, cardH * Math.max(0.75, Math.min(1.25, imgRatio)));
+    const cx = w * 0.5;
+    const cy = h * 0.43 + Math.sin(globalTime * 2.1 + data.sceneIndex) * h * 0.008;
+    const tilt = (data.sceneIndex % 2 === 0 ? -1 : 1) * 0.018 * Math.sin(progress * Math.PI);
+    const scaleCard = 0.86 + 0.14 * popP;
+    const radius = Math.round(minDim * 0.032);
+    const pad = Math.max(10, Math.round(minDim * 0.018));
+
+    ctx.save();
+    ctx.globalAlpha = clamp01(entryP * exitFade);
+    ctx.translate(cx, cy);
+    ctx.rotate(tilt);
+    ctx.scale(scaleCard, scaleCard);
+
+    const bx = -cardW * 0.5;
+    const by = -cardH * 0.5;
+    ctx.shadowColor = "rgba(2, 6, 23, 0.42)";
+    ctx.shadowBlur = 28;
+    ctx.shadowOffsetY = 12;
+    ctx.fillStyle = "#FFFFFF";
+    drawRoundedRect(ctx, bx, by, cardW, cardH, radius);
+    ctx.fill();
+
+    ctx.shadowColor = "transparent";
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = Math.max(2.5, minDim * 0.004);
+    ctx.stroke();
+
+    const ix = bx + pad;
+    const iy = by + pad;
+    const iw = cardW - pad * 2;
+    const ih = cardH - pad * 2;
+    const innerR = Math.max(6, radius - pad * 0.45);
+    ctx.save();
+    drawRoundedRect(ctx, ix, iy, iw, ih, innerR);
+    ctx.clip();
+
+    const boxRatio = iw / ih;
+    const mismatch = Math.max(imgRatio / boxRatio, boxRatio / imgRatio);
+    const zoom = 1.0 + progress * 0.06;
+    if (mismatch > 1.35) {
+      ctx.fillStyle = "#F8FAFC";
+      ctx.fillRect(ix, iy, iw, ih);
+      const fitScale = 0.94 * zoom;
+      const dw = imgRatio > boxRatio ? iw * fitScale : ih * fitScale * imgRatio;
+      const dh = imgRatio > boxRatio ? (iw * fitScale) / imgRatio : ih * fitScale;
+      ctx.drawImage(img, ix + (iw - dw) * 0.5, iy + (ih - dh) * 0.5, dw, dh);
+    } else {
+      const dw = imgRatio > boxRatio ? ih * zoom * imgRatio : iw * zoom;
+      const dh = imgRatio > boxRatio ? ih * zoom : (iw * zoom) / imgRatio;
+      ctx.drawImage(img, ix + (iw - dw) * 0.5, iy + (ih - dh) * 0.5, dw, dh);
+    }
+    ctx.restore();
+    ctx.restore();
+  };
+
   // @advanced scenes draw their own full background & motion; studio subtitle style renders live on top unless set to "ai_default"
   if (scene.customCode && scene.customCode.trim() && isAdvancedSceneCode(scene.customCode)) {
     const useEngineSubtitle = safeData.subtitleStyle !== "ai_default";
     ctx.fillStyle = effectiveStyle.bgColor;
     ctx.fillRect(0, 0, w, h);
+    let drewRealPhotoInAdv = false;
     ctx.save();
     const didRenderAdv = runCustomSceneCode(
       ctx,
@@ -2756,6 +2855,11 @@ export function renderMotionFrame(
         hideCaption: Boolean(safeData.hideChrome || useEngineSubtitle),
         character: data.character,
         sceneIndex: data.sceneIndex,
+        loadedImages: data.loadedImages,
+        photoUrls,
+        onPhotoDrawn: () => {
+          drewRealPhotoInAdv = true;
+        },
       }
     );
     ctx.restore();
@@ -2765,6 +2869,9 @@ export function renderMotionFrame(
       ctx.shadowBlur = 0;
       ctx.shadowColor = "transparent";
       if ("filter" in ctx) ctx.filter = "none";
+      if (!drewRealPhotoInAdv && !scene.customImageDataUrl) {
+        maybeDrawFallbackUploadedPhoto();
+      }
       if (useEngineSubtitle) {
         drawSubtitles(ctx, w, h, safeData);
       } else {
@@ -2780,6 +2887,7 @@ export function renderMotionFrame(
 
   // If scene contains legacy custom 2D procedural Canvas code (engine handles backdrop & subtitles)
   if (scene.customCode && scene.customCode.trim()) {
+    let drewRealPhotoInCustom = false;
     ctx.save();
     applyCameraTransform(ctx, w, h, progress, globalTime, scene, data.sceneIndex, true);
     const didRenderCustom = runCustomSceneCode(
@@ -2798,10 +2906,18 @@ export function renderMotionFrame(
         subtitleScale: safeData.subtitleScale,
         character: data.character,
         sceneIndex: data.sceneIndex,
+        loadedImages: data.loadedImages,
+        photoUrls,
+        onPhotoDrawn: () => {
+          drewRealPhotoInCustom = true;
+        },
       }
     );
     ctx.restore();
     if (didRenderCustom) {
+      if (!drewRealPhotoInCustom && !scene.customImageDataUrl) {
+        maybeDrawFallbackUploadedPhoto();
+      }
       drawSubtitles(ctx, w, h, safeData);
       drawWatermark(ctx, w, h, safeData);
       return;

@@ -66,7 +66,7 @@ import {
 import { auth } from "../firebase";
 import { buildScriptPrompt, parseScriptBundleResponse } from "../utils/aiRelay";
 import { getJson, postJson, runAsyncMotionJob } from "../utils/apiClient";
-import { buildPendingSceneRuns, isSceneVisualGenerated } from "../utils/batchScenePrompt";
+import { buildPendingSceneRuns, buildPromptProjectPayload, isSceneVisualGenerated } from "../utils/batchScenePrompt";
 import { synthesizeChatterboxViaBrowserGradio } from "../utils/chatterboxClient";
 import {
   buildSceneImagePrompt,
@@ -1079,7 +1079,7 @@ ${humanized}
         }>(
           "/api/gemini/draw-batch/start",
           {
-            project: { ...project, scenes: updatedScenes },
+            project: buildPromptProjectPayload(project, updatedScenes),
             activeStyle,
             sceneStartIndex: run.startIdx,
             batchSize: run.count,

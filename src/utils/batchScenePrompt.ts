@@ -136,11 +136,32 @@ export interface BuildBatchPromptOptions {
     | "characterId"
     | "customCharacters"
     | "characterProfile"
-  > & { goal?: string };
+  > & {
+    goal?: string;
+    photos?: { id?: string; name?: string }[];
+  };
   activeStyle?: VisualStyle;
   sceneStartIndex: number;
   batchSize: number;
   revisionInstruction?: string;
+}
+
+function buildPhotoDirectiveBlock(photos?: { id?: string; name?: string }[]): string {
+  const list = Array.isArray(photos) ? photos.filter(Boolean) : [];
+  if (list.length === 0) return "";
+  const namesList = list
+    .map((ph, idx) => `  - Indeks \`${idx}\`: ${ph.name ? `"${ph.name}"` : `Foto Produk ${idx + 1}`}`)
+    .join("\n");
+  return `
+## Foto Produk Asli Upload User (${list.length} foto — WAJIB DIPAKAI, DILARANG DIGAMBAR ULANG!)
+- Kreator SUDAH mengupload foto produk nyata berikut di Tab Ide (\`s.photoCount === ${list.length}\`):
+${namesList}
+- **ATURAN KERAS PROMOSI PRODUK**: DILARANG KERAS menggambar ulang bentuk botol/kemasan/barang produk secara manual menggunakan \`ctx.fillRect\` / \`ctx.arc\` pada adegan yang menampilkan produk!
+- **WAJIB PANGGIL \`s.drawPhoto(index, x, y, width, height, opts)\`** agar foto produk ASLI milik user langsung tampil tajam & bergerak dinamis:
+  - \`index\`: \`0..${list.length - 1}\` (atau pakai \`s.scenePhotoIndex\`).
+  - \`x, y\`: koordinat pojok kiri atas bingkai di kanvas \`720x1280\` (mis. \`135, 290, 450, 450\` agar berada di tengah panggung, jauh dari subtitle \`y = 1120\`).
+  - \`opts\` (opsional): \`{ radius: 24, fit: "contain" | "cover", zoom: 1 + s.p * 0.07, frame: true, shadow: true, tilt: s.wave(0.4, 0.025), borderColor: s.palette.accent, alpha: 1, anchor: "top-left" | "center" }\`.
+  - Buat animasi iklan kelas studio di SEKELILING foto asli tersebut: animasi masuk spring (\`const sc = s.spring(0, "bouncy");\`), gerak melayang halus, kilau cahaya menyapu bingkai, badge harga/diskon, panah fitur, dan latar berlapis!`.trim();
 }
 
 function buildCharacterDirectiveBlock(
@@ -207,7 +228,7 @@ Kamu art director-nya: pilih pendekatan komposisi, pencahayaan, kedalaman panggu
 - Waktu: \`s.t\` detik sejak scene mulai, \`s.dur\` durasi scene, \`s.p\` = s.t / s.dur (0..1).
 - Kode harus FUNGSI MURNI dari waktu: \`s.t\` yang sama selalu menghasilkan gambar yang sama. Tidak ada variabel menumpuk antar frame. Hitung semua posisi langsung dari \`s.t\`/\`s.p\`.
 - Acak: JANGAN \`Math.random()\`. Pakai \`s.rand(i)\` (0..1, deterministik per angka i).
-- Dilarang: requestAnimationFrame, setTimeout, setInterval, Date, performance, window, document, DOM, gambar/foto eksternal, font eksternal, fetch, getImageData, putImageData.
+- Dilarang: requestAnimationFrame, setTimeout, setInterval, Date, performance, window, document, DOM, URL gambar/foto luar, font eksternal, fetch, getImageData, putImageData. Khusus foto produk upload user di Tab Ide, WAJIB pakai \`s.drawPhoto(...)\`.
 - Lukis SELURUH latar di awal setiap frame (fillRect seluas kanvas dengan gradasi), lalu lapisan tengah dan depan. Engine TIDAK menggambar latar, kamera, atau objek apa pun untukmu.
 - Engine TIDAK membuat transisi dan TIDAK menulis subtitle pada mode \`// @advanced\`: scene langsung bersambung, dan subtitle kamu gambar sendiri dari \`s.caption\`. Gerak kamera (zoom, geser, parallax) juga kamu buat sendiri.
 - Transisi kamu yang buat, sama gayanya di semua scene: ~0,35 detik pertama scene = masuk, ~0,35 detik terakhir = keluar menuju warna/bentuk yang senada, supaya sambungan antar scene mulus seperti satu video.
@@ -255,7 +276,7 @@ Kamu art director-nya: pilih pendekatan komposisi, pencahayaan, kedalaman panggu
 - Suasana/Kejadian nyata: hujan, hujan_deras, angin, keramaian, ombak, api, petir, pintu, ketuk, alarm, telepon, klakson, rem, bel_sepeda, rantai, bel_sekolah, mesin_motor, kaca_pecah, ketik, ledakan.
 
 ## Helper dari engine
-\`s.rand(i)\`, \`s.spring(startSec, "smooth"|"snappy"|"bouncy"|"heavy")\`, \`s.keys([[detik, nilai], ...], mode)\`, \`s.ease.in/out/inOut/back/elastic/outExpo(x)\`, \`s.lerp(a, b, k)\`, \`s.clamp(x, a, b)\`, \`s.wave(freq, amp, phase)\`, \`s.palette\`, \`s.char(x, y, height, pose, { facing })\` (bila karakter dipilih di Tab Ide), \`s.blocky(opts)\` (khusus renderer 3D Three.js pada gaya 3D Blocky Story).`;
+\`s.rand(i)\`, \`s.spring(startSec, "smooth"|"snappy"|"bouncy"|"heavy")\`, \`s.keys([[detik, nilai], ...], mode)\`, \`s.ease.in/out/inOut/back/elastic/outExpo(x)\`, \`s.lerp(a, b, k)\`, \`s.clamp(x, a, b)\`, \`s.wave(freq, amp, phase)\`, \`s.palette\`, \`s.photoCount\`, \`s.hasPhoto\`, \`s.scenePhotoIndex\`, \`s.drawPhoto(idx, x, y, w, h, opts)\` (WAJIB untuk menampilkan foto upload user!), \`s.char(x, y, height, pose, { facing })\` (bila karakter dipilih di Tab Ide), \`s.blocky(opts)\` (khusus renderer 3D Three.js pada gaya 3D Blocky Story).`;
 }
 
 export interface BatchPromptCacheParts {
@@ -547,13 +568,33 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
       const envLine = isBlockyStoryStyle
         ? `\n- Environment wajib (sama di semua scene): "${lockedStoryEnvHint}"`
         : "";
+      const uploadedPhotoCount = Array.isArray(project.photos) ? project.photos.length : 0;
+      const scenePhotoIdx =
+        uploadedPhotoCount > 0
+          ? typeof sc.photoIndex === "number" && sc.photoIndex >= 0
+            ? sc.photoIndex % uploadedPhotoCount
+            : (start + idx) % uploadedPhotoCount
+          : -1;
+      const wantsProductPhoto =
+        uploadedPhotoCount > 0 &&
+        (sc.motionPreset === "photo_showcase" ||
+          (typeof sc.photoIndex === "number" && sc.photoIndex >= 0) ||
+          /\b(produk|kemasan|botol|kotak|box|varian|promo|diskon|harga|order|pesan|beli|checkout|keranjang|foto|pamer)\b/i.test(
+            `${sc.headline || ""} ${sc.narasi || ""} ${visualIdea}`
+          ));
+      const photoLine =
+        uploadedPhotoCount > 0
+          ? wantsProductPhoto
+            ? `\n- Foto produk WAJIB (JANGAN gambar ulang produk manual!): tampilkan foto asli upload user indeks ${scenePhotoIdx} dengan \`s.drawPhoto(${scenePhotoIdx}, 120, 290, 480, 480, { frame: true, radius: 24, zoom: 1 + s.p * 0.06 })\` (sesuaikan animasi & badge di sekitarnya).`
+            : `\n- Foto produk upload user tersedia (${uploadedPhotoCount} foto): jika adegan menampilkan produk, panggil \`s.drawPhoto(${scenePhotoIdx}, ...)\` daripada menggambar ilustrasi produk manual.`
+          : "";
       return `### SCENE ${num}
 - Teks narasi (diucapkan & tampil sebagai subtitle): "${(sc.narasi || sc.headline || "").trim()}"
 - Ide visual: ${visualIdea}
 - Kata kunci sorot (emphasis): ${sc.emphasis || "(pilih kata terpenting di kalimat)"}
 - Tema latar: ${moodLabel}
 - Durasi: ${dur} detik (gerakan mengisi seluruh durasi ini)
-- Waktu kata diucapkan (detik dari awal scene): ${timingLine}${envLine}${cameraLine}${speakerLine}${poseLine}${revLine}`;
+- Waktu kata diucapkan (detik dari awal scene): ${timingLine}${envLine}${cameraLine}${speakerLine}${poseLine}${photoLine}${revLine}`;
     })
     .join("\n\n");
 
@@ -567,8 +608,10 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
     .join("\n\n");
 
   const staticContractBlock = buildStaticUniversalContractBlock();
+  const photoDirectiveBlock = buildPhotoDirectiveBlock(project.photos);
   const projectSpecBlock = [
     styleBlock,
+    photoDirectiveBlock,
     characterBlock.trim(),
     clayDirectorBlock.trim(),
     neonLineDirectorBlock.trim(),
@@ -793,7 +836,10 @@ export function buildBatchSceneFixPromptParts(opts: {
     | "characterId"
     | "customCharacters"
     | "characterProfile"
-  > & { goal?: string };
+  > & {
+    goal?: string;
+    photos?: { id?: string; name?: string }[];
+  };
   activeStyle?: VisualStyle;
   sceneStartIndex: number;
   batchSize: number;
@@ -847,7 +893,10 @@ export function buildBatchSceneFixPrompt(opts: {
     | "characterId"
     | "customCharacters"
     | "characterProfile"
-  > & { goal?: string };
+  > & {
+    goal?: string;
+    photos?: { id?: string; name?: string }[];
+  };
   activeStyle?: VisualStyle;
   sceneStartIndex: number;
   batchSize: number;
@@ -931,4 +980,31 @@ export function buildPendingSceneRuns(
   }
   return runs;
 }
+
+export function buildPromptProjectPayload(
+  project: MotionProject,
+  scenesOverride?: SceneItem[]
+) {
+  const sourceScenes = scenesOverride || project.scenes || [];
+  return {
+    styleId: project.styleId,
+    artDirectorStyle: project.artDirectorStyle,
+    brandAccentOverride: project.brandAccentOverride,
+    aspectRatio: project.aspectRatio,
+    subtitleStyle: project.subtitleStyle,
+    subtitleScale: project.subtitleScale,
+    characterId: project.characterId,
+    customCharacters: project.customCharacters,
+    characterProfile: project.characterProfile,
+    goal: project.goal,
+    photos: (project.photos || []).map((ph) => ({ id: ph.id, name: ph.name })),
+    scenes: sourceScenes.map((sc) => ({
+      ...sc,
+      customImageDataUrl: undefined,
+      customVideoDataUrl: undefined,
+      audioDataUrl: undefined,
+    })),
+  };
+}
+
 
