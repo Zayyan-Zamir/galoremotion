@@ -9,7 +9,19 @@ import type {
   VisualStyle,
 } from "../types/motion";
 
-export type BlockyEnvId = "ruang_tamu" | "teras" | "kamar" | "dapur" | "jalan" | "kantor" | "studio";
+export type BlockyEnvId =
+  | "ruang_tamu"
+  | "teras"
+  | "kamar"
+  | "dapur"
+  | "jalan"
+  | "gang"
+  | "kantor"
+  | "studio"
+  | "kelas"
+  | "warung"
+  | "sekolah"
+  | "pos_ronda";
 export type BlockyMoodId =
   | "day"
   | "interior"
@@ -91,7 +103,18 @@ export type BlockyPropId =
   | "laptop"
   | "kopi"
   | "kado"
-  | "mic";
+  | "mic"
+  | "sepeda"
+  | "motor"
+  | "mobil"
+  | "gerobak"
+  | "paket"
+  | "belanjaan"
+  | "bola"
+  | "payung"
+  | "galon"
+  | "kunci"
+  | "helm";
 
 export type BlockyRoleId =
   | "hero"
@@ -117,6 +140,13 @@ export interface BlockyActorSpec {
   pantsColor?: string;
   skinColor?: string;
   hairColor?: string;
+  uniform?: "none" | "sd" | "smp" | "sma";
+  backpack?: boolean | string;
+  bike?: boolean | "normal" | "flat" | "rusty" | "rusty_flat";
+  helmet?: boolean | string;
+  vehicle?: "none" | "sepeda" | "motor" | "ojol" | "mobil" | "gerobak";
+  vehicleFlat?: boolean;
+  vehicleColor?: string;
 }
 
 export interface BlockyDirectorInput {
@@ -1272,7 +1302,7 @@ function drawBlockyFaceToCanvas(
   }
 
   // Iconic chibi eyes: tall smooth dark vertical ovals with crisp white specular oval (NO harsh box sclera!)
-  if (expression === "tidur" || blinkAmt > 0.72) {
+  if (expression === "tidur" || blinkAmt > 0.85) {
     ctx.strokeStyle = ink;
     ctx.lineWidth = 7.5;
     ctx.lineCap = "round";
@@ -1282,7 +1312,7 @@ function drawBlockyFaceToCanvas(
     ctx.moveTo(rightEyeX - 15, eyeY + 2);
     ctx.quadraticCurveTo(rightEyeX, eyeY + 10, rightEyeX + 15, eyeY + 2);
     ctx.stroke();
-  } else if (expression === "senang" || expression === "bangga" || expression === "terharu") {
+  } else if (expression === "terharu") {
     ctx.strokeStyle = ink;
     ctx.lineWidth = 8.5;
     ctx.lineCap = "round";
@@ -1292,13 +1322,39 @@ function drawBlockyFaceToCanvas(
     ctx.moveTo(rightEyeX - 16, eyeY + 6);
     ctx.quadraticCurveTo(rightEyeX, eyeY - 14, rightEyeX + 16, eyeY + 6);
     ctx.stroke();
-    if (expression === "terharu") {
-      ctx.fillStyle = "#5CC8F5";
+    ctx.fillStyle = "#5CC8F5";
+    ctx.beginPath();
+    ctx.ellipse(leftEyeX - 10, eyeY + 18, 4.5, 8, 0, 0, Math.PI * 2);
+    ctx.ellipse(rightEyeX + 10, eyeY + 18, 4.5, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (expression === "senang" || expression === "bangga") {
+    // Cheerful OPEN glossy eyes so happy characters look awake, warm, and alive (never sleepy/closed!)
+    const rx = 15;
+    const ry = expression === "senang" ? 21.5 : 19.5;
+    [leftEyeX, rightEyeX].forEach((ex) => {
+      ctx.fillStyle = ink;
       ctx.beginPath();
-      ctx.ellipse(leftEyeX - 10, eyeY + 18, 4.5, 8, 0, 0, Math.PI * 2);
-      ctx.ellipse(rightEyeX + 10, eyeY + 18, 4.5, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(ex + pxOff, eyeY - 1, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();
-    }
+      ctx.fillStyle = "#FFFFFF";
+      ctx.beginPath();
+      ctx.ellipse(ex + pxOff - 4.4, eyeY - ry * 0.36, 5.1, 7.6, -0.18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.8)";
+      ctx.beginPath();
+      ctx.arc(ex + pxOff + 4.8, eyeY + ry * 0.32, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      if (actorStyle.isFemale) {
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 4.2;
+        ctx.lineCap = "round";
+        const dir = ex === leftEyeX ? -1 : 1;
+        ctx.beginPath();
+        ctx.moveTo(ex + pxOff + dir * (rx - 2), eyeY - ry * 0.62);
+        ctx.lineTo(ex + pxOff + dir * (rx + 7), eyeY - ry * 0.85);
+        ctx.stroke();
+      }
+    });
   } else if (expression === "curiga" || expression === "sinis" || expression === "mengantuk") {
     // Half-lidded deadpan oval eyes (classic dry-comedy expression!)
     [leftEyeX, rightEyeX].forEach((ex) => {
@@ -1780,9 +1836,665 @@ function buildPropMesh(eng: EngineSingleton, prop: BlockyPropId): THREE.Group | 
     );
     head.position.y = 0.16;
     g.add(handle, head);
+  } else if (prop === "sepeda") {
+    return buildBlockyBicycle(eng, { frameColor: "#0F766E", isRusty: true, isFlat: false, wheelSpin: 0 });
+  } else if (prop === "motor") {
+    return buildBlockyMotorbike(eng, { bodyColor: "#DC2626", isOjol: false, isFlat: false, wheelSpin: 0 });
+  } else if (prop === "mobil") {
+    return buildBlockyCar(eng, { bodyColor: "#38BDF8", wheelSpin: 0 });
+  } else if (prop === "gerobak") {
+    return buildBlockyCart(eng, { awningColor: "#DC2626" });
+  } else if (prop === "paket") {
+    // Classic COD cardboard parcel with packing tape & white shipping label
+    const box = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, 0.36, 0.28, 0.28, 0.02),
+      getMaterial(eng, "#C89B6E", 0.86, 0.02)
+    );
+    const tape = new THREE.Mesh(
+      getBoxGeometry(eng, 0.37, 0.29, 0.055),
+      getMaterial(eng, "#A16207", 0.62, 0.04)
+    );
+    const tapeCross = new THREE.Mesh(
+      getBoxGeometry(eng, 0.055, 0.04, 0.29),
+      getMaterial(eng, "#A16207", 0.62, 0.04)
+    );
+    tapeCross.position.y = 0.132;
+    const label = new THREE.Mesh(
+      getBoxGeometry(eng, 0.15, 0.1, 0.015),
+      getMaterial(eng, "#F8FAFC", 0.85, 0.02)
+    );
+    label.userData.skipOutline = true;
+    label.position.set(0.06, 0.03, 0.142);
+    g.add(box, tape, tapeCross, label);
+  } else if (prop === "belanjaan") {
+    // Grocery plastic bag / tote with peeking veggies & bread
+    const bag = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, 0.32, 0.34, 0.22, 0.36),
+      getMaterial(eng, "#EF4444", 0.68, 0.04)
+    );
+    const handleL = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, 0.04, 0.16, 0.04, 0.01),
+      getMaterial(eng, "#FCA5A5", 0.72, 0.02)
+    );
+    handleL.position.set(-0.08, 0.2, 0);
+    const handleR = handleL.clone();
+    handleR.position.x = 0.08;
+    const greens = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, 0.14, 0.18, 0.12, 0.6),
+      getMaterial(eng, "#22C55E", 0.78, 0.02)
+    );
+    greens.position.set(-0.06, 0.2, 0.02);
+    const baguette = new THREE.Mesh(
+      getCylinderGeometry(eng, 0.045, 0.045, 0.26, 8),
+      getMaterial(eng, "#D97706", 0.82, 0.02)
+    );
+    baguette.position.set(0.08, 0.22, -0.02);
+    baguette.rotation.z = -0.25;
+    g.add(bag, handleL, handleR, greens, baguette);
+  } else if (prop === "bola") {
+    const ballKey = "prop:bola";
+    let ballGeo = eng.geoCache.get(ballKey);
+    if (!ballGeo) {
+      ballGeo = new THREE.SphereGeometry(0.19, 14, 12);
+      eng.geoCache.set(ballKey, ballGeo);
+    }
+    const ball = new THREE.Mesh(
+      ballGeo,
+      getMaterial(eng, "#F8FAFC", 0.55, 0.04)
+    );
+    const patchMat = getMaterial(eng, "#0F172A", 0.65, 0.05);
+    const offsets: [number, number, number][] = [
+      [0, 0.15, 0.09],
+      [0.14, 0.04, 0.09],
+      [-0.14, 0.04, 0.09],
+      [0, -0.1, 0.14],
+    ];
+    offsets.forEach(([px, py, pz]) => {
+      const p = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.08, 0.08, 0.04, 0.65), patchMat);
+      p.userData.skipOutline = true;
+      p.position.set(px, py, pz);
+      ball.add(p);
+    });
+    g.add(ball);
+  } else if (prop === "payung") {
+    const pole = new THREE.Mesh(
+      getCylinderGeometry(eng, 0.02, 0.02, 0.78, 8),
+      getMaterial(eng, "#78350F", 0.7, 0.1)
+    );
+    pole.position.y = 0.26;
+    const canopyKey = "prop:payung_canopy";
+    let canopyGeo = eng.geoCache.get(canopyKey);
+    if (!canopyGeo) {
+      canopyGeo = new THREE.ConeGeometry(0.54, 0.28, 10);
+      eng.geoCache.set(canopyKey, canopyGeo);
+    }
+    const canopy = new THREE.Mesh(
+      canopyGeo,
+      getMaterial(eng, "#38BDF8", 0.45, 0.05)
+    );
+    canopy.position.y = 0.64;
+    const tip = new THREE.Mesh(
+      getCylinderGeometry(eng, 0.015, 0.024, 0.1, 6),
+      getMaterial(eng, "#FACC15", 0.35, 0.6)
+    );
+    tip.position.y = 0.81;
+    const handle = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, 0.11, 0.04, 0.04, 0.015),
+      getMaterial(eng, "#78350F", 0.7, 0.1)
+    );
+    handle.position.set(-0.045, -0.12, 0);
+    g.add(pole, canopy, tip, handle);
+  } else if (prop === "galon") {
+    // Iconic Indonesian translucent aqua-blue water gallon jug!
+    const body = new THREE.Mesh(
+      getCylinderGeometry(eng, 0.19, 0.19, 0.42, 12),
+      getMaterial(eng, "#0EA5E9", 0.25, 0.08, "#38BDF8", 0.22)
+    );
+    const shoulder = new THREE.Mesh(
+      getCylinderGeometry(eng, 0.08, 0.19, 0.12, 12),
+      getMaterial(eng, "#0EA5E9", 0.25, 0.08, "#38BDF8", 0.22)
+    );
+    shoulder.position.y = 0.27;
+    const cap = new THREE.Mesh(
+      getCylinderGeometry(eng, 0.065, 0.065, 0.07, 10),
+      getMaterial(eng, "#1D4ED8", 0.45, 0.1)
+    );
+    cap.position.y = 0.35;
+    const rib = new THREE.Mesh(
+      getCylinderGeometry(eng, 0.198, 0.198, 0.05, 12),
+      getMaterial(eng, "#7DD3FC", 0.28, 0.06)
+    );
+    rib.position.y = 0.06;
+    g.add(body, shoulder, cap, rib);
+  } else if (prop === "kunci") {
+    const fob = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, 0.11, 0.15, 0.04, 0.45),
+      getMaterial(eng, "#1E293B", 0.45, 0.25)
+    );
+    const blade = new THREE.Mesh(
+      getBoxGeometry(eng, 0.032, 0.16, 0.015),
+      getMaterial(eng, "#CBD5E1", 0.25, 0.85)
+    );
+    blade.position.y = -0.14;
+    const tag = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, 0.08, 0.08, 0.02, 0.01),
+      getMaterial(eng, "#FACC15", 0.4, 0.3)
+    );
+    tag.position.set(0.06, 0.08, 0.01);
+    g.add(fob, blade, tag);
+  } else if (prop === "helm") {
+    const shell = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, 0.32, 0.26, 0.34, 0.68),
+      getMaterial(eng, "#16A34A", 0.32, 0.15)
+    );
+    const visor = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, 0.31, 0.11, 0.1, 0.45),
+      getMaterial(eng, "#0F172A", 0.16, 0.35)
+    );
+    visor.position.set(0, -0.02, 0.15);
+    g.add(shell, visor);
   }
 
   return g;
+}
+
+function buildBlockyBicycle(
+  eng: EngineSingleton,
+  opts: { frameColor?: string; isRusty?: boolean; isFlat?: boolean; wheelSpin?: number } = {}
+): THREE.Group {
+  const bike = new THREE.Group();
+  const isRusty = Boolean(opts.isRusty);
+  const isFlat = Boolean(opts.isFlat);
+  const spin = opts.wheelSpin ?? 0;
+
+  const tireMat = getMaterial(eng, "#1C1917", 0.92, 0.04);
+  const rimMat = getMaterial(eng, isRusty ? "#8C6D62" : "#CBD5E1", isRusty ? 0.65 : 0.28, isRusty ? 0.35 : 0.78);
+  const frameMat = getMaterial(eng, opts.frameColor || (isRusty ? "#5C3D2E" : "#0F766E"), isRusty ? 0.76 : 0.42, isRusty ? 0.28 : 0.45);
+  const barMat = getMaterial(eng, isRusty ? "#8C4A2F" : "#E2E8F0", isRusty ? 0.68 : 0.25, isRusty ? 0.42 : 0.85);
+  const leatherMat = getMaterial(eng, "#5C3A21", 0.78, 0.05);
+  const bellMat = getMaterial(eng, "#FACC15", 0.28, 0.82);
+
+  // Cached wheel geometries (oriented in X-Y plane, riding along +X or -X; we build along Z-forward so X is axle)
+  const tireKey = "bike:tire";
+  let tireGeo = eng.geoCache.get(tireKey);
+  if (!tireGeo) {
+    tireGeo = new THREE.TorusGeometry(0.32, 0.055, 8, 22);
+    tireGeo.rotateY(Math.PI / 2);
+    eng.geoCache.set(tireKey, tireGeo);
+  }
+  const rimKey = "bike:rim";
+  let rimGeo = eng.geoCache.get(rimKey);
+  if (!rimGeo) {
+    rimGeo = new THREE.TorusGeometry(0.26, 0.022, 6, 20);
+    rimGeo.rotateY(Math.PI / 2);
+    eng.geoCache.set(rimKey, rimGeo);
+  }
+
+  const makeWheel = (wz: number, flatRear: boolean) => {
+    const wg = new THREE.Group();
+    const radius = flatRear ? 0.22 : 0.37;
+    wg.position.set(0, radius, wz);
+    if (flatRear) wg.scale.set(1, 0.58, 1.12);
+    wg.rotation.x = spin;
+
+    const tire = new THREE.Mesh(tireGeo!, tireMat);
+    tire.castShadow = true;
+    const rim = new THREE.Mesh(rimGeo!, rimMat);
+    const hub = new THREE.Mesh(getCylinderGeometry(eng, 0.045, 0.045, 0.12, 8), rimMat);
+    hub.rotation.z = Math.PI / 2;
+    wg.add(tire, rim, hub);
+    for (let i = 0; i < 6; i++) {
+      const sp = new THREE.Mesh(getBoxGeometry(eng, 0.014, 0.5, 0.014), rimMat);
+      sp.userData.skipOutline = true;
+      sp.rotation.x = (i * Math.PI) / 6;
+      wg.add(sp);
+    }
+    return wg;
+  };
+
+  // Wheels positioned along Z (+Z front, -Z rear) so bike naturally faces same direction as actor!
+  const frontWheel = makeWheel(0.56, false);
+  const rearWheel = makeWheel(-0.56, isFlat);
+  bike.add(frontWheel, rearWheel);
+
+  const frameBody = new THREE.Group();
+  if (isFlat) {
+    // Tilt rear frame noticeably down when rear tire is flat!
+    frameBody.rotation.x = -0.14;
+    frameBody.position.y = -0.06;
+  }
+
+  const addTube = (p1: [number, number, number], p2: [number, number, number], r: number, mat: THREE.Material) => {
+    const v1 = new THREE.Vector3(...p1);
+    const v2 = new THREE.Vector3(...p2);
+    const len = v1.distanceTo(v2);
+    const mesh = new THREE.Mesh(getCylinderGeometry(eng, r, r, len, 8), mat);
+    mesh.position.copy(v1).add(v2).multiplyScalar(0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v2.clone().sub(v1).normalize());
+    mesh.castShadow = true;
+    frameBody.add(mesh);
+  };
+
+  // Classic Indonesian vintage ontel double-bar frame
+  addTube([0, 0.37, -0.56], [0, 0.38, -0.04], 0.028, frameMat); // chainstay
+  addTube([0, 0.37, -0.56], [0, 0.84, -0.18], 0.025, frameMat); // seatstay
+  addTube([0, 0.38, -0.04], [0, 0.92, -0.2], 0.032, frameMat); // seat tube
+  addTube([0, 0.38, -0.04], [0, 0.82, 0.42], 0.032, frameMat); // down tube
+  addTube([0, 0.82, -0.18], [0, 0.84, 0.42], 0.028, frameMat); // top tube 1 (ontel style)
+  addTube([0, 0.72, -0.14], [0, 0.74, 0.39], 0.024, frameMat); // top tube 2 (ontel style)
+  addTube([0, 0.37, 0.56], [0, 0.96, 0.4], 0.03, frameMat); // front fork
+  addTube([0, 0.92, 0.4], [0, 1.12, 0.36], 0.026, barMat); // handlebar stem
+
+  // Wide vintage handlebars + rubber grips + brass bicycle bell + headlamp
+  addTube([-0.32, 1.1, 0.24], [0, 1.12, 0.36], 0.022, barMat);
+  addTube([0.32, 1.1, 0.24], [0, 1.12, 0.36], 0.022, barMat);
+  const gripL = new THREE.Mesh(getCylinderGeometry(eng, 0.03, 0.03, 0.14, 8), tireMat);
+  gripL.rotation.x = Math.PI / 2;
+  gripL.position.set(-0.34, 1.09, 0.19);
+  const gripR = gripL.clone();
+  gripR.position.x = 0.34;
+  const bell = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.09, 0.065, 0.09, 0.82), bellMat);
+  bell.userData.skipOutline = true;
+  bell.position.set(0.18, 1.15, 0.32);
+  const headlamp = new THREE.Mesh(
+    getCylinderGeometry(eng, 0.075, 0.06, 0.11, 10),
+    getMaterial(eng, "#FEF08A", 0.22, 0.3, "#FACC15", 0.45)
+  );
+  headlamp.rotation.x = Math.PI / 2;
+  headlamp.position.set(0, 0.82, 0.5);
+
+  // Vintage leather saddle + rear luggage rack + chain guard
+  const saddle = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.22, 0.09, 0.32, 0.62), leatherMat);
+  saddle.position.set(0, 0.96, -0.22);
+  saddle.castShadow = true;
+  const rack = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.22, 0.04, 0.48, 0.01), barMat);
+  rack.position.set(0, 0.78, -0.58);
+  const chainGuard = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.06, 0.16, 0.58, 0.02), frameMat);
+  chainGuard.position.set(0.08, 0.38, -0.28);
+
+  // Pedals crankset rotating with wheel spin
+  const crank = new THREE.Group();
+  crank.position.set(0, 0.38, -0.04);
+  crank.rotation.x = spin * 0.85;
+  const pArmL = new THREE.Mesh(getBoxGeometry(eng, 0.03, 0.18, 0.03), rimMat);
+  pArmL.position.set(-0.1, 0.08, 0);
+  const pArmR = new THREE.Mesh(getBoxGeometry(eng, 0.03, 0.18, 0.03), rimMat);
+  pArmR.position.set(0.1, -0.08, 0);
+  const padL = new THREE.Mesh(getBoxGeometry(eng, 0.11, 0.03, 0.07), tireMat);
+  padL.position.set(-0.15, 0.16, 0);
+  const padR = padL.clone();
+  padR.position.set(0.15, -0.16, 0);
+  crank.add(pArmL, pArmR, padL, padR);
+
+  // Kickstand resting down flush on the alley floor
+  addTube([0.05, 0.36, -0.24], [0.24, 0.02, -0.28], 0.016, barMat);
+
+  frameBody.add(gripL, gripR, bell, headlamp, saddle, rack, chainGuard, crank);
+  bike.add(frameBody);
+
+  // Ground contact shadow beneath bicycle
+  const bikeShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.95, 1.8),
+    new THREE.MeshBasicMaterial({
+      map: eng.contactShadowTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.5,
+    })
+  );
+  bikeShadow.rotation.x = -Math.PI / 2;
+  bikeShadow.position.y = 0.012;
+  bikeShadow.userData.skipOutline = true;
+  bike.add(bikeShadow);
+
+  return bike;
+}
+
+function buildBlockyMotorbike(
+  eng: EngineSingleton,
+  opts: { bodyColor?: string; isOjol?: boolean; isFlat?: boolean; wheelSpin?: number } = {}
+): THREE.Group {
+  const moto = new THREE.Group();
+  const isOjol = Boolean(opts.isOjol);
+  const isFlat = Boolean(opts.isFlat);
+  const spin = opts.wheelSpin ?? 0;
+  const paintHex = opts.bodyColor || (isOjol ? "#16A34A" : "#DC2626");
+
+  const bodyMat = getMaterial(eng, paintHex, 0.32, 0.22);
+  const trimMat = getMaterial(eng, "#1E293B", 0.72, 0.08);
+  const metalMat = getMaterial(eng, "#CBD5E1", 0.26, 0.82);
+  const tireMat = getMaterial(eng, "#171717", 0.92, 0.04);
+  const seatMat = getMaterial(eng, "#27272A", 0.84, 0.04);
+  const headlampMat = getMaterial(eng, "#FEF9C3", 0.18, 0.1, "#FACC15", 1.35);
+  const tailLampMat = getMaterial(eng, "#EF4444", 0.28, 0.1, "#EF4444", 0.95);
+
+  const tireKey = "moto:tire";
+  let tireGeo = eng.geoCache.get(tireKey);
+  if (!tireGeo) {
+    tireGeo = new THREE.TorusGeometry(0.24, 0.085, 8, 20);
+    tireGeo.rotateY(Math.PI / 2);
+    eng.geoCache.set(tireKey, tireGeo);
+  }
+  const rimKey = "moto:rim";
+  let rimGeo = eng.geoCache.get(rimKey);
+  if (!rimGeo) {
+    rimGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.11, 10);
+    rimGeo.rotateZ(Math.PI / 2);
+    eng.geoCache.set(rimKey, rimGeo);
+  }
+
+  const makeMotoWheel = (wz: number, flatRear: boolean) => {
+    const wg = new THREE.Group();
+    const ry = flatRear ? 0.21 : 0.32;
+    wg.position.set(0, ry, wz);
+    if (flatRear) wg.scale.set(1.08, 0.62, 1.12);
+    wg.rotation.x = spin;
+
+    const tire = new THREE.Mesh(tireGeo!, tireMat);
+    tire.castShadow = true;
+    const rim = new THREE.Mesh(rimGeo!, metalMat);
+    wg.add(tire, rim);
+    for (let i = 0; i < 3; i++) {
+      const spoke = new THREE.Mesh(getBoxGeometry(eng, 0.09, 0.31, 0.04), trimMat);
+      spoke.userData.skipOutline = true;
+      spoke.rotation.x = (i * Math.PI) / 3;
+      wg.add(spoke);
+    }
+    return wg;
+  };
+
+  moto.add(makeMotoWheel(0.62, false), makeMotoWheel(-0.62, isFlat));
+
+  const chassis = new THREE.Group();
+  if (isFlat) {
+    chassis.rotation.x = -0.11;
+    chassis.position.y = -0.05;
+  }
+
+  // Scooter footboard & lower deck
+  const deck = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.44, 0.16, 0.88, 0.03), trimMat);
+  deck.position.set(0, 0.38, 0.02);
+  deck.castShadow = true;
+
+  // Sculpted front legshield fairing (matic look!)
+  const frontFairing = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.48, 0.68, 0.34, 0.34), bodyMat);
+  frontFairing.position.set(0, 0.69, 0.48);
+  frontFairing.rotation.x = -0.22;
+  frontFairing.castShadow = true;
+
+  // Front fender
+  const fender = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.24, 0.14, 0.42, 0.45), bodyMat);
+  fender.position.set(0, 0.56, 0.66);
+
+  // Rear side body panels + seat
+  const rearBody = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.5, 0.42, 0.86, 0.34), bodyMat);
+  rearBody.position.set(0, 0.62, -0.44);
+  rearBody.castShadow = true;
+  const seat = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.42, 0.15, 0.78, 0.42), seatMat);
+  seat.position.set(0, 0.87, -0.34);
+  seat.castShadow = true;
+
+  // Headlight, tail light, license plates
+  const headlamp = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.24, 0.16, 0.1, 0.45), headlampMat);
+  headlamp.position.set(0, 0.86, 0.64);
+  const tailLamp = new THREE.Mesh(getBoxGeometry(eng, 0.22, 0.1, 0.08), tailLampMat);
+  tailLamp.position.set(0, 0.72, -0.88);
+  const plateRear = new THREE.Mesh(getBoxGeometry(eng, 0.22, 0.12, 0.03), trimMat);
+  plateRear.position.set(0, 0.52, -0.9);
+  plateRear.userData.skipOutline = true;
+
+  // Handlebars, grips & twin rearview mirrors
+  const barCover = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.36, 0.18, 0.2, 0.38), bodyMat);
+  barCover.position.set(0, 1.07, 0.4);
+  const handle = new THREE.Mesh(getCylinderGeometry(eng, 0.035, 0.035, 0.76, 8), trimMat);
+  handle.rotation.z = Math.PI / 2;
+  handle.position.set(0, 1.08, 0.36);
+  const mirrorL = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.14, 0.09, 0.04, 0.015), trimMat);
+  mirrorL.position.set(-0.34, 1.24, 0.38);
+  const mirrorR = mirrorL.clone();
+  mirrorR.position.x = 0.34;
+  const stemL = new THREE.Mesh(getCylinderGeometry(eng, 0.012, 0.012, 0.16, 6), metalMat);
+  stemL.position.set(-0.28, 1.16, 0.38);
+  const stemR = stemL.clone();
+  stemR.position.x = 0.28;
+
+  // Exhaust muffler + kickstand
+  const exhaust = new THREE.Mesh(getCylinderGeometry(eng, 0.065, 0.055, 0.62, 10), metalMat);
+  exhaust.rotation.x = Math.PI / 2 + 0.12;
+  exhaust.position.set(0.3, 0.34, -0.46);
+  const stand = new THREE.Mesh(getCylinderGeometry(eng, 0.018, 0.018, 0.42, 6), metalMat);
+  stand.position.set(-0.22, 0.21, -0.05);
+  stand.rotation.z = -0.35;
+
+  chassis.add(
+    deck, frontFairing, fender, rearBody, seat, headlamp, tailLamp,
+    plateRear, barCover, handle, mirrorL, mirrorR, stemL, stemR, exhaust, stand
+  );
+
+  // Optional Ojol green courier top box!
+  if (isOjol) {
+    const rack = new THREE.Mesh(getBoxGeometry(eng, 0.36, 0.05, 0.28), trimMat);
+    rack.position.set(0, 0.9, -0.84);
+    const box = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.46, 0.42, 0.42, 0.26), getMaterial(eng, "#15803D", 0.52, 0.08));
+    box.position.set(0, 1.12, -0.86);
+    box.castShadow = true;
+    const stripe = new THREE.Mesh(getBoxGeometry(eng, 0.48, 0.07, 0.44), getMaterial(eng, "#F8FAFC", 0.6, 0.05));
+    stripe.userData.skipOutline = true;
+    stripe.position.set(0, 1.14, -0.86);
+    chassis.add(rack, box, stripe);
+  }
+
+  moto.add(chassis);
+
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.05, 2.05),
+    new THREE.MeshBasicMaterial({
+      map: eng.contactShadowTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.52,
+    })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.012;
+  shadow.userData.skipOutline = true;
+  moto.add(shadow);
+
+  return moto;
+}
+
+function buildBlockyCar(
+  eng: EngineSingleton,
+  opts: { bodyColor?: string; wheelSpin?: number } = {}
+): THREE.Group {
+  const car = new THREE.Group();
+  const spin = opts.wheelSpin ?? 0;
+  const bodyMat = getMaterial(eng, opts.bodyColor || "#38BDF8", 0.3, 0.25);
+  const glassMat = getMaterial(eng, "#0F172A", 0.14, 0.45);
+  const trimMat = getMaterial(eng, "#334155", 0.72, 0.12);
+  const tireMat = getMaterial(eng, "#171717", 0.92, 0.04);
+  const rimMat = getMaterial(eng, "#E2E8F0", 0.25, 0.85);
+
+  const lower = new THREE.Mesh(getRoundedPillowGeometry(eng, 1.65, 0.68, 3.1, 0.22), bodyMat);
+  lower.position.y = 0.68;
+  lower.castShadow = true;
+  lower.receiveShadow = true;
+
+  const cabin = new THREE.Mesh(getRoundedPillowGeometry(eng, 1.46, 0.68, 1.85, 0.26), bodyMat);
+  cabin.position.set(0, 1.24, -0.18);
+  cabin.castShadow = true;
+
+  // Windshield & rear/side windows
+  const windshield = new THREE.Mesh(getBeveledBoxGeometry(eng, 1.28, 0.46, 0.1, 0.02), glassMat);
+  windshield.position.set(0, 1.24, 0.74);
+  windshield.rotation.x = -0.22;
+  const rearWin = new THREE.Mesh(getBeveledBoxGeometry(eng, 1.22, 0.42, 0.1, 0.02), glassMat);
+  rearWin.position.set(0, 1.24, -1.08);
+  rearWin.rotation.x = 0.18;
+  const sideWinL = new THREE.Mesh(getBoxGeometry(eng, 0.06, 0.4, 1.38), glassMat);
+  sideWinL.position.set(-0.72, 1.24, -0.18);
+  sideWinL.userData.skipOutline = true;
+  const sideWinR = sideWinL.clone();
+  sideWinR.position.x = 0.72;
+
+  // Bumpers, headlights, taillights
+  const bumperF = new THREE.Mesh(getBeveledBoxGeometry(eng, 1.68, 0.18, 0.22, 0.03), trimMat);
+  bumperF.position.set(0, 0.42, 1.5);
+  const bumperR = bumperF.clone();
+  bumperR.position.z = -1.5;
+
+  const headMat = getMaterial(eng, "#FEF08A", 0.2, 0.1, "#FACC15", 1.2);
+  const hlL = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.34, 0.18, 0.1, 0.02), headMat);
+  hlL.position.set(-0.52, 0.76, 1.54);
+  const hlR = hlL.clone();
+  hlR.position.x = 0.52;
+
+  const tailMat = getMaterial(eng, "#EF4444", 0.28, 0.1, "#EF4444", 0.9);
+  const tlL = new THREE.Mesh(getBoxGeometry(eng, 0.36, 0.16, 0.08), tailMat);
+  tlL.position.set(-0.52, 0.76, -1.54);
+  const tlR = tlL.clone();
+  tlR.position.x = 0.52;
+
+  car.add(lower, cabin, windshield, rearWin, sideWinL, sideWinR, bumperF, bumperR, hlL, hlR, tlL, tlR);
+
+  // 4 Wheels
+  const wheelCoords: [number, number][] = [
+    [-0.82, 0.95],
+    [0.82, 0.95],
+    [-0.82, -0.95],
+    [0.82, -0.95],
+  ];
+  wheelCoords.forEach(([wx, wz]) => {
+    const wg = new THREE.Group();
+    wg.position.set(wx, 0.34, wz);
+    wg.rotation.x = spin;
+    const tire = new THREE.Mesh(getCylinderGeometry(eng, 0.34, 0.34, 0.24, 14), tireMat);
+    tire.rotation.z = Math.PI / 2;
+    tire.castShadow = true;
+    const rim = new THREE.Mesh(getCylinderGeometry(eng, 0.19, 0.19, 0.26, 10), rimMat);
+    rim.rotation.z = Math.PI / 2;
+    wg.add(tire, rim);
+    car.add(wg);
+  });
+
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.35, 3.85),
+    new THREE.MeshBasicMaterial({
+      map: eng.contactShadowTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.5,
+    })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.012;
+  shadow.userData.skipOutline = true;
+  car.add(shadow);
+
+  return car;
+}
+
+function buildBlockyCart(
+  eng: EngineSingleton,
+  opts: { awningColor?: string } = {}
+): THREE.Group {
+  const cart = new THREE.Group();
+  const woodMat = getMaterial(eng, "#92400E", 0.82, 0.03);
+  const darkWoodMat = getMaterial(eng, "#5C3A21", 0.85, 0.02);
+  const metalMat = getMaterial(eng, "#CBD5E1", 0.28, 0.78);
+  const glassMat = getMaterial(eng, "#BAE6FD", 0.18, 0.15, "#7DD3FC", 0.22);
+  const awningMat = getMaterial(eng, opts.awningColor || "#DC2626", 0.65, 0.04);
+
+  // Lower wooden counter body
+  const base = new THREE.Mesh(getBeveledBoxGeometry(eng, 1.55, 0.86, 0.86, 0.03), woodMat);
+  base.position.set(0, 0.84, 0);
+  base.castShadow = true;
+
+  // Glass display case on top
+  const glassCase = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.96, 0.64, 0.74, 0.02), glassMat);
+  glassCase.position.set(-0.24, 1.58, 0);
+  const pot = new THREE.Mesh(getCylinderGeometry(eng, 0.22, 0.2, 0.34, 12), metalMat);
+  pot.position.set(0.46, 1.44, 0);
+  const potLid = new THREE.Mesh(getCylinderGeometry(eng, 0.24, 0.24, 0.05, 12), metalMat);
+  potLid.position.set(0.46, 1.63, 0);
+
+  // Corner roof posts + bright tarpaulin canopy + red street-food banner strip
+  [
+    [-0.72, -0.38],
+    [0.72, -0.38],
+    [-0.72, 0.38],
+    [0.72, 0.38],
+  ].forEach(([px, pz]) => {
+    const post = new THREE.Mesh(getBoxGeometry(eng, 0.07, 1.0, 0.07), darkWoodMat);
+    post.position.set(px, 1.76, pz);
+    cart.add(post);
+  });
+  const roof = new THREE.Mesh(getBeveledBoxGeometry(eng, 1.88, 0.14, 1.18, 0.03), awningMat);
+  roof.position.set(0, 2.28, 0);
+  roof.castShadow = true;
+  const banner = new THREE.Mesh(getBoxGeometry(eng, 1.58, 0.26, 0.05), getMaterial(eng, "#FACC15", 0.55, 0.05));
+  banner.position.set(0, 1.06, 0.44);
+  banner.userData.skipOutline = true;
+
+  // Big cart wheels + push handles
+  [-0.5, 0.5].forEach((wx) => {
+    const w = new THREE.Mesh(getCylinderGeometry(eng, 0.38, 0.38, 0.1, 14), darkWoodMat);
+    w.rotation.x = Math.PI / 2;
+    w.position.set(wx, 0.38, 0.46);
+    w.castShadow = true;
+    const wBack = w.clone();
+    wBack.position.z = -0.46;
+    cart.add(w, wBack);
+  });
+  const handle = new THREE.Mesh(getCylinderGeometry(eng, 0.035, 0.035, 0.88, 8), darkWoodMat);
+  handle.rotation.x = Math.PI / 2;
+  handle.position.set(0.92, 1.18, 0);
+
+  cart.add(base, glassCase, pot, potLid, roof, banner, handle);
+
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.15, 1.4),
+    new THREE.MeshBasicMaterial({
+      map: eng.contactShadowTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.48,
+    })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.012;
+  shadow.userData.skipOutline = true;
+  cart.add(shadow);
+
+  return cart;
+}
+
+function addBlockyHelmet(eng: EngineSingleton, headPivot: THREE.Group, helmetColor: string) {
+  // Snug rounded half-face / ojol helmet shell with tinted visor & side vents
+  const shellMat = getMaterial(eng, helmetColor, 0.28, 0.18);
+  const visorMat = getMaterial(eng, "#0F172A", 0.14, 0.45);
+  const rimMat = getMaterial(eng, "#1E293B", 0.72, 0.08);
+
+  const shell = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.92, 0.56, 0.84, 0.56), shellMat);
+  shell.position.set(0, 0.5, -0.02);
+  shell.castShadow = true;
+
+  const rim = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.95, 0.11, 0.87, 0.44), rimMat);
+  rim.userData.thinOutline = true;
+  rim.position.set(0, 0.26, -0.02);
+
+  // Curved dark tinted front visor peeking slightly forward above eyes
+  const visor = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.82, 0.2, 0.14, 0.42), visorMat);
+  visor.userData.skipOutline = true;
+  visor.position.set(0, 0.34, 0.36);
+  visor.rotation.x = 0.14;
+
+  // Center white racing stripe for classic scooter/ojol readability
+  const stripe = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.16, 0.52, 0.8, 0.48), getMaterial(eng, "#F8FAFC", 0.42, 0.08));
+  stripe.userData.skipOutline = true;
+  stripe.position.set(0, 0.54, -0.03);
+
+  headPivot.add(shell, rim, visor, stripe);
 }
 
 function buildBlockyActor(
@@ -1798,9 +2510,18 @@ function buildBlockyActor(
   hips.position.y = 0.50; // Short stubby 1:2 chibi legs sit flush at y = 0
   root.add(hips);
 
+  const uniformMode = actor.uniform || "none";
+  const isUniform = uniformMode !== "none";
   const skinHex = actor.skinColor || "#EDA968";
-  const shirtHex = actor.shirtColor || "#8FA0B0";
-  const pantsHex = actor.pantsColor || "#2A2422";
+  const shirtHex = isUniform ? "#F8FAFC" : actor.shirtColor || "#8FA0B0";
+  const pantsHex =
+    uniformMode === "sd"
+      ? "#B91C1C"
+      : uniformMode === "smp"
+        ? "#1E3A8A"
+        : uniformMode === "sma"
+          ? "#64748B"
+          : actor.pantsColor || "#2A2422";
   const hairHex = actor.hairColor || "#2B241F";
   const archetype: CharacterArchetype | "dino_kostum" = actor.archetype || "cowok_biasa";
 
@@ -1817,6 +2538,7 @@ function buildBlockyActor(
     !isFemale &&
     !isDad &&
     (actor.id === "blocky_3d_cowok_santai" || /\braka\b/.test(roleLower));
+  const isRakaOutfit = isRaka && !isUniform;
 
   // Soft warm contact shadow disc grounded at y = 0.014
   const shadowPlane = new THREE.Mesh(
@@ -1832,19 +2554,19 @@ function buildBlockyActor(
   shadowPlane.position.y = 0.014;
   root.add(shadowPlane);
 
-  const shirtCenterStripe = archetype === "cowok_berjaket" ? "#E14434" : undefined;
-  const shirtMat = isRaka
+  const shirtCenterStripe = !isUniform && archetype === "cowok_berjaket" ? "#E14434" : undefined;
+  const shirtMat = isRakaOutfit
     ? getRakaQuiltMaterial(eng, shirtHex, "torso")
-    : getClothMaterial(eng, shirtHex, !isFemale && archetype !== "cowok_berjaket" && archetype !== "dino_kostum", shirtCenterStripe);
-  const sleeveMat = isRaka
+    : getClothMaterial(eng, shirtHex, !isUniform && !isFemale && archetype !== "cowok_berjaket" && archetype !== "dino_kostum", shirtCenterStripe);
+  const sleeveMat = isRakaOutfit
     ? getRakaQuiltMaterial(eng, shirtHex, "sleeve")
     : getMaterial(eng, shirtHex, 0.72, 0.02);
   const shirtSolidMat = getMaterial(eng, shirtHex, 0.72, 0.02);
   const pantsMat = getMaterial(eng, pantsHex, 0.76, 0.02);
   const skinMat = getMaterial(eng, skinHex, 0.72, 0.02);
-  const soleMat = getMaterial(eng, "#232A5C", 0.76, 0.02);
+  const soleMat = getMaterial(eng, isUniform ? "#18181B" : "#232A5C", 0.76, 0.02);
   const strapMat = getMaterial(eng, "#F4EFE6", 0.72, 0.02);
-  const useSandals = isRaka || (!isDad && archetype !== "cowok_muslim" && archetype !== "cewek_berhijab" && archetype !== "cewek_bercadar");
+  const useSandals = !isUniform && (isRaka || (!isDad && archetype !== "cowok_muslim" && archetype !== "cewek_berhijab" && archetype !== "cewek_bercadar"));
 
   // Short chunky rounded chibi legs + soft rounded feet/sandals
   const makeLeg = (xOffset: number) => {
@@ -1941,7 +2663,7 @@ function buildBlockyActor(
   torso.add(torsoMesh);
 
   // Raka signature outfit details: vertical red chest stripe, curved front seam, octagon back emblem
-  if (isRaka) {
+  if (isRakaOutfit) {
     // Curved front hoodie pocket seam decal (hugging lower belly surface z ≈ 0.337)
     const frontSeam = new THREE.Mesh(
       getCurvedFaceGeometry(eng, torsoW * 0.78, 0.30, 0.05, 0.014),
@@ -1993,6 +2715,61 @@ function buildBlockyActor(
   }
 
   // Archetype-specific soft clean details
+  if (isUniform) {
+    // Crisp Indonesian school uniform: collar flaps, tie, pocket badge & waist belt!
+    const tieHex = uniformMode === "sd" ? "#DC2626" : uniformMode === "smp" ? "#1D4ED8" : "#475569";
+    const tieMat = getMaterial(eng, tieHex, 0.65, 0.04);
+    const collarMat = getMaterial(eng, "#FFFFFF", 0.68, 0.02);
+
+    const flapL = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.16, 0.09, 0.06, 0.015), collarMat);
+    flapL.userData.thinOutline = true;
+    flapL.position.set(-0.11, 0.56, torsoD * 0.48);
+    flapL.rotation.z = -0.35;
+    const flapR = flapL.clone();
+    flapR.position.x = 0.11;
+    flapR.rotation.z = 0.35;
+
+    const tieKnot = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.09, 0.08, 0.06, 0.015), tieMat);
+    tieKnot.userData.skipOutline = true;
+    tieKnot.position.set(0, 0.52, torsoD * 0.51);
+    const tieTail = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.095, 0.32, 0.055, 0.012), tieMat);
+    tieTail.userData.thinOutline = true;
+    tieTail.position.set(0, 0.34, torsoD * 0.53);
+
+    const pocketBadge = new THREE.Mesh(getBoxGeometry(eng, 0.12, 0.1, 0.04), tieMat);
+    pocketBadge.userData.skipOutline = true;
+    pocketBadge.position.set(-0.19, 0.39, torsoD * 0.51);
+
+    const belt = new THREE.Mesh(getBeveledBoxGeometry(eng, torsoW * 1.02, 0.075, torsoD * 1.01, 0.018), getMaterial(eng, "#1F2937", 0.62, 0.18));
+    belt.userData.thinOutline = true;
+    belt.position.set(0, 0.06, 0.0);
+    const buckle = new THREE.Mesh(getBoxGeometry(eng, 0.12, 0.085, 0.06), getMaterial(eng, "#CBD5E1", 0.3, 0.8));
+    buckle.userData.skipOutline = true;
+    buckle.position.set(0, 0.06, torsoD * 0.52);
+
+    torso.add(flapL, flapR, tieKnot, tieTail, pocketBadge, belt, buckle);
+  }
+
+  // Optional cute chunky 3D school backpack strapped cleanly to the back!
+  if (actor.backpack) {
+    const bpColor = typeof actor.backpack === "string" && actor.backpack.startsWith("#") ? actor.backpack : "#1D4ED8";
+    const bpMain = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.52, 0.56, 0.24, 0.38), getMaterial(eng, bpColor, 0.72, 0.04));
+    bpMain.position.set(0, 0.34, -torsoD * 0.5 - 0.12);
+    bpMain.castShadow = true;
+    const bpPocket = new THREE.Mesh(getRoundedPillowGeometry(eng, 0.38, 0.26, 0.12, 0.34), getMaterial(eng, "#0F172A", 0.76, 0.04));
+    bpPocket.userData.thinOutline = true;
+    bpPocket.position.set(0, 0.23, -torsoD * 0.5 - 0.24);
+    const bpStrapL = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.09, 0.44, 0.09, 0.02), getMaterial(eng, bpColor, 0.72, 0.04));
+    bpStrapL.userData.skipOutline = true;
+    bpStrapL.position.set(-0.22, 0.38, torsoD * 0.46);
+    const bpStrapR = bpStrapL.clone();
+    bpStrapR.position.x = 0.22;
+    const bpFlap = new THREE.Mesh(getBoxGeometry(eng, 0.1, 0.05, 0.05), getMaterial(eng, "#FACC15", 0.38, 0.4));
+    bpFlap.userData.skipOutline = true;
+    bpFlap.position.set(0, 0.36, -torsoD * 0.5 - 0.28);
+    torso.add(bpMain, bpPocket, bpStrapL, bpStrapR, bpFlap);
+  }
+
   if (archetype === "dino_kostum") {
     const belly = new THREE.Mesh(
       getRoundedPillowGeometry(eng, 0.46, 0.44, 0.12, 0.62),
@@ -2115,7 +2892,15 @@ function buildBlockyActor(
   const headgearMount = new THREE.Group();
   headgearMount.position.y = 0.34;
   headPivot.add(headgearMount);
-  if (isRaka) {
+  if (actor.helmet) {
+    const helmHex =
+      typeof actor.helmet === "string" && actor.helmet.startsWith("#")
+        ? actor.helmet
+        : actor.vehicle === "ojol"
+          ? "#16A34A"
+          : "#DC2626";
+    addBlockyHelmet(eng, headPivot, helmHex);
+  } else if (isRaka) {
     addRakaExactHair(eng, headgearMount, hairHex);
   } else {
     addBlockyHeadgear(eng, headgearMount, archetype, hairHex, shirtHex);
@@ -2126,17 +2911,17 @@ function buildBlockyActor(
     const pivot = new THREE.Group();
     pivot.position.set(xOffset, 0.51, 0);
 
-    const isShortSleeve = !isRaka && (archetype === "cowok_biasa" || archetype === "cowok_modis");
-    const sleeveW = isRaka ? 0.265 : 0.24;
+    const isShortSleeve = !isRakaOutfit && (archetype === "cowok_biasa" || archetype === "cowok_modis" || isUniform);
+    const sleeveW = isRakaOutfit ? 0.265 : 0.24;
     const sleeve = new THREE.Mesh(
-      getRoundedPillowGeometry(eng, sleeveW, isShortSleeve ? 0.28 : 0.44, sleeveW, isRaka ? 0.58 : 0.72),
+      getRoundedPillowGeometry(eng, sleeveW, isShortSleeve ? 0.28 : 0.44, sleeveW, isRakaOutfit ? 0.58 : 0.72),
       sleeveMat
     );
     sleeve.position.y = isShortSleeve ? -0.10 : -0.18;
     sleeve.castShadow = true;
     pivot.add(sleeve);
 
-    if (isRaka) {
+    if (isRakaOutfit) {
       // Iconic round-hex swirl emblems on both upper & lower outer hoodie sleeve (matching sheet!)
       const emblemGeo = getCurvedFaceGeometry(eng, 0.115, 0.115, 0.012, 0.008);
       const emblemMat = getRakaDecalMaterial(eng, "sleeve_emblem");
@@ -2175,7 +2960,7 @@ function buildBlockyActor(
 
     const mount = new THREE.Group();
     if (attachMount) {
-      mount.position.set(0, -0.46, 0.14);
+      mount.position.set(0, -0.42, 0.09);
       pivot.add(mount);
     }
 
@@ -2817,8 +3602,290 @@ function buildEnvironmentSet(
   const isNight = mood === "night";
   const isDusk = mood === "dusk";
 
+  const addDetailedHouse = (
+    hx: number,
+    hz: number,
+    w: number,
+    h: number,
+    d: number,
+    wallHex: string,
+    roofHex: string,
+    rotY: number,
+    opts?: { hasAwning?: boolean; awningColor?: string; hasGate?: boolean; idx?: number }
+  ) => {
+    const house = new THREE.Group();
+    house.position.set(hx, 0, hz);
+    house.rotation.y = rotY;
+
+    // Concrete foundation plinth grounded cleanly at y = 0
+    const plinth = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, w + 0.16, 0.24, d + 0.16, 0.02),
+      getMaterial(eng, isNight ? "#475569" : "#A8A29E", 0.88, 0.02)
+    );
+    plinth.position.y = 0.12;
+    plinth.receiveShadow = true;
+
+    const body = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, w, h, d, 0.04),
+      getMaterial(eng, wallHex, 0.82, 0.02)
+    );
+    body.position.y = h / 2 + 0.2;
+    body.castShadow = true;
+    body.receiveShadow = true;
+
+    // Pitched tiled gable roof (4-sided pyramid prism scaled wide for unmistakable Indonesian rooftop silhouette)
+    const roofGeoKey = `roof:${w.toFixed(1)}:${d.toFixed(1)}`;
+    let roofGeo = eng.geoCache.get(roofGeoKey);
+    if (!roofGeo) {
+      roofGeo = new THREE.ConeGeometry(Math.max(w, d) * 0.72, 1.35, 4);
+      roofGeo.rotateY(Math.PI / 4);
+      roofGeo.scale((w + 0.65) / (Math.max(w, d) * 1.01), 1, (d + 0.65) / (Math.max(w, d) * 1.01));
+      eng.geoCache.set(roofGeoKey, roofGeo);
+    }
+    const roof = new THREE.Mesh(roofGeo, getMaterial(eng, roofHex, 0.74, 0.04));
+    roof.position.y = h + 0.86;
+    roof.castShadow = true;
+
+    // Eaves fascia board
+    const eave = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, w + 0.56, 0.16, d + 0.56, 0.02),
+      getMaterial(eng, isNight ? "#334155" : "#57534E", 0.8, 0.05)
+    );
+    eave.position.y = h + 0.22;
+
+    // Front wooden door with frame & knob
+    const doorFrame = new THREE.Mesh(
+      getBoxGeometry(eng, 0.92, 1.62, 0.08),
+      getMaterial(eng, "#5C4033", 0.84, 0.04)
+    );
+    doorFrame.position.set(-w * 0.2, 1.0, d * 0.5 + 0.02);
+    const door = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, 0.78, 1.5, 0.09, 0.015),
+      getMaterial(eng, "#92400E", 0.72, 0.04)
+    );
+    door.position.set(-w * 0.2, 0.96, d * 0.5 + 0.04);
+    const knob = new THREE.Mesh(
+      getRoundedPillowGeometry(eng, 0.07, 0.07, 0.07, 0.8),
+      getMaterial(eng, "#FACC15", 0.3, 0.8)
+    );
+    knob.userData.skipOutline = true;
+    knob.position.set(-w * 0.2 + 0.24, 0.92, d * 0.5 + 0.11);
+
+    // Paneled window with frame & divider slats
+    const winFrame = new THREE.Mesh(
+      getBoxGeometry(eng, 1.04, 0.92, 0.08),
+      getMaterial(eng, "#F8FAFC", 0.72, 0.04)
+    );
+    winFrame.position.set(w * 0.22, h * 0.56 + 0.2, d * 0.5 + 0.02);
+    const winGlass = new THREE.Mesh(
+      getBoxGeometry(eng, 0.86, 0.74, 0.09),
+      isNight
+        ? getMaterial(eng, "#FDE047", 0.28, 0.08, "#FACC15", 1.15)
+        : getMaterial(eng, "#60A5FA", 0.22, 0.18)
+    );
+    winGlass.position.set(w * 0.22, h * 0.56 + 0.2, d * 0.5 + 0.04);
+    const winCrossH = new THREE.Mesh(
+      getBoxGeometry(eng, 0.88, 0.06, 0.1),
+      getMaterial(eng, "#F8FAFC", 0.7, 0.04)
+    );
+    winCrossH.position.set(w * 0.22, h * 0.56 + 0.2, d * 0.5 + 0.05);
+    const winCrossV = new THREE.Mesh(
+      getBoxGeometry(eng, 0.06, 0.76, 0.1),
+      getMaterial(eng, "#F8FAFC", 0.7, 0.04)
+    );
+    winCrossV.position.set(w * 0.22, h * 0.56 + 0.2, d * 0.5 + 0.05);
+
+    house.add(plinth, body, eave, roof, doorFrame, door, knob, winFrame, winGlass, winCrossH, winCrossV);
+
+    // Optional porch awning / warung canopy
+    if (opts?.hasAwning) {
+      const awning = new THREE.Mesh(
+        getBeveledBoxGeometry(eng, w * 0.88, 0.12, 1.05, 0.02),
+        getMaterial(eng, opts.awningColor || "#EF4444", 0.74, 0.04)
+      );
+      awning.position.set(0, 2.02, d * 0.5 + 0.5);
+      awning.rotation.x = 0.2;
+      awning.castShadow = true;
+      house.add(awning);
+    }
+
+    // Optional low front brick/concrete fence + potted plant
+    if (opts?.hasGate !== false) {
+      const fenceWall = new THREE.Mesh(
+        getBeveledBoxGeometry(eng, w + 0.1, 0.88, 0.18, 0.02),
+        getMaterial(eng, isNight ? "#475569" : "#E7E5E4", 0.86, 0.02)
+      );
+      fenceWall.position.set(0, 0.44, d * 0.5 + 1.05);
+      fenceWall.castShadow = true;
+      fenceWall.receiveShadow = true;
+      const cap = new THREE.Mesh(
+        getBoxGeometry(eng, w + 0.22, 0.1, 0.26),
+        getMaterial(eng, roofHex, 0.78, 0.03)
+      );
+      cap.position.set(0, 0.9, d * 0.5 + 1.05);
+      // Potted shrub beside fence
+      const pot = new THREE.Mesh(
+        getCylinderGeometry(eng, 0.24, 0.16, 0.34, 8),
+        getMaterial(eng, "#B45309", 0.86, 0.02)
+      );
+      pot.position.set(w * 0.36, 0.17, d * 0.5 + 1.38);
+      const bush = new THREE.Mesh(
+        getRoundedPillowGeometry(eng, 0.54, 0.48, 0.52, 0.65),
+        getMaterial(eng, (opts?.idx ?? 0) % 2 === 0 ? "#16A34A" : "#22C55E", 0.8, 0.02)
+      );
+      bush.position.set(w * 0.36, 0.54, d * 0.5 + 1.38);
+      bush.castShadow = true;
+      house.add(fenceWall, cap, pot, bush);
+      if ((opts?.idx ?? 0) % 2 === 0) {
+        const flower = new THREE.Mesh(
+          getRoundedPillowGeometry(eng, 0.22, 0.18, 0.22, 0.75),
+          getMaterial(eng, "#F43F5E", 0.65, 0.02)
+        );
+        flower.userData.skipOutline = true;
+        flower.position.set(w * 0.36 + 0.1, 0.68, d * 0.5 + 1.48);
+        house.add(flower);
+      }
+    }
+
+    g.add(house);
+  };
+
+  if (env === "gang") {
+    // Authentic narrow Indonesian neighborhood alley (gang sempit) with houses flanking LEFT & RIGHT!
+    const grassTex = getTileFloorTexture(
+      eng,
+      isNight ? "#143D2E" : isDusk ? "#2F6B48" : "#4ADE80",
+      isNight ? "#0E2D22" : "#22C55E",
+      18,
+      18,
+      "tile"
+    );
+    const grassMat = new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.92, metalness: 0.02 });
+    grassMat.userData.disposePerFrame = true;
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(48, 56), grassMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    g.add(ground);
+
+    // Narrow asphalt/paving alley strip running straight down the scene toward the horizon
+    const alleyTex = getTileFloorTexture(
+      eng,
+      isNight ? "#334155" : "#78716C",
+      isNight ? "#1E293B" : "#57534E",
+      6,
+      18,
+      "tile"
+    );
+    const alleyMat = new THREE.MeshStandardMaterial({ map: alleyTex, roughness: 0.88 });
+    alleyMat.userData.disposePerFrame = true;
+    const alley = new THREE.Mesh(getBoxGeometry(eng, 4.1, 0.04, 38), alleyMat);
+    alley.position.set(0, 0.02, -8);
+    alley.receiveShadow = true;
+    g.add(alley);
+
+    // Concrete drainage curbs flanking both sides of the narrow alley
+    const curbMat = getMaterial(eng, isNight ? "#475569" : "#D6D3D1", 0.86, 0.02);
+    const curbL = new THREE.Mesh(getBoxGeometry(eng, 0.42, 0.12, 38), curbMat);
+    curbL.position.set(-2.22, 0.06, -8);
+    const curbR = new THREE.Mesh(getBoxGeometry(eng, 0.42, 0.12, 38), curbMat);
+    curbR.position.set(2.22, 0.06, -8);
+    g.add(curbL, curbR);
+
+    // Flanking rows of cozy Indonesian houses LEFT & RIGHT (4 per side for unmistakable deep gang perspective!)
+    const leftPalette = [
+      { wall: "#FEF3C7", roof: "#C2410C", h: 3.0, awning: true, ac: "#0284C7" },
+      { wall: "#DCFCE7", roof: "#0F766E", h: 2.8, awning: false, ac: "#EF4444" },
+      { wall: "#FFEDD5", roof: "#B91C1C", h: 3.2, awning: true, ac: "#16A34A" },
+      { wall: "#E0F2FE", roof: "#334155", h: 2.9, awning: false, ac: "#F59E0B" },
+    ];
+    const rightPalette = [
+      { wall: "#E0F2FE", roof: "#1D4ED8", h: 3.1, awning: true, ac: "#EF4444" },
+      { wall: "#FEE2E2", roof: "#9A3412", h: 2.9, awning: false, ac: "#2563EB" },
+      { wall: "#ECFCCB", roof: "#15803D", h: 3.3, awning: true, ac: "#D97706" },
+      { wall: "#FEF9C3", roof: "#7C2D12", h: 2.75, awning: false, ac: "#0EA5E9" },
+    ];
+    leftPalette.forEach((hp, i) => {
+      addDetailedHouse(-4.75, 0.6 - i * 4.9, 4.3, hp.h, 3.0, hp.wall, hp.roof, Math.PI / 2, {
+        hasAwning: hp.awning,
+        awningColor: hp.ac,
+        hasGate: true,
+        idx: i,
+      });
+    });
+    rightPalette.forEach((hp, i) => {
+      addDetailedHouse(4.75, 0.2 - i * 4.9, 4.3, hp.h, 3.0, hp.wall, hp.roof, -Math.PI / 2, {
+        hasAwning: hp.awning,
+        awningColor: hp.ac,
+        hasGate: true,
+        idx: i + 1,
+      });
+    });
+
+    // Distant neighborhood horizon houses + tropical trees closing the alley end naturally
+    addDetailedHouse(-1.4, -20.5, 4.6, 3.2, 3.0, "#FEF3C7", "#C2410C", 0.08, { hasAwning: true, awningColor: "#2563EB", hasGate: false, idx: 2 });
+    addDetailedHouse(3.2, -21.2, 4.2, 2.9, 3.0, "#DBEAFE", "#0F766E", -0.06, { hasGate: false, idx: 3 });
+
+    const treeSpots: [number, number][] = [[-2.7, -14.8], [2.8, -16.8], [-5.2, -19.2], [5.8, -18.5]];
+    treeSpots.forEach(([tx, tz], idx) => {
+      const tree = new THREE.Group();
+      tree.position.set(tx, 0, tz);
+      const trunk = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.42, 2.1, 0.42, 0.03), getMaterial(eng, "#78350F", 0.88, 0.02));
+      trunk.position.y = 1.05;
+      trunk.castShadow = true;
+      const crown1 = new THREE.Mesh(getRoundedPillowGeometry(eng, 2.1, 1.5, 2.1, 0.62), getMaterial(eng, idx % 2 === 0 ? "#16A34A" : "#22C55E", 0.78, 0.02));
+      crown1.position.y = 2.65;
+      crown1.castShadow = true;
+      const crown2 = new THREE.Mesh(getRoundedPillowGeometry(eng, 1.4, 1.0, 1.4, 0.62), getMaterial(eng, "#4ADE80", 0.78, 0.02));
+      crown2.position.y = 3.55;
+      tree.add(trunk, crown1, crown2);
+      g.add(tree);
+    });
+
+    // Overhead utility poles + sagging power cables crisscrossing the gang (iconic Indonesian detail!)
+    const poleMat = getMaterial(eng, "#334155", 0.45, 0.6);
+    const cableMat = getMaterial(eng, "#1F2937", 0.65, 0.3);
+    [-2.1, -9.8].forEach((pz, pIdx) => {
+      const side = pIdx % 2 === 0 ? -1 : 1;
+      const pole = new THREE.Mesh(getCylinderGeometry(eng, 0.08, 0.1, 4.4, 8), poleMat);
+      pole.position.set(side * 2.18, 2.2, pz);
+      pole.castShadow = true;
+      const arm = new THREE.Mesh(getBoxGeometry(eng, 0.85, 0.07, 0.07), poleMat);
+      arm.position.set(side * 1.78, 4.0, pz);
+      const lampBulb = new THREE.Mesh(
+        getBeveledBoxGeometry(eng, 0.24, 0.14, 0.2, 0.02),
+        getMaterial(eng, "#FEF08A", 0.2, 0.1, "#FACC15", isNight || isDusk ? 1.8 : 0.25)
+      );
+      lampBulb.position.set(side * 1.44, 3.92, pz);
+      g.add(pole, arm, lampBulb);
+
+      // Cross-alley sagging cable tube
+      const wireCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-2.22, 4.2, pz),
+        new THREE.Vector3(0, 3.72, pz + 0.2),
+        new THREE.Vector3(2.22, 4.18, pz - 0.15),
+      ]);
+      const wire = new THREE.Mesh(new THREE.TubeGeometry(wireCurve, 12, 0.022, 4, false), cableMat);
+      wire.userData.skipOutline = true;
+      g.add(wire);
+    });
+
+    // Small Indonesian morning gang props: wooden bench on left edge + blue water gallon by porch
+    const bench = new THREE.Group();
+    bench.position.set(-2.08, 0.12, -4.1);
+    const seat = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.56, 0.09, 1.55, 0.015), getMaterial(eng, "#92400E", 0.78, 0.03));
+    seat.position.y = 0.42;
+    const legA = new THREE.Mesh(getBoxGeometry(eng, 0.48, 0.42, 0.12), getMaterial(eng, "#78350F", 0.82, 0.03));
+    legA.position.set(0, 0.21, -0.58);
+    const legB = legA.clone();
+    legB.position.z = 0.58;
+    bench.add(seat, legA, legB);
+    g.add(bench);
+
+    return g;
+  }
+
   if (env === "jalan") {
-    // Outdoor extended ground + sidewalk + road + trees + streetlamp + distant blocks (no boxed walls!)
+    // Outdoor extended ground + sidewalk + road + trees + detailed pitched-roof houses + streetlamp
     const grassTex = getTileFloorTexture(
       eng,
       isNight ? "#143D2E" : isDusk ? "#2F6B48" : "#4ADE80",
@@ -2837,17 +3904,14 @@ function buildEnvironmentSet(
     const roadTex = getTileFloorTexture(eng, "#1E293B", "#334155", 8, 8, "road");
     const roadMat = new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.88 });
     roadMat.userData.disposePerFrame = true;
-    const road = new THREE.Mesh(
-      getBoxGeometry(eng, 26, 0.04, 4.6),
-      roadMat
-    );
+    const road = new THREE.Mesh(getBoxGeometry(eng, 28, 0.04, 4.6), roadMat);
     road.position.set(0, 0.02, 1.1);
     road.receiveShadow = true;
     g.add(road);
 
     // Road dashed center line
     const lineMat = getMaterial(eng, "#FACC15", 0.6, 0.05);
-    for (let x = -10; x <= 10; x += 2.4) {
+    for (let x = -12; x <= 12; x += 2.4) {
       const dash = new THREE.Mesh(getBoxGeometry(eng, 1.2, 0.045, 0.16), lineMat);
       dash.position.set(x, 0.025, 1.1);
       g.add(dash);
@@ -2855,90 +3919,69 @@ function buildEnvironmentSet(
 
     // Sidewalk curb
     const sidewalk = new THREE.Mesh(
-      getBoxGeometry(eng, 26, 0.12, 3.2),
+      getBoxGeometry(eng, 28, 0.12, 3.2),
       getMaterial(eng, isNight ? "#475569" : "#CBD5E1", 0.78, 0.04)
     );
     sidewalk.position.set(0, 0.06, -2.1);
     sidewalk.receiveShadow = true;
     g.add(sidewalk);
 
-    // Blocky Trees (3-part composite each)
+    // Blocky Trees (3-part rounded composite each)
     const treePositions: [number, number, number][] = [
-      [-4.2, 0, -4.4],
-      [4.5, 0, -4.8],
-      [-7.4, 0, -6.2],
-      [7.2, 0, -5.8],
+      [-5.6, 0, -4.4],
+      [5.8, 0, -4.6],
+      [-8.4, 0, -6.2],
+      [8.6, 0, -5.8],
+      [0.1, 0, -7.2],
     ];
     treePositions.forEach(([tx, ty, tz], idx) => {
       const tree = new THREE.Group();
       tree.position.set(tx, ty, tz);
       const trunk = new THREE.Mesh(
-        getBeveledBoxGeometry(eng, 0.45, 1.6, 0.45, 0.03),
+        getBeveledBoxGeometry(eng, 0.45, 1.7, 0.45, 0.03),
         getMaterial(eng, "#78350F", 0.88, 0.02)
       );
-      trunk.position.y = 0.8;
+      trunk.position.y = 0.85;
       trunk.castShadow = true;
       const leaves1 = new THREE.Mesh(
-        getBeveledBoxGeometry(eng, 1.65, 1.1, 1.65, 0.06),
+        getRoundedPillowGeometry(eng, 1.8, 1.25, 1.8, 0.62),
         getMaterial(eng, idx % 2 === 0 ? "#16A34A" : "#22C55E", 0.76, 0.02)
       );
-      leaves1.position.y = 2.0;
+      leaves1.position.y = 2.1;
       leaves1.castShadow = true;
       const leaves2 = new THREE.Mesh(
-        getBeveledBoxGeometry(eng, 1.1, 0.75, 1.1, 0.05),
+        getRoundedPillowGeometry(eng, 1.2, 0.85, 1.2, 0.62),
         getMaterial(eng, "#4ADE80", 0.76, 0.02)
       );
-      leaves2.position.y = 2.75;
+      leaves2.position.y = 2.9;
       tree.add(trunk, leaves1, leaves2);
       g.add(tree);
     });
 
-    // Blocky Houses in background
-    const houseSpecs = [
-      { x: -3.2, z: -7.5, w: 3.2, h: 2.6, wall: "#FEF3C7", roof: "#EF4444" },
-      { x: 2.9, z: -8.2, w: 3.6, h: 3.0, wall: "#DBEAFE", roof: "#2563EB" },
-    ];
-    houseSpecs.forEach((hs) => {
-      const house = new THREE.Group();
-      house.position.set(hs.x, 0, hs.z);
-      const body = new THREE.Mesh(
-        getBeveledBoxGeometry(eng, hs.w, hs.h, 2.6, 0.04),
-        getMaterial(eng, hs.wall, 0.8, 0.03)
-      );
-      body.position.y = hs.h / 2;
-      body.castShadow = true;
-      const roof = new THREE.Mesh(
-        getBeveledBoxGeometry(eng, hs.w + 0.4, 0.55, 3.0, 0.04),
-        getMaterial(eng, hs.roof, 0.7, 0.06)
-      );
-      roof.position.y = hs.h + 0.25;
-      const winMat = isNight
-        ? getMaterial(eng, "#FDE047", 0.3, 0.1, "#FACC15", 1.2)
-        : getMaterial(eng, "#38BDF8", 0.25, 0.2);
-      const win = new THREE.Mesh(getBoxGeometry(eng, 0.85, 0.75, 0.08), winMat);
-      win.position.set(0, hs.h * 0.55, 1.31);
-      house.add(body, roof, win);
-      g.add(house);
-    });
+    // Detailed Indonesian houses with pitched tiled roofs, doors, awnings, fences & potted plants
+    addDetailedHouse(-3.4, -7.2, 3.8, 2.75, 2.8, "#FEF3C7", "#C2410C", 0, { hasAwning: true, awningColor: "#DC2626", hasGate: true, idx: 0 });
+    addDetailedHouse(3.2, -7.5, 4.1, 3.0, 2.8, "#DBEAFE", "#1D4ED8", 0, { hasAwning: true, awningColor: "#0EA5E9", hasGate: true, idx: 1 });
+    addDetailedHouse(-8.4, -7.8, 3.6, 2.6, 2.6, "#DCFCE7", "#0F766E", 0, { hasGate: true, idx: 2 });
+    addDetailedHouse(8.4, -7.6, 3.6, 2.85, 2.6, "#FFEDD5", "#9A3412", 0, { hasGate: true, idx: 3 });
 
-    // Streetlamp
+    // Streetlamp & utility pole
     const lamp = new THREE.Group();
     lamp.position.set(2.4, 0.12, -1.6);
     const pole = new THREE.Mesh(
-      getCylinderGeometry(eng, 0.07, 0.09, 3.4, 8),
+      getCylinderGeometry(eng, 0.07, 0.09, 3.5, 8),
       getMaterial(eng, "#334155", 0.4, 0.65)
     );
-    pole.position.y = 1.7;
+    pole.position.y = 1.75;
     const arm = new THREE.Mesh(
-      getBoxGeometry(eng, 0.7, 0.08, 0.08),
+      getBoxGeometry(eng, 0.75, 0.08, 0.08),
       getMaterial(eng, "#334155", 0.4, 0.65)
     );
-    arm.position.set(-0.3, 3.35, 0);
+    arm.position.set(-0.32, 3.42, 0);
     const bulb = new THREE.Mesh(
       getBeveledBoxGeometry(eng, 0.26, 0.16, 0.24, 0.02),
       getMaterial(eng, "#FEF08A", 0.2, 0.1, "#FACC15", isNight || isDusk ? 1.8 : 0.3)
     );
-    bulb.position.set(-0.56, 3.25, 0);
+    bulb.position.set(-0.6, 3.32, 0);
     lamp.add(pole, arm, bulb);
     g.add(lamp);
 
@@ -3164,6 +4207,332 @@ function buildEnvironmentSet(
     return g;
   }
 
+  if (env === "sekolah") {
+    // Indonesian school courtyard, blue-white brick gate, school facade & fluttering Merah-Putih flag
+    const yardTex = getTileFloorTexture(eng, isNight ? "#334155" : "#E2E8F0", isNight ? "#1E293B" : "#CBD5E1", 12, 12, "tile");
+    const yardMat = new THREE.MeshStandardMaterial({ map: yardTex, roughness: 0.88, metalness: 0.02 });
+    yardMat.userData.disposePerFrame = true;
+    const yard = new THREE.Mesh(new THREE.PlaneGeometry(44, 44), yardMat);
+    yard.rotation.x = -Math.PI / 2;
+    yard.receiveShadow = true;
+    g.add(yard);
+
+    // School main building with pitched terracotta roof & arched portico
+    const bldg = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, 11.8, 3.6, 3.4, 0.04),
+      getMaterial(eng, isNight ? "#475569" : "#FEF3C7", 0.82, 0.02)
+    );
+    bldg.position.set(0, 1.8, -6.8);
+    bldg.castShadow = true;
+    bldg.receiveShadow = true;
+    const schoolRoof = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, 12.6, 0.8, 4.1, 0.04),
+      getMaterial(eng, "#B91C1C", 0.74, 0.04)
+    );
+    schoolRoof.position.set(0, 3.9, -6.8);
+    schoolRoof.castShadow = true;
+    const fascia = new THREE.Mesh(
+      getBoxGeometry(eng, 12.4, 0.22, 3.9),
+      getMaterial(eng, "#1D4ED8", 0.65, 0.05)
+    );
+    fascia.position.set(0, 3.48, -6.78);
+    // School double wooden entrance door & signboard
+    const sDoor = new THREE.Mesh(getBoxGeometry(eng, 1.65, 2.25, 0.14), getMaterial(eng, "#78350F", 0.78, 0.04));
+    sDoor.position.set(0, 1.12, -5.06);
+    const signBoard = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, 3.8, 0.56, 0.12, 0.02),
+      getMaterial(eng, "#1D4ED8", 0.55, 0.08)
+    );
+    signBoard.position.set(0, 2.86, -4.98);
+    const signStripe = new THREE.Mesh(
+      getBoxGeometry(eng, 3.3, 0.18, 0.04),
+      getMaterial(eng, "#FACC15", 0.5, 0.1)
+    );
+    signStripe.userData.skipOutline = true;
+    signStripe.position.set(0, 2.86, -4.9);
+    g.add(bldg, schoolRoof, fascia, sDoor, signBoard, signStripe);
+
+    // Classroom windows along the facade
+    [-3.8, -2.0, 2.0, 3.8].forEach((wx) => {
+      const wf = new THREE.Mesh(getBeveledBoxGeometry(eng, 1.22, 1.18, 0.12, 0.02), getMaterial(eng, "#F8FAFC", 0.6, 0.04));
+      wf.position.set(wx, 1.9, -5.06);
+      const wg = new THREE.Mesh(
+        getBoxGeometry(eng, 1.0, 0.96, 0.06),
+        getMaterial(eng, isNight ? "#1E293B" : "#7DD3FC", 0.2, 0.2, isNight ? "#FACC15" : "#38BDF8", isNight ? 0.55 : 0.35)
+      );
+      wg.position.set(wx, 1.9, -5.02);
+      g.add(wf, wg);
+    });
+
+    // School front fence pillars & open iron gate framing the courtyard
+    [-3.4, 3.4].forEach((px) => {
+      const pillar = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.68, 2.05, 0.68, 0.03), getMaterial(eng, "#1E40AF", 0.72, 0.05));
+      pillar.position.set(px, 1.02, -2.6);
+      pillar.castShadow = true;
+      const cap = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.82, 0.18, 0.82, 0.02), getMaterial(eng, "#F8FAFC", 0.65, 0.04));
+      cap.position.set(px, 2.1, -2.6);
+      const lowWall = new THREE.Mesh(getBoxGeometry(eng, 4.4, 1.15, 0.32), getMaterial(eng, "#F8FAFC", 0.8, 0.02));
+      lowWall.position.set(px < 0 ? -5.8 : 5.8, 0.57, -2.6);
+      g.add(pillar, cap, lowWall);
+
+      // Open gate leaf swung inward cleanly
+      const gate = new THREE.Group();
+      gate.position.set(px + (px < 0 ? 0.32 : -0.32), 0, -2.6);
+      gate.rotation.y = px < 0 ? 1.15 : -1.15;
+      const gMat = getMaterial(eng, "#334155", 0.4, 0.65);
+      for (let b = 0; b < 5; b++) {
+        const bar = new THREE.Mesh(getCylinderGeometry(eng, 0.025, 0.025, 1.65, 6), gMat);
+        bar.position.set((px < 0 ? 1 : -1) * (0.2 + b * 0.28), 0.9, 0);
+        gate.add(bar);
+      }
+      const railT = new THREE.Mesh(getBoxGeometry(eng, 1.5, 0.06, 0.06), gMat);
+      railT.position.set((px < 0 ? 1 : -1) * 0.76, 1.65, 0);
+      const railB = railT.clone();
+      railB.position.y = 0.28;
+      gate.add(railT, railB);
+      g.add(gate);
+    });
+
+    // Tall flagpole with Indonesian Merah-Putih flag
+    const flagPole = new THREE.Mesh(getCylinderGeometry(eng, 0.045, 0.06, 4.9, 8), getMaterial(eng, "#E2E8F0", 0.3, 0.75));
+    flagPole.position.set(-2.35, 2.45, -3.7);
+    const flagRed = new THREE.Mesh(getBoxGeometry(eng, 1.05, 0.34, 0.03), getMaterial(eng, "#DC2626", 0.78, 0.02));
+    flagRed.position.set(-1.82, 4.56, -3.7);
+    const flagWhite = new THREE.Mesh(getBoxGeometry(eng, 1.05, 0.34, 0.03), getMaterial(eng, "#F8FAFC", 0.78, 0.02));
+    flagWhite.position.set(-1.82, 4.22, -3.7);
+    g.add(flagPole, flagRed, flagWhite);
+
+    // Flanking shade trees
+    [[-5.8, -3.6], [5.8, -3.8]].forEach(([tx, tz]) => {
+      const trunk = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.42, 1.65, 0.42, 0.03), getMaterial(eng, "#78350F", 0.88, 0.02));
+      trunk.position.set(tx, 0.82, tz);
+      trunk.castShadow = true;
+      const crown = new THREE.Mesh(getRoundedPillowGeometry(eng, 1.9, 1.35, 1.9, 0.65), getMaterial(eng, "#16A34A", 0.76, 0.02));
+      crown.position.set(tx, 2.25, tz);
+      crown.castShadow = true;
+      g.add(trunk, crown);
+    });
+
+    return g;
+  }
+
+  if (env === "warung") {
+    // Classic Indonesian warung / angkringan / warkop outdoor dining spot
+    const pTex = getTileFloorTexture(eng, isNight ? "#334155" : "#CBD5E1", isNight ? "#1E293B" : "#94A3B8", 12, 12, "tile");
+    const pMat = new THREE.MeshStandardMaterial({ map: pTex, roughness: 0.9, metalness: 0.02 });
+    pMat.userData.disposePerFrame = true;
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(42, 42), pMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    g.add(ground);
+
+    // Main warung stall structure with open serving counter & bright spanduk banner
+    const backWall = new THREE.Mesh(getBoxGeometry(eng, 6.8, 3.3, 0.25), getMaterial(eng, isNight ? "#334155" : "#FEF9C3", 0.85, 0.02));
+    backWall.position.set(0, 1.65, -3.5);
+    backWall.receiveShadow = true;
+    const roof = new THREE.Mesh(getBeveledBoxGeometry(eng, 7.6, 0.24, 3.6, 0.03), getMaterial(eng, "#15803D", 0.7, 0.08));
+    roof.position.set(0, 3.45, -2.05);
+    roof.rotation.x = 0.14;
+    roof.castShadow = true;
+
+    // Colorful hanging awning banner
+    const banner = new THREE.Mesh(getBeveledBoxGeometry(eng, 6.9, 0.72, 0.08, 0.02), getMaterial(eng, "#FACC15", 0.55, 0.04));
+    banner.position.set(0, 2.95, -0.45);
+    const bannerStripe = new THREE.Mesh(getBoxGeometry(eng, 6.5, 0.26, 0.04), getMaterial(eng, "#DC2626", 0.55, 0.04));
+    bannerStripe.userData.skipOutline = true;
+    bannerStripe.position.set(0, 2.95, -0.39);
+    g.add(backWall, roof, banner, bannerStripe);
+
+    // Support timber posts
+    [-3.15, 3.15].forEach((px) => {
+      const post = new THREE.Mesh(getBoxGeometry(eng, 0.18, 3.25, 0.18), getMaterial(eng, "#78350F", 0.82, 0.03));
+      post.position.set(px, 1.62, -0.55);
+      post.castShadow = true;
+      g.add(post);
+    });
+
+    // Long wooden eating counter + glass display cabinet (etalase warteg!)
+    const counter = new THREE.Mesh(getBeveledBoxGeometry(eng, 4.8, 0.96, 1.0, 0.03), getMaterial(eng, "#92400E", 0.8, 0.03));
+    counter.position.set(-0.3, 0.48, -2.2);
+    counter.castShadow = true;
+    const etalase = new THREE.Mesh(
+      getBeveledBoxGeometry(eng, 1.85, 0.76, 0.72, 0.02),
+      getMaterial(eng, "#BAE6FD", 0.18, 0.15, "#7DD3FC", 0.25)
+    );
+    etalase.position.set(-1.3, 1.34, -2.2);
+    // Warm hanging pendant light bulbs under canopy
+    [-1.7, 0, 1.7].forEach((lx) => {
+      const bulb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.11, 10, 8),
+        getMaterial(eng, "#FEF08A", 0.2, 0.1, "#FACC15", isNight || isDusk ? 2.1 : 0.7)
+      );
+      bulb.position.set(lx, 2.52, -1.2);
+      g.add(bulb);
+    });
+
+    // Colorful plastic stools (bangku plastik baso!)
+    const stoolColors = ["#EF4444", "#2563EB", "#16A34A", "#F59E0B"];
+    [-1.9, -0.6, 0.7, 2.0].forEach((sx, i) => {
+      const stool = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.44, 0.46, 0.44, 0.03), getMaterial(eng, stoolColors[i % stoolColors.length], 0.45, 0.05));
+      stool.position.set(sx, 0.23, -1.0);
+      stool.castShadow = true;
+      g.add(stool);
+    });
+
+    // Wall shelf with instant noodle packs & drink bottles
+    const shelf = new THREE.Mesh(getBoxGeometry(eng, 3.8, 0.12, 0.36), getMaterial(eng, "#78350F", 0.8, 0.03));
+    shelf.position.set(0.6, 1.9, -3.25);
+    g.add(counter, etalase, shelf);
+    for (let i = 0; i < 6; i++) {
+      const pack = new THREE.Mesh(
+        getBoxGeometry(eng, 0.32, 0.36, 0.22),
+        getMaterial(eng, i % 2 === 0 ? "#EF4444" : "#FACC15", 0.6, 0.05)
+      );
+      pack.position.set(-0.9 + i * 0.56, 2.14, -3.25);
+      g.add(pack);
+    }
+
+    // Small background trees flanking the stall
+    [[-5.2, -4.4], [5.4, -4.2]].forEach(([tx, tz]) => {
+      const tr = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.4, 1.5, 0.4, 0.03), getMaterial(eng, "#78350F", 0.88, 0.02));
+      tr.position.set(tx, 0.75, tz);
+      const lf = new THREE.Mesh(getRoundedPillowGeometry(eng, 1.75, 1.2, 1.75, 0.62), getMaterial(eng, "#22C55E", 0.76, 0.02));
+      lf.position.set(tx, 2.0, tz);
+      g.add(tr, lf);
+    });
+
+    return g;
+  }
+
+  if (env === "pos_ronda") {
+    // Iconic Indonesian neighborhood watch shelter (pos ronda / gardu)
+    const groundTex = getTileFloorTexture(eng, isNight ? "#1E293B" : "#94A3B8", isNight ? "#0F172A" : "#64748B", 12, 12, "road");
+    const gMat = new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.9, metalness: 0.02 });
+    gMat.userData.disposePerFrame = true;
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(42, 42), gMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    g.add(ground);
+
+    // Raised wooden sitting deck & back half-wall
+    const deck = new THREE.Mesh(getBeveledBoxGeometry(eng, 4.4, 0.46, 2.6, 0.03), getMaterial(eng, "#92400E", 0.84, 0.03));
+    deck.position.set(0, 0.23, -2.1);
+    deck.castShadow = true;
+    deck.receiveShadow = true;
+    const backRail = new THREE.Mesh(getBeveledBoxGeometry(eng, 4.3, 1.05, 0.16, 0.02), getMaterial(eng, "#78350F", 0.82, 0.02));
+    backRail.position.set(0, 0.92, -3.28);
+
+    // Four timber corner posts + pitched terracotta tile roof
+    [
+      [-1.98, -3.2],
+      [1.98, -3.2],
+      [-1.98, -0.98],
+      [1.98, -0.98],
+    ].forEach(([px, pz]) => {
+      const post = new THREE.Mesh(getBoxGeometry(eng, 0.18, 2.85, 0.18), getMaterial(eng, "#5C3A21", 0.85, 0.02));
+      post.position.set(px, 1.42, pz);
+      post.castShadow = true;
+      g.add(post);
+    });
+    const roofGeoKey = "roof:pos_ronda";
+    let roofGeo = eng.geoCache.get(roofGeoKey);
+    if (!roofGeo) {
+      roofGeo = new THREE.ConeGeometry(3.6, 1.35, 4);
+      roofGeo.rotateY(Math.PI / 4);
+      roofGeo.scale(1.1, 1, 0.78);
+      eng.geoCache.set(roofGeoKey, roofGeo);
+    }
+    const roof = new THREE.Mesh(roofGeo, getMaterial(eng, "#B45309", 0.76, 0.04));
+    roof.position.set(0, 3.35, -2.1);
+    roof.castShadow = true;
+
+    // Hanging bamboo kentongan drum + warm hanging yellow lamp
+    const kentongan = new THREE.Mesh(getCylinderGeometry(eng, 0.14, 0.14, 0.76, 10), getMaterial(eng, "#CA8A04", 0.76, 0.04));
+    kentongan.position.set(2.26, 2.0, -0.98);
+    const bulb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.14, 10, 8),
+      getMaterial(eng, "#FEF08A", 0.2, 0.1, "#FACC15", isNight || isDusk ? 2.4 : 0.8)
+    );
+    bulb.position.set(0, 2.55, -1.7);
+
+    // Small side table with coffee thermos & flanking neighborhood houses
+    const sTable = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.9, 0.42, 0.65, 0.02), getMaterial(eng, "#5C3A21", 0.82, 0.02));
+    sTable.position.set(0, 0.66, -2.0);
+    const thermos = new THREE.Mesh(getCylinderGeometry(eng, 0.09, 0.1, 0.34, 10), getMaterial(eng, "#DC2626", 0.35, 0.3));
+    thermos.position.set(0.16, 1.04, -2.0);
+    g.add(deck, backRail, roof, kentongan, bulb, sTable, thermos);
+
+    addDetailedHouse(-5.8, -6.2, 3.8, 2.6, 2.8, "#FEF3C7", "#C2410C", 0.18, { hasGate: true, idx: 0 });
+    addDetailedHouse(5.8, -6.4, 3.8, 2.75, 2.8, "#DBEAFE", "#1D4ED8", -0.18, { hasGate: true, idx: 1 });
+    return g;
+  }
+
+  if (env === "kelas") {
+    // Bright Indonesian school classroom with green chalkboard, student desks, clock & windows
+    const tileTex = getTileFloorTexture(eng, isNight ? "#334155" : "#FEF3C7", isNight ? "#1E293B" : "#FDE68A", 10, 10, "tile");
+    const floorMat = new THREE.MeshStandardMaterial({ map: tileTex, roughness: 0.64, metalness: 0.04 });
+    floorMat.userData.disposePerFrame = true;
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    g.add(floor);
+
+    const wallMat = getMaterial(eng, isNight ? "#1E293B" : "#ECFDF5", 0.85, 0.02);
+    const backWall = new THREE.Mesh(getBoxGeometry(eng, 18, 9.0, 0.25), wallMat);
+    backWall.position.set(0, 4.5, -3.5);
+    backWall.receiveShadow = true;
+    const sideWallL = new THREE.Mesh(getBoxGeometry(eng, 0.25, 9.0, 16), wallMat);
+    sideWallL.position.set(-5.8, 4.5, 3.5);
+    const sideWallR = new THREE.Mesh(getBoxGeometry(eng, 0.25, 9.0, 16), wallMat);
+    sideWallR.position.set(5.8, 4.5, 3.5);
+    const dado = new THREE.Mesh(getBoxGeometry(eng, 18, 1.15, 0.28), getMaterial(eng, isNight ? "#334155" : "#A7F3D0", 0.78, 0.02));
+    dado.position.set(0, 0.57, -3.44);
+    g.add(backWall, sideWallL, sideWallR, dado);
+
+    // Classic green chalkboard with wooden frame, chalk tray & eraser
+    const boardFrame = new THREE.Mesh(getBeveledBoxGeometry(eng, 4.4, 1.95, 0.12, 0.02), getMaterial(eng, "#92400E", 0.74, 0.04));
+    boardFrame.position.set(0, 2.38, -3.32);
+    const boardSurface = new THREE.Mesh(getBoxGeometry(eng, 4.05, 1.62, 0.08), getMaterial(eng, "#14532D", 0.88, 0.02));
+    boardSurface.position.set(0, 2.38, -3.27);
+    const tray = new THREE.Mesh(getBoxGeometry(eng, 3.6, 0.08, 0.18), getMaterial(eng, "#78350F", 0.78, 0.04));
+    tray.position.set(0, 1.44, -3.22);
+    // Wall clock & Garuda/poster frame above board
+    const clock = new THREE.Mesh(getCylinderGeometry(eng, 0.28, 0.28, 0.08, 16), getMaterial(eng, "#F8FAFC", 0.4, 0.1));
+    clock.rotation.x = Math.PI / 2;
+    clock.position.set(0, 3.72, -3.28);
+    const poster = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.88, 1.08, 0.06, 0.02), getMaterial(eng, "#FACC15", 0.65, 0.04));
+    poster.position.set(2.95, 2.55, -3.32);
+    g.add(boardFrame, boardSurface, tray, clock, poster);
+
+    // Sunny left side window glow
+    const winFrame = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.14, 1.9, 3.2, 0.02), getMaterial(eng, "#F8FAFC", 0.6, 0.04));
+    winFrame.position.set(-5.65, 2.45, -1.2);
+    const winPane = new THREE.Mesh(
+      getBoxGeometry(eng, 0.08, 1.65, 2.85),
+      getMaterial(eng, isNight ? "#1E293B" : "#7DD3FC", 0.2, 0.1, isNight ? "#334155" : "#BAE6FD", 0.65)
+    );
+    winPane.position.set(-5.62, 2.45, -1.2);
+    g.add(winFrame, winPane);
+
+    // Wooden student desks & chairs in back row (out of actor lane so nobody clips!)
+    const deskMat = getMaterial(eng, "#B45309", 0.78, 0.03);
+    const legMat = getMaterial(eng, "#475569", 0.55, 0.45);
+    [-2.15, 2.15].forEach((dx) => {
+      const top = new THREE.Mesh(getBeveledBoxGeometry(eng, 1.45, 0.1, 0.76, 0.02), deskMat);
+      top.position.set(dx, 0.9, -2.05);
+      top.castShadow = true;
+      const legL = new THREE.Mesh(getBoxGeometry(eng, 0.08, 0.88, 0.62), legMat);
+      legL.position.set(dx - 0.58, 0.44, -2.05);
+      const legR = legL.clone();
+      legR.position.x = dx + 0.58;
+      const chair = new THREE.Mesh(getBeveledBoxGeometry(eng, 0.52, 0.5, 0.48, 0.02), deskMat);
+      chair.position.set(dx, 0.25, -1.35);
+      g.add(top, legL, legR, chair);
+    });
+
+    return g;
+  }
+
   // Indoor architectural set (ruang_tamu | kamar | dapur | kantor)
   const wallColor =
     env === "kamar"
@@ -3382,6 +4751,30 @@ function getSceneText(sc: SceneItem): string {
 }
 
 function detectExplicitEnvironment(text: string): BlockyEnvId | null {
+  // Prioritize narrow Indonesian neighborhood alley (gang) for gang / school-commute / bicycle stories!
+  if (
+    /\b(gang|gang sempit|gang sepi|lorong|perumahan|kampung|berangkat sekolah|ke sekolah|perjalanan.*sekolah|pulang sekolah|sepeda ontel|ontel|sepeda tua|gowes|digowes|ban kempes|tambal ban)\b/.test(
+      text
+    )
+  ) {
+    return "gang";
+  }
+  // School classroom interior
+  if (/\b(di|ke|dalam)\s+(kelas|ruang kelas)\b|\b(papan tulis|bangku sekolah|guru mengajar|jam pelajaran|absen kelas|ulangan di kelas)\b/.test(text)) {
+    return "kelas";
+  }
+  // School courtyard / front gate
+  if (/\b(gerbang sekolah|halaman sekolah|depan sekolah|lapangan sekolah|upacara|tiang bendera|parkiran sekolah)\b/.test(text)) {
+    return "sekolah";
+  }
+  // Indonesian warung / angkringan / warkop / street-food stall
+  if (/\b(warung|warteg|angkringan|warkop|warung kopi|kedai|tukang bakso|mie ayam|gorengan|gerobak|kantin|makan di warung)\b/.test(text)) {
+    return "warung";
+  }
+  // Neighborhood watch post (pos ronda / gardu)
+  if (/\b(pos ronda|gardu|ronda malam|siskamling|kentongan|nongkrong di pos)\b/.test(text)) {
+    return "pos_ronda";
+  }
   // Prioritize front terrace / porch for COD, parcel delivery, courier, and front-of-house stories!
   if (
     /\b(paket|cod|kurir|kardus|antar paket|terima paket|ongkir|resi|checkout|depan rumah|teras|teras rumah|pagar|bel rumah|ketok pintu|halaman rumah|kotak surat)\b/.test(
@@ -3393,13 +4786,13 @@ function detectExplicitEnvironment(text: string): BlockyEnvId | null {
   if (/\b(di|ke|dalam)\s+(kamar|kamar tidur|kamarnya|tempat tidur)\b|\b(kasur|selimut|bantal|bangun tidur|tiduran di kasur)\b/.test(text)) {
     return "kamar";
   }
-  if (/\b(di|ke|dalam)\s+(dapur|dapurnya|warung|ruang makan)\b|\b(kompor|panci|kulkas|wajan|memasak|masak di dapur|bikin mie|bikin seblak)\b/.test(text)) {
+  if (/\b(di|ke|dalam)\s+(dapur|dapurnya|ruang makan)\b|\b(kompor|panci|kulkas|wajan|memasak|masak di dapur|bikin mie|bikin seblak)\b/.test(text)) {
     return "dapur";
   }
-  if (/\b(di|ke|dalam)\s+(kantor|kantornya|kelas|kampus|ruang rapat|ruang kerja)\b|\b(meja kerja|lembur di kantor|rapat kantor|deadline kantor)\b/.test(text)) {
+  if (/\b(di|ke|dalam)\s+(kantor|kantornya|kampus|ruang rapat|ruang kerja)\b|\b(meja kerja|lembur di kantor|rapat kantor|deadline kantor)\b/.test(text)) {
     return "kantor";
   }
-  if (/\b(di|ke)\s+(jalan|jalanan|gang|pasar|taman|sekolah|halte|trotoar)\b|\b(naik motor di jalan|pinggir jalan|di jalan raya|jalan kaki ke)\b/.test(text)) {
+  if (/\b(di|ke)\s+(jalan|jalanan|pasar|taman|halte|trotoar)\b|\b(naik motor|sepeda motor|motor matic|ojol|naik mobil|pinggir jalan|di jalan raya|jalan kaki ke)\b/.test(text)) {
     return "jalan";
   }
   if (/\b(di|ke|dalam)\s+(rumah|ruang tamu|ruangan|ruang tengah|kos|kost|kontrakan)\b|\b(sofa|televisi|karpet|ruang tamu)\b/.test(text)) {
@@ -3420,7 +4813,20 @@ function resolveConsistentEnvironment(
   currentScene: SceneItem,
   explicitRawEnv: string
 ): BlockyEnvId {
-  const validEnvs: BlockyEnvId[] = ["ruang_tamu", "teras", "kamar", "dapur", "jalan", "kantor", "studio"];
+  const validEnvs: BlockyEnvId[] = [
+    "ruang_tamu",
+    "teras",
+    "kamar",
+    "dapur",
+    "jalan",
+    "gang",
+    "kantor",
+    "studio",
+    "kelas",
+    "warung",
+    "sekolah",
+    "pos_ronda",
+  ];
   const isValidExplicit = validEnvs.includes(explicitRawEnv as BlockyEnvId);
 
   // Build story-level counts across all scenes so the entire video shares one logical primary setting
@@ -3430,8 +4836,13 @@ function resolveConsistentEnvironment(
     kamar: 0,
     dapur: 0,
     jalan: 0,
+    gang: 0,
     kantor: 0,
     studio: 0,
+    kelas: 0,
+    warung: 0,
+    sekolah: 0,
+    pos_ronda: 0,
   };
   let firstExplicit: BlockyEnvId | null = null;
   if (allScenes && allScenes.length > 0) {
@@ -3521,7 +4932,14 @@ function resolveConsistentMood(
   rawMood: string
 ): Exclude<BlockyMoodId, "paper"> {
   const defaultMood: Exclude<BlockyMoodId, "paper"> =
-    environment === "jalan" || environment === "teras" ? "day" : "interior";
+    environment === "jalan" ||
+    environment === "gang" ||
+    environment === "teras" ||
+    environment === "sekolah" ||
+    environment === "warung" ||
+    environment === "pos_ronda"
+      ? "day"
+      : "interior";
 
   // COMPLETELY IGNORE cycling sc.sceneMood ("paper" -> "dusk" -> "night" generated by script/SRT pipelines!)
   // so 3D Blocky stays brightly & consistently lit across the whole video.
@@ -3893,15 +5311,65 @@ function inferFromScene(
     heroExpr = "bicara";
   }
 
+  // Tight, story-accurate prop inference — never attach random books/phones during walking/biking/clock scenes!
   if (heroProp === "none") {
-    if (/\b(uang|rupiah|gaji|dompet|cuan|bayar|duit|kembalian)\b/.test(text)) heroProp = "uang";
-    else if (/\b(seblak|bakso|makan|mie|mangkok|lapar)\b/.test(text)) heroProp = "mangkok";
-    else if (/\b(sapu|bersih|beberes)\b/.test(text)) heroProp = "sapu";
-    else if (/\b(kopi|teh|minum|gelas)\b/.test(text)) heroProp = "kopi";
-    else if (/\b(buku|belajar|tugas|ujian|catatan)\b/.test(text)) heroProp = "buku";
-    else if (/\b(kado|hadiah|paket|kardus|kotak)\b/.test(text)) heroProp = "kado";
-    else if (/\b(hape|hp|chat|notif|telepon)\b/.test(text)) heroProp = "hp";
+    if (/\b(pegang uang|bawa uang|hitung uang|bayar uang|keluarkan uang|duit|dompet|kembalian)\b/.test(text)) heroProp = "uang";
+    else if (/\b(mangkok|makan seblak|makan bakso|makan mie)\b/.test(text)) heroProp = "mangkok";
+    else if (/\b(menyapu|bawa sapu|sapu halaman)\b/.test(text)) heroProp = "sapu";
+    else if (/\b(minum kopi|gelas kopi|cangkir teh|minum teh)\b/.test(text)) heroProp = "kopi";
+    else if (/\b(baca buku|pegang buku|bawa buku|buka buku)\b/.test(text)) heroProp = "buku";
+    else if (/\b(paket|kardus|cod|kurir|antar paket|terima paket|kotak paket)\b/.test(text)) heroProp = "paket";
+    else if (/\b(belanja|kresek|kantong belanja|sayuran|bawa belanjaan)\b/.test(text)) heroProp = "belanjaan";
+    else if (/\b(galon|aqua|angkat galon|bawa galon)\b/.test(text)) heroProp = "galon";
+    else if (/\b(payung|hujan|gerimis|kehujanan)\b/.test(text)) heroProp = "payung";
+    else if (/\b(bola|sepak bola|futsal|tendang bola|main bola)\b/.test(text)) heroProp = "bola";
+    else if (/\b(kunci|kunci motor|kunci rumah|gantungan kunci)\b/.test(text)) heroProp = "kunci";
+    else if (/\b(pegang kado|bawa kado|hadiah)\b/.test(text)) heroProp = "kado";
+    else if (/\b(main hp|pegang hp|lihat hp|cek hp|buka hp|telepon|chat di hp)\b/.test(text)) heroProp = "hp";
   }
+  // Avoid weird floating book/phone when character is clearly riding/biking/driving/cheering/waving/checking wrist
+  if (/\b(sepeda|ontel|gowes|digowes|motor|matic|ojol|mobil|jam enam|jam tujuh|jam delapan|gerbang|melambai|kaget|tutup muka)\b/.test(text)) {
+    if (heroProp === "buku" || heroProp === "hp") heroProp = "none";
+  }
+
+  // Story-level theme detection: School Uniform + Backpack + Vintage Bicycle / Motorbike / Car / Street-food Cart
+  const fullStoryText = (
+    allScenes && allScenes.length > 0
+      ? allScenes.map(getSceneText).join(" ")
+      : text
+  ).toLowerCase();
+  const isSchoolStory =
+    /\b(sekolah|berangkat sekolah|ke sekolah|pulang sekolah|ketua kelas|teman sekelas|anak kelas|gerbang|seragam|ujian|guru|murid|siswa|smp|sma|sd)\b/.test(
+      fullStoryText
+    );
+  const detectedUniform: "sd" | "smp" | "sma" =
+    /\b(sd|merah putih|bocil)\b/.test(fullStoryText)
+      ? "sd"
+      : /\b(sma|smk|putih abu)\b/.test(fullStoryText)
+        ? "sma"
+        : "smp";
+  const isBikeStory =
+    /\b(sepeda ontel|ontel|gowes|digowes|rantai|bel sepeda|naik sepeda|sepeda tua|sepeda)\b/.test(
+      fullStoryText
+    ) && !/\bsepeda motor\b/.test(fullStoryText);
+  const isMotorStory =
+    /\b(sepeda motor|naik motor|motor matic|motornya|driver ojol|ojol|gojek|grab|beat|vario|nmax|scoopy|bonceng|helm|knalpot)\b/.test(
+      fullStoryText
+    );
+  const isOjolStory = /\b(ojol|gojek|grab|ojek online|driver)\b/.test(fullStoryText);
+  const isCarStory = /\b(mobil|nyetir|setir|sedan|angkot|taksi|suv|parkir mobil)\b/.test(fullStoryText);
+  const isCartStory = /\b(gerobak|tukang bakso|mie ayam|gorengan|ketoprak|siomay|nasi goreng gerobak)\b/.test(fullStoryText);
+  const isRustyBikeStory = /\b(ontel|tua|berkarat|karat|kretek)\b/.test(fullStoryText);
+  const flatAlreadyOccurred = (() => {
+    if (!isBikeStory && !isMotorStory) return false;
+    if (!allScenes || allScenes.length === 0) return /\b(kempes|bocor|nuntun|tambal)\b/.test(text);
+    for (let i = 0; i <= Math.min(sceneIndex, allScenes.length - 1); i++) {
+      const sTxt = getSceneText(allScenes[i]);
+      if (/\b(sudah ditambal|udah ditambal|normal lagi)\b/.test(sTxt)) return false;
+      if (/\b(kempes|bocor|nuntun)\b/.test(sTxt)) return true;
+    }
+    return false;
+  })();
 
   // 4. Story-level Cast Registry & Guaranteed Speaker-to-Character Matching
   const speakerRaw = String(scene.speakerName || "").trim();
@@ -4264,9 +5732,9 @@ function inferFromScene(
     // Keep Z close so shadows don't drape across partner's face
     actors[leftIdx].z = 0.12;
     actors[rightIdx].z = 0.08;
-    // Force crisp 3/4 facing-each-other angles (+rotY = look right toward partner, -rotY = look left toward partner)
-    actors[leftIdx].rotY = isPortrait ? 0.52 : 0.56;
-    actors[rightIdx].rotY = isPortrait ? -0.52 : -0.56;
+    // Force crisp conversational 3/4 facing-each-other angles so 2 characters genuinely talk to each other!
+    actors[leftIdx].rotY = isPortrait ? 0.68 : 0.72;
+    actors[rightIdx].rotY = isPortrait ? -0.68 : -0.72;
   } else if (actors.length >= 3) {
     const spread = isPortrait ? 1.18 : 1.52;
     const order = [0, 1, 2].sort(
@@ -4274,18 +5742,64 @@ function inferFromScene(
     );
     actors[order[0]].x = -spread;
     actors[order[0]].z = 0.18;
-    actors[order[0]].rotY = isPortrait ? 0.54 : 0.58;
+    actors[order[0]].rotY = isPortrait ? 0.58 : 0.64;
     actors[order[1]].x = 0;
     actors[order[1]].z = -0.46;
     actors[order[1]].rotY =
       resolvedSpeakingIdx === order[0]
-        ? -0.22
+        ? -0.28
         : resolvedSpeakingIdx === order[2]
-          ? 0.22
+          ? 0.28
           : 0;
     actors[order[2]].x = spread;
     actors[order[2]].z = 0.18;
-    actors[order[2]].rotY = isPortrait ? -0.54 : -0.58;
+    actors[order[2]].rotY = isPortrait ? -0.58 : -0.64;
+  }
+
+  // Apply automatic school uniform, backpack, helmet & vehicles (bicycle, motorbike/ojol, car, cart) when the story calls for them!
+  const isOutdoorScene =
+    environment === "jalan" ||
+    environment === "gang" ||
+    environment === "teras" ||
+    environment === "sekolah" ||
+    environment === "warung" ||
+    environment === "pos_ronda";
+  if (isSchoolStory || isBikeStory || isMotorStory || isCarStory || isCartStory) {
+    const bpColors = ["#1D4ED8", "#0F766E", "#DC2626"];
+    actors.forEach((a, idx) => {
+      const cat = classifySpeakerRole(String(a.role || ""));
+      const isAdult = cat === "dad" || cat === "mom" || cat === "courier_or_bro";
+      if (isSchoolStory && !isAdult) {
+        if (!a.uniform || a.uniform === "none") a.uniform = detectedUniform;
+        if (a.backpack === undefined) a.backpack = bpColors[idx % bpColors.length];
+      }
+      if (isOutdoorScene) {
+        if (isBikeStory && a.bike === undefined && (!a.vehicle || a.vehicle === "none")) {
+          const isHeroBike = idx === 0;
+          const bikeMode: "normal" | "flat" | "rusty" | "rusty_flat" =
+            isHeroBike && flatAlreadyOccurred
+              ? isRustyBikeStory
+                ? "rusty_flat"
+                : "flat"
+              : isRustyBikeStory
+                ? "rusty"
+                : "normal";
+          a.bike = bikeMode;
+        } else if (isMotorStory && (!a.vehicle || a.vehicle === "none") && idx === 0) {
+          a.vehicle = isOjolStory ? "ojol" : "motor";
+          if (flatAlreadyOccurred) a.vehicleFlat = true;
+          if (a.helmet === undefined) a.helmet = isOjolStory ? "#16A34A" : "#DC2626";
+        } else if (isCarStory && (!a.vehicle || a.vehicle === "none") && idx === 0) {
+          a.vehicle = "mobil";
+        } else if (isCartStory && (!a.vehicle || a.vehicle === "none") && idx === 0) {
+          a.vehicle = "gerobak";
+        }
+      }
+      // Keep hand clear when actively riding/driving/pushing vehicles
+      if ((isBikeStory || isMotorStory || isCarStory) && (a.prop === "buku" || a.prop === "hp")) {
+        a.prop = "none";
+      }
+    });
   }
 
   // 5. Camera framing — ALWAYS prefer wide for multi-actor short-story scenes so nobody clips or overlaps!
@@ -4363,8 +5877,14 @@ export function renderBlocky3dFrame(
   } else {
     threeScene.background.set(moodCfg.sky);
   }
-  const fogNear = spec.environment === "jalan" ? moodCfg.fogNear - 1 : moodCfg.fogNear;
-  const fogFar = spec.environment === "jalan" ? moodCfg.fogFar - 2 : moodCfg.fogFar;
+  const isWideOutdoorEnv =
+    spec.environment === "jalan" ||
+    spec.environment === "gang" ||
+    spec.environment === "sekolah" ||
+    spec.environment === "warung" ||
+    spec.environment === "pos_ronda";
+  const fogNear = isWideOutdoorEnv ? moodCfg.fogNear + 2 : moodCfg.fogNear;
+  const fogFar = isWideOutdoorEnv ? moodCfg.fogFar + 10 : moodCfg.fogFar;
   if (!(threeScene.fog instanceof THREE.Fog)) {
     threeScene.fog = new THREE.Fog(moodCfg.fogColor, fogNear, fogFar);
   } else {
@@ -4447,8 +5967,15 @@ export function renderBlocky3dFrame(
   // Build and pose actors inside reusable actorsGroup
   const actorsGroup = eng.actorsGroup;
   const actors = spec.actors.slice(0, 3);
-  const blinkWave = Math.sin(globalTime * 2.1 + sceneIndex);
-  const blinkAmt = blinkWave > 0.97 ? 1 : 0;
+  // Crisp brief natural blink (only flashes ~1–2 frames every ~4s, never sleepy long closes!)
+  const blinkWave = Math.sin(globalTime * 1.65 + sceneIndex * 2.3);
+  const blinkAmt = blinkWave > 0.988 ? 1 : 0;
+
+  const sceneTextLower = getSceneText(renderData.scene);
+  const isMovingScene = /\b(muter|berangkat|jalan|berjalan|lari|berlari|gowes|digowes|melangkah|menuju|pulang|pergi)\b/.test(sceneTextLower);
+  const isFriendArriving =
+    actors.length >= 2 &&
+    /\b(tiba-tiba|datang|muncul|dari belakang|menyusul|ternyata itu|bel sepeda)\b/.test(sceneTextLower);
 
   actors.forEach((actorSpec, idx) => {
     const hasDialogueSpeaker = Boolean(renderData.scene.speakerName?.trim());
@@ -4467,20 +5994,98 @@ export function renderBlocky3dFrame(
     const gazeX =
       actors.length > 1
         ? ax < avgGroupX - 0.15
-          ? 0.40
+          ? 0.45
           : ax > avgGroupX + 0.15
-            ? -0.40
-            : Math.sin(globalTime * 1.4 + idx) * 0.2
-        : Math.sin(globalTime * 1.3 + idx) * 0.2;
+            ? -0.45
+            : Math.sin(globalTime * 1.4 + idx) * 0.16
+        : Math.sin(globalTime * 1.3 + idx) * 0.18;
+
+    // Smooth walk-in / ride-in entry for newly arriving 2nd/3rd character (eliminates abrupt pop-in!)
+    const enterEase =
+      isFriendArriving && idx > 0
+        ? 1 - Math.pow(1 - Math.min(1, progress / 0.36), 3)
+        : 1;
+    const entrySlideX =
+      isFriendArriving && idx > 0
+        ? (ax >= 0 ? 1 : -1) * (1 - enterEase) * 2.35
+        : 0;
+    const finalX = ax + entrySlideX;
+    const finalZ = actorSpec.z ?? 0;
 
     const rig = buildBlockyActor(eng, actorSpec, idx, mouthOpen, blinkAmt, gazeX);
-    rig.root.position.set(actorSpec.x ?? 0, 0, actorSpec.z ?? 0);
+    rig.root.position.set(finalX, 0, finalZ);
     rig.root.rotation.y = actorSpec.rotY ?? 0;
     const sc = actorSpec.scale ?? 1;
     rig.root.scale.set(sc, sc, sc);
 
-    poseBlockyActor(rig, String(actorSpec.action || "idle"), t, dur, sceneIndex * 3 + idx);
+    const activeAction =
+      isFriendArriving && idx > 0 && enterEase < 0.92
+        ? "berjalan"
+        : String(actorSpec.action || "idle");
+    poseBlockyActor(rig, activeAction, t, dur, sceneIndex * 3 + idx);
     actorsGroup.add(rig.root);
+
+    // Mount composite 3D vehicle (bicycle, motorbike/ojol, car, or street-food cart) neatly beside character!
+    const vehicleType = actorSpec.vehicle && actorSpec.vehicle !== "none" ? actorSpec.vehicle : null;
+    if (vehicleType === "motor" || vehicleType === "ojol") {
+      const wheelSpin =
+        !actorSpec.vehicleFlat && (isMovingScene || (isFriendArriving && idx > 0 && enterEase < 0.95))
+          ? globalTime * 8.5 + idx
+          : 0;
+      const motoMesh = buildBlockyMotorbike(eng, {
+        bodyColor: actorSpec.vehicleColor || (vehicleType === "ojol" ? "#16A34A" : idx === 0 ? "#DC2626" : "#2563EB"),
+        isOjol: vehicleType === "ojol",
+        isFlat: Boolean(actorSpec.vehicleFlat),
+        wheelSpin,
+      });
+      const sideSign = actors.length > 1 ? (ax < avgGroupX ? -1 : 1) : 1;
+      motoMesh.position.set(finalX + sideSign * 1.12, 0, finalZ - 0.62);
+      motoMesh.rotation.y = sideSign > 0 ? Math.PI * 0.44 : -Math.PI * 0.44;
+      const mScale = actors.length > 1 ? 0.94 : 1.05;
+      motoMesh.scale.set(mScale, mScale, mScale);
+      actorsGroup.add(motoMesh);
+    } else if (vehicleType === "mobil") {
+      const wheelSpin = isMovingScene ? globalTime * 6.5 : 0;
+      const carMesh = buildBlockyCar(eng, {
+        bodyColor: actorSpec.vehicleColor || "#38BDF8",
+        wheelSpin,
+      });
+      const sideSign = actors.length > 1 ? (ax < avgGroupX ? -1 : 1) : 1;
+      carMesh.position.set(finalX + sideSign * 1.75, 0, finalZ - 1.55);
+      carMesh.rotation.y = sideSign > 0 ? Math.PI * 0.42 : -Math.PI * 0.42;
+      carMesh.scale.set(0.84, 0.84, 0.84);
+      actorsGroup.add(carMesh);
+    } else if (vehicleType === "gerobak") {
+      const cartMesh = buildBlockyCart(eng, {
+        awningColor: actorSpec.vehicleColor || "#DC2626",
+      });
+      const sideSign = actors.length > 1 ? (ax < avgGroupX ? -1 : 1) : 1;
+      cartMesh.position.set(finalX + sideSign * 1.48, 0, finalZ - 0.95);
+      cartMesh.rotation.y = sideSign > 0 ? -0.26 : 0.26;
+      cartMesh.scale.set(0.86, 0.86, 0.86);
+      actorsGroup.add(cartMesh);
+    } else if (actorSpec.bike || vehicleType === "sepeda") {
+      const bikeMode = typeof actorSpec.bike === "string" ? actorSpec.bike : actorSpec.vehicleFlat ? "flat" : "normal";
+      const isFlat = bikeMode === "flat" || bikeMode === "rusty_flat";
+      const isRusty = bikeMode === "rusty" || bikeMode === "rusty_flat";
+      const wheelSpin =
+        !isFlat && (isMovingScene || (isFriendArriving && idx > 0 && enterEase < 0.95))
+          ? globalTime * 6.5 + idx
+          : 0;
+      const bikeMesh = buildBlockyBicycle(eng, {
+        frameColor: actorSpec.vehicleColor || (idx === 0 ? "#0F766E" : "#7C2D12"),
+        isRusty,
+        isFlat,
+        wheelSpin,
+      });
+      // Place bike cleanly beside/slightly behind actor in readable 3/4 side silhouette so it NEVER obscures their face!
+      const sideSign = actors.length > 1 ? (ax < avgGroupX ? -1 : 1) : 1;
+      bikeMesh.position.set(finalX + sideSign * 0.98, 0, finalZ - 0.56);
+      bikeMesh.rotation.y = sideSign > 0 ? Math.PI * 0.44 : -Math.PI * 0.44;
+      const bScale = actors.length > 1 ? 0.96 : 1.06;
+      bikeMesh.scale.set(bScale, bScale, bScale);
+      actorsGroup.add(bikeMesh);
+    }
   });
 
   // Dynamic Camera framing based on aspect ratio + shot type (wider baseline so backgrounds read clearly!)
@@ -4532,8 +6137,13 @@ export function renderBlocky3dFrame(
     cam.position.set(heroX + 0.2, 1.48, heroZ + ((isPortrait ? 4.9 : 4.2) - snapEase * 1.25));
     _v2.set(heroX, 1.22, heroZ);
   } else if (shot === "wide") {
-    cam.position.set(fx + (-0.55 + ease * 1.1), 1.98, fz + (isPortrait ? 6.6 : 5.9));
-    _v2.set(fx, 0.88, fz - 0.35);
+    // Lively cinematic wide choreography: gentle dolly-in + sweeping lateral arc + subtle breathing elevation
+    const sweepDir = sceneIndex % 2 === 0 ? 1 : -1;
+    const arcX = sweepDir * (-0.92 + ease * 1.84) + Math.sin(globalTime * 0.9) * 0.12;
+    const dollyZ = (isPortrait ? 6.95 : 6.15) - ease * (sceneIndex % 3 === 1 ? 0.65 : -0.35);
+    const liftY = 1.92 + Math.sin(ease * Math.PI) * 0.22 + (sceneIndex % 3 === 2 ? -0.18 : 0.08);
+    cam.position.set(fx + arcX, liftY, fz + dollyZ);
+    _v2.set(fx + sweepDir * (-0.1 + ease * 0.2), 0.9, fz - 0.42);
   } else if (shot === "low_angle") {
     cam.position.set(fx + (0.6 - ease * 0.35), 0.72, fz + (isPortrait ? 4.8 : 4.2));
     _v2.set(fx, 1.16, fz);

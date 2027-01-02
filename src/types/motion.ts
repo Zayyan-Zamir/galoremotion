@@ -153,7 +153,11 @@ export type KnownSfxName =
   | "tawa"
   | "klakson"
   | "rem"
-  | "telepon";
+  | "telepon"
+  | "bel_sepeda"
+  | "rantai"
+  | "bel_sekolah"
+  | "mesin_motor";
 
 export type SfxName = KnownSfxName | (string & {});
 

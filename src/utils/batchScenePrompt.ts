@@ -252,7 +252,7 @@ Kamu art director-nya: pilih pendekatan komposisi, pencahayaan, kedalaman panggu
 - Benda: coin, cash, type, shutter, heart, tock, rocket, notify, drop, paper, chalk, beep, blip, laser, step, pageflip, bubble, snap, clap.
 - Hentakan: impact, kick, braam, swipe, whip, glitch, stamp, slide, scratch, buzzer, correct, tada, magic.
 - Viral & Komedi (cocok buat Short Movie / sitkom!): vine_boom, bruh, bonk, record_scratch, dramatic_sting, sad_trombone, rimshot, airhorn, slap, pan_hit, slip_whistle, gasp, sus_sting, anime_wow, door_slam, wa_notif, phone_vibrate, drumroll, awkward_cough, crowd_gasp, fail_horn, level_up, beep_censor, sip_slurp, kentut, jangkrik, tawa.
-- Suasana/Kejadian nyata: hujan, hujan_deras, angin, keramaian, ombak, api, petir, pintu, ketuk, alarm, telepon, klakson, rem, kaca_pecah, ketik, ledakan.
+- Suasana/Kejadian nyata: hujan, hujan_deras, angin, keramaian, ombak, api, petir, pintu, ketuk, alarm, telepon, klakson, rem, bel_sepeda, rantai, bel_sekolah, mesin_motor, kaca_pecah, ketik, ledakan.
 
 ## Helper dari engine
 \`s.rand(i)\`, \`s.spring(startSec, "smooth"|"snappy"|"bouncy"|"heavy")\`, \`s.keys([[detik, nilai], ...], mode)\`, \`s.ease.in/out/inOut/back/elastic/outExpo(x)\`, \`s.lerp(a, b, k)\`, \`s.clamp(x, a, b)\`, \`s.wave(freq, amp, phase)\`, \`s.palette\`, \`s.char(x, y, height, pose, { facing })\` (bila karakter dipilih di Tab Ide), \`s.blocky(opts)\` (khusus renderer 3D Three.js pada gaya 3D Blocky Story).`;
@@ -419,11 +419,12 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
     ? `
 ## Gaya Khusus: 3D Blocky Story — Pastel Cel-Shaded 2.5D Diorama (WAJIB Panggil \`s.blocky(...)\`!)
 - **PENTING — GUNAKAN ENGINE 3D ASLI**: Pada gaya ini, JANGAN menggambar latar/karakter 2D secara manual dan JANGAN panggil \`s.char(...)\` 2D! Panggil \`s.blocky({ ... })\` di awal frame untuk merender panggung 3D cel-shaded pastel dengan outline tinta cokelat hangat (\`#3A2418\`), bayangan 3-step matte, ekspresi wajah hidup & kamera sinematik, lalu tambahkan gradasi tipis & \`s.drawSubtitle(1120)\` di atasnya!
+- **DILARANG Efek Partikel Acak**: JANGAN menggambar titik salju/debu putih melayang, confetti, atau kilatan flash putih di atas render 3D Blocky kecuali narasi benar-benar menyebut hujan salju atau pesta confetti!
 - **Format Panggilan \`s.blocky({ ... })\`**:
   \`\`\`js
   s.blocky({
-    environment: "teras", // WAJIB SAMA di semua scene selama lokasi cerita sama! ("teras" | "ruang_tamu" | "kamar" | "dapur" | "jalan" | "kantor" | "studio")
-    mood: "day", // WAJIB SAMA di semua scene! ("day" untuk luar/teras, "interior" untuk dalam ruangan)
+    environment: "gang", // WAJIB SAMA di semua scene selama lokasi cerita sama! ("gang" | "teras" | "ruang_tamu" | "kamar" | "dapur" | "jalan" | "kantor" | "studio" | "kelas" | "warung" | "sekolah" | "pos_ronda")
+    mood: "day", // WAJIB SAMA di semua scene! ("day" untuk luar/gang/teras/jalan/sekolah/warung/pos_ronda, "interior" untuk dalam ruangan/kelas)
     camera: "wide", // WAJIB "wide" untuk cerita pendek / adegan 2+ karakter agar semua karakter masuk utuh tanpa terpotong!
     speakingActorIndex: 0, // indeks aktor yang bibirnya bergerak berbicara (0, 1, atau 2) — WAJIB cocok dengan nama pembicara!
     actors: [
@@ -432,12 +433,19 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
         archetype: "cowok_biasa", // "cowok_biasa" | "cowok_modis" | "cowok_berjaket" | "cowok_muslim" | "cewek_biasa" | "cewek_modis" | "cewek_berhijab" | "cewek_bercadar" | "dino_kostum"
         shirtColor: "#8F9199",
         pantsColor: "#26211F",
+        uniform: "smp", // opsional untuk cerita sekolah: "none" | "sd" | "smp" | "sma"
+        backpack: "#1D4ED8", // opsional: true atau hex warna tas ransel sekolah
+        helmet: false, // opsional: true atau hex warna helm (otomatis aktif saat naik motor/ojol)
+        bike: "normal", // opsional khusus sepeda ontel: "normal" | "flat" | "rusty" | "rusty_flat"
+        vehicle: "none", // opsional kendaraan 3D: "none" | "sepeda" | "motor" | "ojol" | "mobil" | "gerobak"
+        vehicleFlat: false, // opsional: true jika ban belakang motor/sepeda kempes
+        vehicleColor: "#DC2626", // opsional: hex warna bodi kendaraan / terpal gerobak
         x: -${twoActorGap},
         z: 0.12,
-        rotY: ${isPortraitRatio ? "0.52" : "0.56"}, // WAJIB POSITIF (+) untuk aktor kiri agar menghadap ke kanan (ke arah lawan main!)
+        rotY: ${isPortraitRatio ? "0.68" : "0.72"}, // WAJIB POSITIF (+) untuk aktor kiri agar menghadap ke kanan (saling berhadapan!)
         action: s.p < 0.5 ? "bicara" : "kaget", // pose: "idle" | "bicara" | "berjalan" | "berlari" | "kaget" | "takut" | "marah" | "sedih" | "nangis" | "tertawa" | "lompat" | "berpikir" | "garuk_kepala" | "nunjuk" | "pegang" | "main_hp" | "makan" | "mengetuk" | "berkacak_pinggang" | "duduk" | "jongkok" | "melambai" | "jempol" | "tepuk_tangan" | "angkat_bahu" | "joget" | "mengangguk" | "geleng" | "menoleh" | "tutup_muka" | "facepalm" | "bisik" | "sujud_lelah" | "mengendap" | "push" | "pull" | "lempar"
         expression: s.p < 0.5 ? "bicara" : "panik", // "normal" | "bicara" | "kaget" | "marah" | "sedih" | "senang" | "curiga" | "tidur" | "panik" | "malu" | "bangga" | "bingung" | "mengantuk" | "sinis" | "jijik" | "terharu"
-        prop: "none", // "none" | "hp" | "uang" | "mangkok" | "sapu" | "buku" | "laptop" | "kopi" | "kado" | "mic"
+        prop: "none", // "none" | "hp" | "uang" | "mangkok" | "sapu" | "buku" | "laptop" | "kopi" | "kado" | "mic" | "sepeda" | "motor" | "mobil" | "gerobak" | "paket" | "belanjaan" | "bola" | "payung" | "galon" | "kunci" | "helm"
       },
       {
         role: "Ibu",
@@ -447,7 +455,7 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
         hairColor: "#F43F5E",
         x: ${twoActorGap},
         z: 0.08,
-        rotY: -${isPortraitRatio ? "0.52" : "0.56"}, // WAJIB NEGATIF (-) untuk aktor kanan agar menghadap ke kiri (saling berhadapan!)
+        rotY: -${isPortraitRatio ? "0.68" : "0.72"}, // WAJIB NEGATIF (-) untuk aktor kanan agar menghadap ke kiri (saling berhadapan!)
         action: "berkacak_pinggang",
         expression: "marah",
         prop: "sapu",
@@ -456,16 +464,23 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
   });
   \`\`\`
 - **Aturan Visual & Staging Diorama 2.5D**:
-  - **PILIH LATAR LOGIS**: cerita paket COD / kurir / antar paket / depan rumah WAJIB pakai \`environment: "teras"\` (BUKAN \`"jalan"\`!).
+  - **PILIH LATAR LOGIS**:
+    - Cerita **gang sempit / berangkat atau pulang sekolah / sepeda ontel / ban kempes / perumahan** WAJIB pakai \`environment: "gang"\`!
+    - Cerita **di dalam ruang kelas / papan tulis / guru mengajar** pakai \`environment: "kelas"\`!
+    - Cerita **gerbang / halaman / upacara sekolah** pakai \`environment: "sekolah"\`!
+    - Cerita **warung / warteg / warkop / angkringan / tukang bakso / gorengan** pakai \`environment: "warung"\`!
+    - Cerita **pos ronda / gardu / siskamling** pakai \`environment: "pos_ronda"\`!
+    - Cerita **paket COD / kurir / antar paket / depan rumah** WAJIB pakai \`environment: "teras"\` (BUKAN \`"jalan"\`!).
   - **KONSISTENSI LATAR & MOOD MUTLAK**: SEMUA scene dalam 1 cerita pendek WAJIB memakai \`environment\` dan \`mood\` yang SAMA persis (JANGAN selang-seling \`paper\` / \`dusk\` / \`night\`!). Hanya pindah tempat/waktu bila narasi secara eksplisit menyebut "pindah ke..." atau "hari sudah malam".
-  - Tetapkan warna baju, warna kulit, rambut & \`archetype\` yang SAMA persis untuk tokoh yang sama di seluruh scene.
+  - Tetapkan warna baju, warna kulit, rambut, \`uniform\`, \`backpack\`, \`vehicle\`, \`helmet\`, & \`archetype\` yang SAMA persis untuk tokoh yang sama di seluruh scene. Jika sepeda/motor sempat kempes (\`bike: "flat"\` / \`vehicleFlat: true\`), pertahankan status kempes tersebut di scene berikutnya sampai ditambal!
   - **KAMERA WAJIB WIDE**: gunakan \`camera: "wide"\` untuk semua adegan cerita pendek (terutama saat ada 2+ karakter) supaya seluruh tubuh karakter dan latar terlihat utuh tanpa terpotong.
   - **JARAK AMAN ANTI-NUMPUK & SALING BERHADAPAN**:
     - 1 aktor: \`x: 0, z: 0.14, rotY: 0.12\`
-    - 2 aktor: kiri \`x: -${twoActorGap}, z: 0.12, rotY: ${isPortraitRatio ? "0.52" : "0.56"}\`, kanan \`x: ${twoActorGap}, z: 0.08, rotY: -${isPortraitRatio ? "0.52" : "0.56"}\`
-    - 3 aktor: kiri \`x: -${threeActorGap}, z: 0.18, rotY: ${isPortraitRatio ? "0.54" : "0.58"}\`, tengah-belakang \`x: 0, z: -0.46, rotY: 0\`, kanan \`x: ${threeActorGap}, z: 0.18, rotY: -${isPortraitRatio ? "0.54" : "0.58"}\`
+    - 2 aktor: kiri \`x: -${twoActorGap}, z: 0.12, rotY: ${isPortraitRatio ? "0.68" : "0.72"}\`, kanan \`x: ${twoActorGap}, z: 0.08, rotY: -${isPortraitRatio ? "0.68" : "0.72"}\`
+    - 3 aktor: kiri \`x: -${threeActorGap}, z: 0.18, rotY: ${isPortraitRatio ? "0.58" : "0.64"}\`, tengah-belakang \`x: 0, z: -0.46, rotY: 0\`, kanan \`x: ${threeActorGap}, z: 0.18, rotY: -${isPortraitRatio ? "0.58" : "0.64"}\`
   - **POSE HARUS SESUAI ADEGAN**: sesuaikan \`action\` setiap aktor dengan kata kerja/situasi narasi (jangan pakai \`"bicara"\` atau \`"idle"\` datar di semua scene!), dan beri pose reaksi pada tokoh yang sedang mendengarkan.
-  - **JANGAN Gambar Properti 2D Melayang di Depan Wajah**: gunakan \`prop\` 3D bawaan (\`"hp"\`, \`"kado"\`, \`"uang"\`, \`"buku"\`, \`"kopi"\`, dll.) dan jangan menumpuk kotak/clipboard/kendaraan 2D di depan wajah tokoh!
+  - **PROPS HARUS KETAT & RELEVAN**: JANGAN pasang \`prop: "buku"\` atau \`"hp"\` sembarangan jika adegan sedang jalan kaki, naik sepeda/motor, melambai, atau melihat jam — gunakan \`"none"\` jika tangan memang tidak memegang benda yang disebut narasi!
+  - **JANGAN Gambar Properti 2D Melayang di Depan Wajah**: gunakan \`prop\`/\`vehicle\` 3D bawaan (\`"sepeda"\`, \`"motor"\`, \`"ojol"\`, \`"mobil"\`, \`"gerobak"\`, \`"paket"\`, \`"belanjaan"\`, \`"bola"\`, \`"payung"\`, \`"galon"\`, \`"kunci"\`, \`"helm"\`, \`"hp"\`, \`"uang"\`, \`"buku"\`, \`"kopi"\`, dll.) dan jangan menumpuk kotak/clipboard/kendaraan 2D di depan wajah tokoh!
   - **Zona aman**: jaga wajah tokoh di area 60% atas frame supaya subtitle di bawah (sekitar 72–82%) tidak pernah menutup wajah.
   - **Subtitle ringkas**: jaga tampilan maksimal 4 kata per baris saat menggambar \`s.drawSubtitle(1120)\`, kontras tinggi di atas gradasi bawah tipis, dan tanpa watermark/logo buatan di dalam frame.`
     : "";
@@ -486,11 +501,16 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
   const lockedStoryEnvHint = (() => {
     if (!isBlockyStoryStyle) return "";
     const allText = scenes.map((sc) => `${sc.headline || ""} ${sc.narasi || ""} ${sc.visualAction || ""}`).join(" ").toLowerCase();
+    if (/\b(gang|lorong|perumahan|kampung|berangkat sekolah|ke sekolah|pulang sekolah|sepeda ontel|ontel|gowes|ban kempes|rantai lepas|bel sepeda)\b/.test(allText)) return "gang";
+    if (/\b(di kelas|ruang kelas|papan tulis|bangku sekolah|guru mengajar|ulangan di kelas)\b/.test(allText)) return "kelas";
+    if (/\b(gerbang sekolah|halaman sekolah|depan sekolah|upacara|tiang bendera)\b/.test(allText)) return "sekolah";
+    if (/\b(warung|warteg|angkringan|warkop|gerobak|tukang bakso|mie ayam|gorengan|kantin)\b/.test(allText)) return "warung";
+    if (/\b(pos ronda|gardu|ronda malam|siskamling|kentongan)\b/.test(allText)) return "pos_ronda";
     if (/\b(paket|cod|kurir|kardus|antar paket|terima paket|ongkir|resi|checkout|depan rumah|teras|pagar|bel rumah|ketok pintu|halaman rumah)\b/.test(allText)) return "teras";
     if (/\b(kamar|kasur|selimut|bantal|bangun tidur)\b/.test(allText)) return "kamar";
     if (/\b(dapur|kompor|panci|kulkas|wajan|memasak|masak di dapur)\b/.test(allText)) return "dapur";
-    if (/\b(kantor|meja kerja|rapat kantor|deadline kantor|kelas|kampus)\b/.test(allText)) return "kantor";
-    if (/\b(di jalan|jalanan|gang|pasar|taman|halte|trotoar)\b/.test(allText)) return "jalan";
+    if (/\b(kantor|meja kerja|rapat kantor|deadline kantor|kampus)\b/.test(allText)) return "kantor";
+    if (/\b(di jalan|jalanan|pasar|taman|halte|trotoar|naik motor|sepeda motor|ojol|naik mobil)\b/.test(allText)) return "jalan";
     return "ruang_tamu";
   })();
 
@@ -498,7 +518,7 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
     targetScenes.length === 1
       ? `Tulis ulang kode untuk SCENE ${start + 1} berikut agar tampil luar biasa memukau dan sesuai narasi.`
       : isLockedStoryMode
-        ? `Tulis kode untuk ${targetScenes.length} scene berikut. WAJIB pakai SATU latar (${lockedStoryEnvHint || "sesuai cerita"}) & SATU mood (${lockedStoryMoodKey === "night" ? "night" : lockedStoryEnvHint === "teras" || lockedStoryEnvHint === "jalan" ? "day" : "interior"}) yang SAMA PERSIS di SEMUA scene, kamera "wide", dan jarak antar karakter aman tanpa menumpuk/terpotong!`
+        ? `Tulis kode untuk ${targetScenes.length} scene berikut. WAJIB pakai SATU latar (${lockedStoryEnvHint || "sesuai cerita"}) & SATU mood (${lockedStoryMoodKey === "night" ? "night" : lockedStoryEnvHint === "teras" || lockedStoryEnvHint === "jalan" || lockedStoryEnvHint === "gang" || lockedStoryEnvHint === "sekolah" || lockedStoryEnvHint === "warung" || lockedStoryEnvHint === "pos_ronda" ? "day" : "interior"}) yang SAMA PERSIS di SEMUA scene, kamera "wide", dan jarak antar karakter aman tanpa menumpuk/terpotong!`
         : `Tulis kode untuk ${targetScenes.length} scene berikut. Setiap scene berdiri sendiri (hanya melihat \`s\` dan \`ctx\`). Variasikan komposisi dan gerakan antar scene secara kreatif (jangan monoton!), tapi jaga palet dan bahasa visual tetap satu video.`;
 
   const sceneTasks = targetScenes

@@ -124,6 +124,10 @@ const VALID_SFX_NAMES = new Set<string>([
   "beep_censor",
   "sip_slurp",
   "kentut",
+  "bel_sepeda",
+  "rantai",
+  "bel_sekolah",
+  "mesin_motor",
 ]);
 
 export function normalizeSfxName(raw: string): SfxName {
@@ -141,6 +145,10 @@ export function normalizeSfxName(raw: string): SfxName {
   if (lower.includes("ketik") || lower.includes("type")) return "type";
   if (lower.includes("chime") || lower.includes("magic")) return "magic";
   if (lower.includes("sparkle") || lower.includes("glitter")) return "sparkle";
+  if (lower.includes("bel_sepeda") || lower.includes("bicycle_bell") || lower.includes("kring_sepeda") || lower.includes("trining")) return "bel_sepeda";
+  if (lower.includes("bel_sekolah") || lower.includes("school_bell")) return "bel_sekolah";
+  if (lower.includes("rantai") || lower.includes("chain") || lower.includes("kretek")) return "rantai";
+  if (lower.includes("mesin_motor") || lower.includes("motor") || lower.includes("matic") || lower.includes("brum")) return "mesin_motor";
   if (lower.includes("bell") || lower.includes("bel")) return "ding";
   if (lower.includes("boom") || lower.includes("ledakan")) return "boom";
   if (lower.includes("braam") || lower.includes("trailer")) return "braam";
@@ -294,6 +302,16 @@ export function resolveSceneSfxCues(
     cues.push({ name: "bruh", atSec: Math.min(dur * 0.4, 1.0), volume: 0.58, pitch: 1 });
   } else if (/\b(tunggu|bentar|stop|tahan|rem)\b/i.test(textBlob)) {
     cues.push({ name: "record_scratch", atSec: Math.min(dur * 0.25, 0.62), volume: 0.54, pitch: 1 });
+  } else if (/\b(bel sepeda|kring|trining)\b/i.test(textBlob)) {
+    cues.push({ name: "bel_sepeda", atSec: Math.min(dur * 0.24, 0.62), volume: 0.56, pitch: 1 });
+  } else if (/\b(rantai|kretek|sepeda tua|ontel|gowes|digowes)\b/i.test(textBlob)) {
+    cues.push({ name: "rantai", atSec: Math.min(dur * 0.28, 0.72), volume: 0.52, pitch: 1 });
+  } else if (/\b(bel sekolah|teng sekolah|masuk kelas)\b/i.test(textBlob)) {
+    cues.push({ name: "bel_sekolah", atSec: Math.min(dur * 0.26, 0.68), volume: 0.52, pitch: 1 });
+  } else if (/\b(sepeda motor|naik motor|motor matic|starter motor|knalpot|brum|ojol)\b/i.test(textBlob)) {
+    cues.push({ name: "mesin_motor", atSec: Math.min(dur * 0.22, 0.58), volume: 0.5, pitch: 1 });
+  } else if (/\b(klakson|tin tin|tit tit)\b/i.test(textBlob)) {
+    cues.push({ name: "klakson", atSec: Math.min(dur * 0.25, 0.65), volume: 0.52, pitch: 1 });
   } else if (/\b(minum|sruput|kopi|teh|es|kuah)\b/i.test(textBlob)) {
     cues.push({ name: "sip_slurp", atSec: Math.min(dur * 0.32, 0.85), volume: 0.46, pitch: 1 });
   } else {
@@ -1380,6 +1398,152 @@ export function scheduleSfxInAudioContext(
     g.connect(dest);
     osc.start(t0);
     osc.stop(t0 + 0.4);
+    return;
+  }
+
+  if (name === "bel_sepeda") {
+    // Classic double brass bicycle bell "kring-kring!" with inharmonic metallic overtones + striker clicks
+    const rings = [0, 0.22];
+    const partials = [
+      { f: 1760, a: 0.55, d: 0.38 },
+      { f: 3520, a: 0.34, d: 0.3 },
+      { f: 4680, a: 0.22, d: 0.22 },
+      { f: 6120, a: 0.14, d: 0.16 },
+    ];
+    rings.forEach((rDt) => {
+      const strikeT = t0 + rDt;
+      // Mechanical thumb lever click
+      const cOsc = ctx.createOscillator();
+      const cG = ctx.createGain();
+      cOsc.type = "triangle";
+      cOsc.frequency.setValueAtTime(2400 * p, strikeT);
+      cOsc.frequency.exponentialRampToValueAtTime(680 * p, strikeT + 0.018);
+      cG.gain.setValueAtTime(0.001, strikeT);
+      cG.gain.linearRampToValueAtTime(vol * 0.55, strikeT + 0.003);
+      cG.gain.exponentialRampToValueAtTime(0.001, strikeT + 0.022);
+      cOsc.connect(cG);
+      cG.connect(dest);
+      cOsc.start(strikeT);
+      cOsc.stop(strikeT + 0.025);
+
+      // Shimmering double-tap bell dome harmonics
+      [0, 0.055].forEach((tapDt, tapIdx) => {
+        const nt = strikeT + tapDt;
+        partials.forEach((pt) => {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(pt.f * p * (tapIdx === 1 ? 1.008 : 1), nt);
+          g.gain.setValueAtTime(0.001, nt);
+          g.gain.linearRampToValueAtTime(vol * pt.a * (tapIdx === 0 ? 0.9 : 1.0), nt + 0.004);
+          g.gain.exponentialRampToValueAtTime(0.001, nt + pt.d);
+          osc.connect(g);
+          g.connect(dest);
+          osc.start(nt);
+          osc.stop(nt + pt.d + 0.02);
+        });
+      });
+    });
+    return;
+  }
+
+  if (name === "rantai") {
+    // Rhythmic metallic bicycle chain clack-rattle / rusty freewheel ticking
+    const hits = 10;
+    for (let i = 0; i < hits; i++) {
+      const nt = t0 + i * 0.068 + (i % 2 === 1 ? 0.01 : 0);
+      const decay = 0.032 + (i % 3 === 0 ? 0.018 : 0);
+      // Crisp metallic link ping
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "square";
+      osc.frequency.setValueAtTime((1650 + (i % 3) * 320) * p, nt);
+      osc.frequency.exponentialRampToValueAtTime(720 * p, nt + decay);
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(2800 * p, nt);
+      bp.Q.value = 3.2;
+      g.gain.setValueAtTime(0.001, nt);
+      g.gain.linearRampToValueAtTime(vol * (i % 2 === 0 ? 0.62 : 0.42), nt + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.001, nt + decay);
+      osc.connect(bp);
+      bp.connect(g);
+      g.connect(dest);
+      osc.start(nt);
+      osc.stop(nt + decay + 0.012);
+
+      // Subtle grease/rust scrape noise
+      const nSrc = ctx.createBufferSource();
+      nSrc.buffer = getWhiteNoiseBuffer(ctx);
+      const nBp = ctx.createBiquadFilter();
+      nBp.type = "highpass";
+      nBp.frequency.setValueAtTime(3400 * p, nt);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.001, nt);
+      ng.gain.linearRampToValueAtTime(vol * 0.24, nt + 0.004);
+      ng.gain.exponentialRampToValueAtTime(0.001, nt + 0.042);
+      nSrc.connect(nBp);
+      nBp.connect(ng);
+      ng.connect(dest);
+      nSrc.start(nt);
+      nSrc.stop(nt + 0.048);
+    }
+    return;
+  }
+
+  if (name === "bel_sekolah") {
+    // Classic Indonesian rapid-hammer electric school bell trill
+    for (let i = 0; i < 16; i++) {
+      const nt = t0 + i * 0.048;
+      [1180, 2390, 3560].forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(f * p, nt);
+        g.gain.setValueAtTime(0.001, nt);
+        g.gain.linearRampToValueAtTime(vol * (idx === 0 ? 0.55 : idx === 1 ? 0.3 : 0.16), nt + 0.003);
+        g.gain.exponentialRampToValueAtTime(0.001, nt + 0.09);
+        osc.connect(g);
+        g.connect(dest);
+        osc.start(nt);
+        osc.stop(nt + 0.1);
+      });
+    }
+    return;
+  }
+
+  if (name === "mesin_motor" || name === "motor") {
+    // Punchy scooter/matic engine rev "brum-brum!"
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoG = ctx.createGain();
+    const lp = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(76 * p, t0);
+    osc.frequency.linearRampToValueAtTime(142 * p, t0 + 0.24);
+    osc.frequency.linearRampToValueAtTime(98 * p, t0 + 0.44);
+    osc.frequency.linearRampToValueAtTime(175 * p, t0 + 0.68);
+    osc.frequency.exponentialRampToValueAtTime(84 * p, t0 + 0.98);
+    lfo.frequency.setValueAtTime(22, t0);
+    lfoG.gain.setValueAtTime(14, t0);
+    lfo.connect(lfoG);
+    lfoG.connect(osc.frequency);
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(420 * p, t0);
+    lp.frequency.linearRampToValueAtTime(920 * p, t0 + 0.68);
+    lp.frequency.exponentialRampToValueAtTime(300 * p, t0 + 0.98);
+    g.gain.setValueAtTime(0.001, t0);
+    g.gain.linearRampToValueAtTime(vol * 0.85, t0 + 0.06);
+    g.gain.linearRampToValueAtTime(vol * 0.72, t0 + 0.75);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + 1.02);
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(dest);
+    osc.start(t0);
+    lfo.start(t0);
+    osc.stop(t0 + 1.05);
+    lfo.stop(t0 + 1.05);
     return;
   }
 
