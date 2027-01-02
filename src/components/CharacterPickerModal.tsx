@@ -19,7 +19,7 @@ import {
   CharacterPose,
   drawFacelessCharacter,
 } from "../engine/characterRenderer";
-import { BlockyAction, renderBlocky3dCharacterThumb } from "../engine/blocky3dEngine";
+import { BlockyExpression, BlockyPropId, renderBlocky3dCharacterThumb } from "../engine/blocky3dEngine";
 import { CharacterArchetype, CharacterPreset } from "../types/motion";
 
 const ARCHETYPE_OPTIONS: {
@@ -197,13 +197,32 @@ export function CharacterThumbCanvas({
     const start = performance.now();
 
     const is3dBlocky = character.renderStyle === "3d_blocky" || character.archetype === "dino_kostum";
-    const poseToBlockyAction = (p: CharacterPose): BlockyAction => {
-      if (p === "melambai") return "melambai";
-      if (p === "berpikir") return "berpikir";
-      if (p === "main_hp") return "main_hp";
-      if (p === "melompat_girang") return "tertawa";
-      if (p === "duduk_laptop_samping") return "bicara";
-      return "idle";
+    const poseToBlockyExpression = (p: CharacterPose): BlockyExpression => {
+      if (p === "marah" || p === "meninju_bergantian" || p === "menendang_depan" || p === "mendorong_benda" || p === "menarik_tali") return "marah";
+      if (p === "kaget" || p === "berteriak") return "kaget";
+      if (p === "gugup" || p === "berlari") return "panik";
+      if (p === "lesu" || p === "berjalan_lesu" || p === "duduk_sedih" || p === "menghela_napas" || p === "kelelahan") return "sedih";
+      if (p === "berpikir" || p === "duduk_berpikir" || p === "angkat_bahu" || p === "menggaruk_kepala") return "bingung";
+      if (p === "menutup_muka" || p === "menepuk_dahi") return "malu";
+      if (p === "tertidur_duduk" || p === "tidur_kasur" || p === "berbaring_melamun" || p === "menguap") return "tidur";
+      if (p === "bangga" || p === "tangan_di_pinggang" || p === "berjalan_percaya_diri" || p === "acungkan_jempol" || p === "hormat" || p === "pamer_otot") return "bangga";
+      if (p === "mengendap_endap" || p === "berbisik" || p === "telunjuk_di_mulut" || p === "tangan_di_atas_mata" || p === "memakai_kaca_pembesar") return "curiga";
+      if (p === "main_hp" || p === "membaca_buku" || p === "mencatat_papan" || p === "duduk" || p === "berdiri" || p === "berdoa" || p === "takbir_sholat" || p === "ruku_sholat" || p === "sujud_sholat" || p === "duduk_tasyahud" || p === "duduk_bersila") return "normal";
+      if (p === "menjelaskan_dua_tangan") return "bicara";
+      return "senang";
+    };
+
+    const poseToBlockyProp = (p: CharacterPose): BlockyPropId | undefined => {
+      if (p === "main_hp" || p === "menelepon" || p === "swafoto") return "hp";
+      if (p === "menghitung_uang") return "uang";
+      if (p === "menyapu") return "sapu";
+      if (p === "membaca_buku" || p === "mencatat_papan") return "buku";
+      if (p === "duduk_laptop_samping" || p === "duduk_laptop_depan") return "laptop";
+      if (p === "minum_gelas") return "kopi";
+      if (p === "menyerahkan_kado" || p === "membawa_kardus") return "kado";
+      if (p === "bernyanyi_mic") return "mic";
+      if (p === "memasak_panci") return "mangkok";
+      return undefined;
     };
 
     const drawFrame = (now: number) => {
@@ -213,8 +232,9 @@ export function CharacterThumbCanvas({
 
       if (is3dBlocky) {
         const ok3d = renderBlocky3dCharacterThumb(ctx, width, height, character, t, {
-          action: poseToBlockyAction(pose),
-          expression: pose === "berpikir" ? "curiga" : pose === "main_hp" ? "normal" : "senang",
+          action: pose === "berdiri" ? "idle" : pose,
+          expression: poseToBlockyExpression(pose),
+          prop: poseToBlockyProp(pose),
           background: variant === "blueprint" ? "studio" : "warm",
         });
         if (ok3d) {

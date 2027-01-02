@@ -2216,249 +2216,592 @@ function poseBlockyActor(
   dur: number,
   seed: number
 ) {
-  const action = rawAction.toLowerCase();
+  const action = rawAction.toLowerCase().trim();
   const phase = t + seed * 1.7;
   const p = Math.min(1, Math.max(0, t / Math.max(1, dur)));
   const baseY = 0.50;
 
-  // Cute friendly A-pose rest stance
-  rig.hips.position.y = baseY;
+  // Reset full rig to cute friendly A-pose rest stance.
+  // NOTE (Three.js XYZ Euler on hanging limb (0, -L, 0)):
+  //   x'' = +L * sin(rz)  => leftArm (-X side): rz < 0 swings OUTWARD, rz > 0 swings INWARD
+  //                          rightArm (+X side): rz > 0 swings OUTWARD, rz < 0 swings INWARD
+  //   z'' = -L * cos(rz) * sin(rx) => rx < 0 swings FORWARD (toward camera), rx > 0 swings BACK
+  rig.hips.position.set(0, baseY, 0);
   rig.hips.rotation.set(0, 0, 0);
   rig.torso.rotation.set(0, 0, 0);
   rig.headPivot.rotation.set(0, 0, 0);
-  rig.leftArmPivot.rotation.set(0, 0, 0.18);
-  rig.rightArmPivot.rotation.set(0, 0, -0.18);
+  rig.leftArmPivot.rotation.set(0, 0, -0.22);
+  rig.rightArmPivot.rotation.set(0, 0, 0.22);
   rig.leftLegPivot.rotation.set(0, 0, 0);
   rig.rightLegPivot.rotation.set(0, 0, 0);
 
   if (action === "berjalan" || action === "jalan" || action === "walk" || action === "melangkah") {
-    const stride = Math.sin(phase * 6.5);
-    rig.leftLegPivot.rotation.x = stride * 0.5;
-    rig.rightLegPivot.rotation.x = -stride * 0.5;
-    rig.leftArmPivot.rotation.x = -stride * 0.4;
-    rig.rightArmPivot.rotation.x = stride * 0.4;
-    rig.hips.position.y = baseY + Math.abs(stride) * 0.055;
-    rig.torso.rotation.x = 0.05;
-    rig.headPivot.rotation.y = Math.sin(phase * 2.2) * 0.08;
+    const stride = Math.sin(phase * 6.8);
+    rig.leftLegPivot.rotation.x = stride * 0.62;
+    rig.rightLegPivot.rotation.x = -stride * 0.62;
+    rig.leftArmPivot.rotation.set(-stride * 0.58, 0, -0.2);
+    rig.rightArmPivot.rotation.set(stride * 0.58, 0, 0.2);
+    rig.hips.position.y = baseY + Math.abs(stride) * 0.065;
+    rig.torso.rotation.x = 0.07;
+    rig.torso.rotation.y = -stride * 0.08;
+    rig.headPivot.rotation.y = Math.sin(phase * 2.2) * 0.09;
+  } else if (action === "berjalan_lesu") {
+    const stride = Math.sin(phase * 4.2);
+    rig.leftLegPivot.rotation.x = stride * 0.36;
+    rig.rightLegPivot.rotation.x = -stride * 0.36;
+    rig.leftArmPivot.rotation.set(-0.14 - stride * 0.2, 0, -0.14);
+    rig.rightArmPivot.rotation.set(-0.14 + stride * 0.2, 0, 0.14);
+    rig.hips.position.y = baseY - 0.04 + Math.abs(stride) * 0.025;
+    rig.torso.rotation.x = 0.22;
+    rig.headPivot.rotation.x = 0.28;
+    rig.headPivot.rotation.z = Math.sin(phase * 2.1) * 0.05;
+  } else if (action === "berjalan_percaya_diri") {
+    const stride = Math.sin(phase * 7.2);
+    rig.leftLegPivot.rotation.x = stride * 0.68;
+    rig.rightLegPivot.rotation.x = -stride * 0.68;
+    rig.leftArmPivot.rotation.set(-stride * 0.66, 0, -0.32);
+    rig.rightArmPivot.rotation.set(stride * 0.66, 0, 0.32);
+    rig.hips.position.y = baseY + Math.abs(stride) * 0.08;
+    rig.torso.rotation.x = -0.06;
+    rig.torso.rotation.y = -stride * 0.12;
+    rig.headPivot.rotation.x = -0.08;
   } else if (action === "berlari" || action === "lari" || action === "run" || action === "kabur") {
-    const stride = Math.sin(phase * 12);
-    rig.leftLegPivot.rotation.x = stride * 0.8;
-    rig.rightLegPivot.rotation.x = -stride * 0.8;
-    rig.leftArmPivot.rotation.x = -stride * 0.8;
-    rig.rightArmPivot.rotation.x = stride * 0.8;
-    rig.hips.position.y = baseY + Math.abs(stride) * 0.12;
-    rig.torso.rotation.x = 0.2;
-    rig.headPivot.rotation.x = -0.12;
-  } else if (action === "kaget" || action === "syok" || action === "shocked" || action === "startle" || action === "panik") {
-    const burst = Math.exp(-Math.max(0, t - 0.15) * 3.5);
-    const jump = Math.sin(Math.min(1, p * 3.2) * Math.PI) * 0.24;
-    rig.hips.position.y = baseY + jump;
-    rig.torso.rotation.x = -0.16 * (0.4 + burst * 0.6);
-    rig.headPivot.rotation.x = -0.12;
-    rig.headPivot.rotation.z = Math.sin(phase * 24) * 0.06 * burst;
-    rig.leftArmPivot.rotation.x = -2.05;
-    rig.leftArmPivot.rotation.z = 0.52;
-    rig.rightArmPivot.rotation.x = -2.05;
-    rig.rightArmPivot.rotation.z = -0.52;
-  } else if (action === "takut" || action === "gemetar" || action === "scared" || action === "tremble") {
-    const shiver = Math.sin(phase * 34) * 0.04;
-    rig.hips.position.y = baseY - 0.04;
-    rig.hips.rotation.z = shiver;
-    rig.torso.rotation.x = 0.12;
-    rig.headPivot.rotation.z = shiver * 1.4;
-    rig.headPivot.rotation.x = 0.10;
-    rig.leftArmPivot.rotation.x = -1.25;
-    rig.leftArmPivot.rotation.z = -0.24;
-    rig.rightArmPivot.rotation.x = -1.25;
-    rig.rightArmPivot.rotation.z = 0.24;
-  } else if (action === "marah" || action === "mengomel" || action === "angry" || action === "teriak") {
-    const jab = Math.sin(phase * 11) * 0.22;
-    rig.torso.rotation.x = 0.14;
-    rig.torso.rotation.z = Math.sin(phase * 15) * 0.04;
-    rig.headPivot.rotation.y = Math.sin(phase * 10) * 0.12;
-    rig.rightArmPivot.rotation.x = -1.4 + jab;
-    rig.rightArmPivot.rotation.z = -0.22;
-    rig.leftArmPivot.rotation.x = -0.48 + Math.cos(phase * 9) * 0.18;
-    rig.leftArmPivot.rotation.z = 0.34;
-    rig.hips.position.y = baseY + Math.abs(Math.sin(phase * 8)) * 0.04;
-  } else if (action === "sedih" || action === "lemas" || action === "sad" || action === "cry" || action === "nangis" || action === "slump") {
-    const sob = action === "cry" || action === "nangis" ? Math.abs(Math.sin(phase * 9)) * 0.03 : 0;
-    rig.hips.position.y = baseY - 0.04 - sob;
-    rig.torso.rotation.x = 0.20;
-    rig.headPivot.rotation.x = 0.28 + sob * 1.2;
-    rig.headPivot.rotation.z = Math.sin(phase * 1.8) * 0.06;
-    if (action === "cry" || action === "nangis") {
-      rig.leftArmPivot.rotation.x = -1.75;
-      rig.leftArmPivot.rotation.z = -0.28;
-      rig.rightArmPivot.rotation.x = -1.75;
-      rig.rightArmPivot.rotation.z = 0.28;
-    } else {
-      rig.leftArmPivot.rotation.x = 0.14;
-      rig.rightArmPivot.rotation.x = 0.14;
-    }
-  } else if (action === "tertawa" || action === "girang" || action === "laugh" || action === "cheer" || action === "lompat" || action === "jump" || action === "hop" || action === "melompat_girang") {
-    const bounce = Math.abs(Math.sin(phase * 8.5)) * (action === "lompat" || action === "jump" || action === "melompat_girang" ? 0.24 : 0.13);
-    rig.hips.position.y = baseY + bounce;
-    rig.torso.rotation.x = -0.09;
-    rig.headPivot.rotation.x = -0.16 + Math.sin(phase * 14) * 0.07;
-    rig.leftArmPivot.rotation.x = -2.2 + Math.sin(phase * 10) * 0.26;
-    rig.leftArmPivot.rotation.z = 0.44;
-    rig.rightArmPivot.rotation.x = -2.2 - Math.sin(phase * 10) * 0.26;
-    rig.rightArmPivot.rotation.z = -0.44;
-  } else if (action === "berpikir" || action === "bingung" || action === "think" || action === "garuk_kepala" || action === "curious") {
-    rig.headPivot.rotation.z = 0.16 + Math.sin(phase * 2) * 0.04;
-    rig.headPivot.rotation.y = Math.sin(phase * 1.6) * 0.1;
-    rig.rightArmPivot.rotation.x = action === "garuk_kepala" ? -2.25 + Math.sin(phase * 12) * 0.12 : -1.55;
-    rig.rightArmPivot.rotation.z = 0.32;
-    rig.leftArmPivot.rotation.x = -0.35;
-    rig.leftArmPivot.rotation.z = 0.18;
-  } else if (action === "nunjuk" || action === "menunjuk" || action === "point" || action === "reach") {
-    rig.torso.rotation.y = -0.16;
-    rig.rightArmPivot.rotation.x = -1.48 + Math.sin(phase * 5) * 0.08;
-    rig.rightArmPivot.rotation.z = -0.08;
-    rig.leftArmPivot.rotation.z = 0.26;
-  } else if (action === "pegang" || action === "hold" || action === "pick" || action === "give" || action === "put" || action === "swap" || action === "menyerahkan" || action === "terima" || action === "kasih") {
-    const push = action === "give" || action === "menyerahkan" || action === "kasih" ? Math.sin(Math.min(1, p * 2.2) * Math.PI * 0.5) * 0.35 : 0;
-    rig.torso.rotation.x = 0.06 + push * 0.18;
-    rig.rightArmPivot.rotation.x = -1.08 - push * 0.42;
-    rig.rightArmPivot.rotation.z = 0.18;
-    rig.leftArmPivot.rotation.x = -0.96 - push * 0.38;
-    rig.leftArmPivot.rotation.z = -0.18;
-  } else if (action === "main_hp" || action === "type" || action === "mengetik") {
-    rig.headPivot.rotation.x = 0.22 + Math.sin(phase * 3) * 0.04;
-    rig.rightArmPivot.rotation.x = -1.02 + (action === "type" || action === "mengetik" ? Math.sin(phase * 18) * 0.08 : 0);
-    rig.rightArmPivot.rotation.z = 0.26;
-    rig.leftArmPivot.rotation.x = -0.92 + (action === "type" || action === "mengetik" ? Math.cos(phase * 18) * 0.08 : 0);
-    rig.leftArmPivot.rotation.z = -0.22;
-  } else if (action === "makan" || action === "eat" || action === "minum") {
-    const bite = Math.sin(phase * 6) * 0.24;
-    rig.headPivot.rotation.x = 0.08 + bite * 0.22;
-    rig.rightArmPivot.rotation.x = -1.55 + bite;
-    rig.rightArmPivot.rotation.z = 0.26;
-    rig.leftArmPivot.rotation.x = -0.45;
-  } else if (action === "mengetuk" || action === "knock") {
-    const knock = Math.sin(phase * 13) * 0.34;
-    rig.torso.rotation.x = 0.08;
-    rig.rightArmPivot.rotation.x = -1.45 + knock;
-    rig.rightArmPivot.rotation.z = -0.05;
-  } else if (action === "berkacak_pinggang" || action === "tangan_di_pinggang" || action === "hands_on_hips" || action === "flex") {
-    rig.torso.rotation.x = -0.04;
-    rig.headPivot.rotation.x = -0.05;
-    rig.hips.position.y = baseY + Math.sin(phase * 2.8) * 0.02;
-    rig.leftArmPivot.rotation.set(-0.25, 0, 0.72);
-    rig.rightArmPivot.rotation.set(-0.25, 0, -0.72);
-  } else if (action === "duduk" || action === "sit") {
-    rig.hips.position.y = 0.26;
-    rig.leftLegPivot.rotation.x = -1.35;
-    rig.rightLegPivot.rotation.x = -1.35;
-    rig.torso.rotation.x = 0.05;
-    rig.leftArmPivot.rotation.x = -0.45;
-    rig.rightArmPivot.rotation.x = -0.45;
-  } else if (action === "jongkok" || action === "crouch") {
-    rig.hips.position.y = 0.30;
-    rig.leftLegPivot.rotation.x = -0.95;
-    rig.rightLegPivot.rotation.x = -0.95;
-    rig.torso.rotation.x = 0.24;
+    const stride = Math.sin(phase * 12.2);
+    rig.leftLegPivot.rotation.x = stride * 0.96;
+    rig.rightLegPivot.rotation.x = -stride * 0.96;
+    rig.leftArmPivot.rotation.set(-stride * 0.95, 0, -0.26);
+    rig.rightArmPivot.rotation.set(stride * 0.95, 0, 0.26);
+    rig.hips.position.y = baseY + Math.abs(stride) * 0.16;
+    rig.torso.rotation.x = 0.28;
     rig.headPivot.rotation.x = -0.18;
-    rig.leftArmPivot.rotation.x = -0.55;
-    rig.rightArmPivot.rotation.x = -0.55;
-  } else if (action === "melambai" || action === "wave") {
-    rig.rightArmPivot.rotation.x = -2.42;
-    rig.rightArmPivot.rotation.z = -0.48 + Math.sin(phase * 10) * 0.36;
-    rig.headPivot.rotation.z = -0.07;
-    rig.hips.position.y = baseY + Math.abs(Math.sin(phase * 4)) * 0.04;
-  } else if (action === "jempol" || action === "acungkan_jempol" || action === "salute" || action === "hormat") {
-    rig.torso.rotation.y = -0.12;
-    rig.rightArmPivot.rotation.x = action === "salute" || action === "hormat" ? -2.08 : -1.25;
-    rig.rightArmPivot.rotation.z = action === "salute" || action === "hormat" ? 0.22 : -0.18;
-    rig.headPivot.rotation.z = -0.05;
-    rig.hips.position.y = baseY + Math.abs(Math.sin(phase * 3.5)) * 0.025;
-  } else if (action === "tepuk_tangan" || action === "clap") {
+  } else if (action === "mengendap" || action === "mengendap_endap" || action === "sneak") {
+    const step = Math.sin(phase * 5.8);
+    rig.hips.position.y = baseY - 0.1 + Math.abs(step) * 0.035;
+    rig.torso.rotation.x = 0.26;
+    rig.headPivot.rotation.x = -0.12;
+    rig.headPivot.rotation.y = Math.sin(phase * 2.8) * 0.2;
+    rig.leftLegPivot.rotation.x = step * 0.48 - 0.22;
+    rig.rightLegPivot.rotation.x = -step * 0.48 - 0.22;
+    rig.leftArmPivot.rotation.set(-0.92 + step * 0.15, 0, -0.34);
+    rig.rightArmPivot.rotation.set(-0.92 - step * 0.15, 0, 0.34);
+  } else if (action === "memanjat") {
+    const climb = Math.sin(phase * 7.5);
+    rig.hips.position.y = baseY + 0.08 + Math.abs(climb) * 0.06;
+    rig.torso.rotation.x = 0.18;
+    rig.headPivot.rotation.x = -0.26;
+    rig.leftArmPivot.rotation.set(-2.15 + climb * 0.65, 0, -0.25);
+    rig.rightArmPivot.rotation.set(-2.15 - climb * 0.65, 0, 0.25);
+    rig.leftLegPivot.rotation.x = -0.55 - climb * 0.45;
+    rig.rightLegPivot.rotation.x = -0.55 + climb * 0.45;
+  } else if (action === "naik_sepeda") {
+    const pedal = Math.sin(phase * 8.5);
+    rig.hips.position.y = 0.32;
+    rig.torso.rotation.x = 0.28;
+    rig.headPivot.rotation.x = -0.22;
+    rig.leftArmPivot.rotation.set(-1.18, 0, 0.18);
+    rig.rightArmPivot.rotation.set(-1.18, 0, -0.18);
+    rig.leftLegPivot.rotation.x = -1.05 + pedal * 0.46;
+    rig.rightLegPivot.rotation.x = -1.05 - pedal * 0.46;
+  } else if (action === "kaget" || action === "syok" || action === "shocked" || action === "startle" || action === "panik") {
+    const burst = Math.exp(-Math.max(0, t - 0.12) * 2.2);
+    const jump = Math.abs(Math.sin(phase * 5.2)) * 0.22;
+    rig.hips.position.y = baseY + jump;
+    rig.torso.rotation.x = -0.18;
+    rig.headPivot.rotation.x = -0.14;
+    rig.headPivot.rotation.z = Math.sin(phase * 22) * 0.07 * (0.4 + burst * 0.6);
+    rig.leftArmPivot.rotation.set(-2.18, 0, -0.58);
+    rig.rightArmPivot.rotation.set(-2.18, 0, 0.58);
+    rig.leftLegPivot.rotation.z = -0.18;
+    rig.rightLegPivot.rotation.z = 0.18;
+  } else if (action === "berteriak") {
+    const shake = Math.sin(phase * 20) * 0.04;
+    rig.hips.position.y = baseY + Math.abs(Math.sin(phase * 7)) * 0.05;
+    rig.torso.rotation.x = -0.12;
+    rig.headPivot.rotation.x = -0.24;
+    rig.headPivot.rotation.z = shake;
+    rig.leftArmPivot.rotation.set(-1.95, 0, 0.26);
+    rig.rightArmPivot.rotation.set(-1.95, 0, -0.26);
+  } else if (action === "takut" || action === "gemetar" || action === "scared" || action === "tremble" || action === "gugup") {
+    const shiver = Math.sin(phase * 32) * 0.045;
+    rig.hips.position.y = baseY - 0.05;
+    rig.hips.rotation.z = shiver;
+    rig.torso.rotation.x = 0.14;
+    rig.headPivot.rotation.z = shiver * 1.4;
+    rig.headPivot.rotation.x = 0.12;
+    rig.leftArmPivot.rotation.set(-1.28, 0, 0.36);
+    rig.rightArmPivot.rotation.set(-1.28, 0, -0.36);
+    rig.leftLegPivot.rotation.x = -0.14;
+    rig.rightLegPivot.rotation.x = -0.14;
+  } else if (action === "marah" || action === "mengomel" || action === "angry" || action === "teriak") {
+    const jab = Math.sin(phase * 11) * 0.24;
+    rig.torso.rotation.x = 0.16;
+    rig.torso.rotation.z = Math.sin(phase * 15) * 0.05;
+    rig.headPivot.rotation.y = Math.sin(phase * 10) * 0.12;
+    rig.rightArmPivot.rotation.set(-1.45 + jab, 0, 0.24);
+    rig.leftArmPivot.rotation.set(-0.35, 0, -0.62);
+    rig.hips.position.y = baseY + Math.abs(Math.sin(phase * 8)) * 0.045;
+  } else if (
+    action === "sedih" ||
+    action === "lemas" ||
+    action === "lesu" ||
+    action === "sad" ||
+    action === "cry" ||
+    action === "nangis" ||
+    action === "slump" ||
+    action === "menghela_napas" ||
+    action === "kelelahan"
+  ) {
+    const isCry = action === "cry" || action === "nangis";
+    const sigh = Math.sin(phase * (isCry ? 9 : 2.6));
+    rig.hips.position.y = baseY - (action === "kelelahan" ? 0.1 : 0.05) + sigh * 0.025;
+    rig.torso.rotation.x = action === "kelelahan" ? 0.34 : 0.22;
+    rig.headPivot.rotation.x = 0.3 + Math.abs(sigh) * 0.08;
+    rig.headPivot.rotation.z = Math.sin(phase * 1.8) * 0.06;
+    if (isCry) {
+      rig.leftArmPivot.rotation.set(-1.82, 0, 0.34);
+      rig.rightArmPivot.rotation.set(-1.82, 0, -0.34);
+    } else if (action === "kelelahan") {
+      rig.leftArmPivot.rotation.set(-0.45, 0, -0.22);
+      rig.rightArmPivot.rotation.set(-0.45, 0, 0.22);
+    } else {
+      rig.leftArmPivot.rotation.set(0.18, 0, -0.14);
+      rig.rightArmPivot.rotation.set(0.18, 0, 0.14);
+    }
+  } else if (
+    action === "tertawa" ||
+    action === "girang" ||
+    action === "laugh" ||
+    action === "cheer" ||
+    action === "bersorak" ||
+    action === "lompat" ||
+    action === "jump" ||
+    action === "hop" ||
+    action === "melompat_girang" ||
+    action === "kepalkan_tangan"
+  ) {
+    const isJump = action === "lompat" || action === "jump" || action === "hop" || action === "melompat_girang";
+    const bounce = Math.abs(Math.sin(phase * (isJump ? 7.8 : 9.2))) * (isJump ? 0.3 : 0.14);
+    rig.hips.position.y = baseY + bounce;
+    rig.torso.rotation.x = action === "tertawa" ? -0.16 : -0.08;
+    rig.headPivot.rotation.x = -0.18 + Math.sin(phase * 13) * 0.08;
+    if (action === "kepalkan_tangan") {
+      rig.rightArmPivot.rotation.set(-2.55 + Math.sin(phase * 9) * 0.18, 0, 0.32);
+      rig.leftArmPivot.rotation.set(-0.22, 0, -0.58);
+    } else {
+      rig.leftArmPivot.rotation.set(-2.35 + Math.sin(phase * 10) * 0.24, 0, -0.48);
+      rig.rightArmPivot.rotation.set(-2.35 - Math.sin(phase * 10) * 0.24, 0, 0.48);
+    }
+    if (isJump) {
+      rig.leftLegPivot.rotation.x = -0.32;
+      rig.rightLegPivot.rotation.x = 0.28;
+    }
+  } else if (action === "merentangkan_tangan") {
+    rig.hips.position.y = baseY + Math.sin(phase * 3) * 0.03;
+    rig.torso.rotation.x = -0.06;
+    rig.headPivot.rotation.x = -0.08;
+    rig.leftArmPivot.rotation.set(-0.25, 0, -1.42);
+    rig.rightArmPivot.rotation.set(-0.25, 0, 1.42);
+  } else if (action === "berpikir" || action === "bingung" || action === "think" || action === "curious") {
+    rig.headPivot.rotation.z = 0.18 + Math.sin(phase * 2.2) * 0.04;
+    rig.headPivot.rotation.y = Math.sin(phase * 1.8) * 0.12;
+    rig.rightArmPivot.rotation.set(-1.62, 0, -0.28);
+    rig.leftArmPivot.rotation.set(-0.68, 0, 0.24);
+  } else if (action === "menggaruk_kepala" || action === "garuk_kepala") {
+    rig.headPivot.rotation.z = 0.16;
+    rig.headPivot.rotation.x = 0.08;
+    rig.rightArmPivot.rotation.set(-2.4 + Math.sin(phase * 13) * 0.14, 0, -0.36);
+    rig.leftArmPivot.rotation.set(-0.18, 0, -0.28);
+  } else if (action === "memegang_kepala") {
+    rig.headPivot.rotation.x = 0.18;
+    rig.headPivot.rotation.z = Math.sin(phase * 6) * 0.06;
+    rig.leftArmPivot.rotation.set(-2.22, 0, 0.28);
+    rig.rightArmPivot.rotation.set(-2.22, 0, -0.28);
+  } else if (action === "menepuk_dahi" || action === "facepalm") {
+    rig.headPivot.rotation.x = 0.22;
+    rig.rightArmPivot.rotation.set(-2.02, 0, -0.32);
+    rig.leftArmPivot.rotation.set(-0.16, 0, -0.26);
+  } else if (action === "tutup_muka" || action === "menutup_muka") {
+    rig.headPivot.rotation.x = 0.18;
+    rig.leftArmPivot.rotation.set(-1.92, 0, 0.34);
+    rig.rightArmPivot.rotation.set(-1.92, 0, -0.34);
+  } else if (action === "mengusap_keringat") {
+    rig.torso.rotation.x = 0.08;
+    rig.headPivot.rotation.x = 0.12;
+    rig.rightArmPivot.rotation.set(-2.05, 0, -0.24 + Math.sin(phase * 8) * 0.28);
+    rig.leftArmPivot.rotation.set(0.05, 0, -0.28);
+  } else if (action === "kepanasan") {
+    rig.headPivot.rotation.x = -0.08;
+    rig.torso.rotation.z = Math.sin(phase * 6) * 0.04;
+    rig.rightArmPivot.rotation.set(-1.55, 0, 0.36 + Math.sin(phase * 15) * 0.28);
+    rig.leftArmPivot.rotation.set(-1.25, 0, -0.45);
+  } else if (action === "menguap") {
+    rig.torso.rotation.x = -0.08;
+    rig.headPivot.rotation.x = -0.22 + Math.sin(phase * 2.5) * 0.08;
+    rig.rightArmPivot.rotation.set(-1.72, 0, -0.32);
+    rig.leftArmPivot.rotation.set(-2.28, 0, -0.38);
+  } else if (action === "peregangan") {
+    const stretch = Math.sin(phase * 2.6);
+    rig.hips.position.y = baseY + Math.max(0, stretch) * 0.04;
+    rig.torso.rotation.z = stretch * 0.16;
+    rig.torso.rotation.x = -0.08;
+    rig.leftArmPivot.rotation.set(-2.65, 0, -0.22);
+    rig.rightArmPivot.rotation.set(-2.65, 0, 0.22);
+  } else if (
+    action === "nunjuk" ||
+    action === "menunjuk" ||
+    action === "menunjuk_penonton" ||
+    action === "point" ||
+    action === "reach"
+  ) {
+    rig.torso.rotation.y = action === "menunjuk_penonton" ? 0 : -0.2;
+    rig.rightArmPivot.rotation.set(-1.54 + Math.sin(phase * 5.2) * 0.08, 0, action === "menunjuk_penonton" ? -0.1 : 0.18);
+    rig.leftArmPivot.rotation.set(0.08, 0, -0.3);
+  } else if (action === "menunjuk_papan" || action === "telunjuk_ke_atas" || action === "meraih_ke_atas" || action === "menangkap_atas") {
+    rig.headPivot.rotation.x = -0.22;
+    if (action === "menangkap_atas") {
+      rig.leftArmPivot.rotation.set(-2.45 + Math.sin(phase * 6) * 0.15, 0, -0.28);
+      rig.rightArmPivot.rotation.set(-2.45 + Math.sin(phase * 6) * 0.15, 0, 0.28);
+    } else {
+      rig.torso.rotation.y = -0.14;
+      rig.rightArmPivot.rotation.set(-2.42 + Math.sin(phase * 4.5) * 0.08, 0, 0.34);
+      rig.leftArmPivot.rotation.set(0.05, 0, -0.26);
+    }
+  } else if (action === "menunjuk_bawah") {
+    rig.torso.rotation.x = 0.18;
+    rig.headPivot.rotation.x = 0.26;
+    rig.rightArmPivot.rotation.set(-0.62 + Math.sin(phase * 5) * 0.08, 0, 0.14);
+    rig.leftArmPivot.rotation.set(0, 0, -0.28);
+  } else if (
+    action === "pegang" ||
+    action === "memegang" ||
+    action === "membawa_kardus" ||
+    action === "hold" ||
+    action === "pick" ||
+    action === "give" ||
+    action === "put" ||
+    action === "swap" ||
+    action === "menyerahkan" ||
+    action === "menyerahkan_kado" ||
+    action === "terima" ||
+    action === "kasih" ||
+    action === "mengulurkan_tangan" ||
+    action === "tangan_ke_depan" ||
+    action === "menadahkan_dua_tangan"
+  ) {
+    const isCarryWalk = action === "membawa_kardus";
+    const push = action === "give" || action === "menyerahkan" || action === "menyerahkan_kado" || action === "kasih" || action === "mengulurkan_tangan"
+      ? 0.28 + Math.sin(phase * 3.2) * 0.14
+      : 0;
+    if (isCarryWalk) {
+      const stride = Math.sin(phase * 6);
+      rig.leftLegPivot.rotation.x = stride * 0.5;
+      rig.rightLegPivot.rotation.x = -stride * 0.5;
+      rig.hips.position.y = baseY + Math.abs(stride) * 0.05;
+    }
+    rig.torso.rotation.x = 0.06 + push * 0.2;
+    rig.rightArmPivot.rotation.set(-1.18 - push * 0.32, 0, -0.2);
+    rig.leftArmPivot.rotation.set(-1.18 - push * 0.32, 0, 0.2);
+  } else if (action === "main_hp" || action === "type" || action === "mengetik" || action === "membaca_buku" || action === "mencatat_papan" || action === "menghitung_uang" || action === "menghitung_jari") {
+    rig.headPivot.rotation.x = 0.28 + Math.sin(phase * 3) * 0.04;
+    const wiggle = action === "type" || action === "mengetik" || action === "menghitung_uang" || action === "menghitung_jari" || action === "mencatat_papan"
+      ? Math.sin(phase * 14) * 0.09
+      : 0;
+    rig.rightArmPivot.rotation.set(-1.18 + wiggle, 0, -0.28);
+    rig.leftArmPivot.rotation.set(-1.12 - wiggle, 0, 0.24);
+  } else if (action === "menelepon") {
+    rig.headPivot.rotation.z = -0.14;
+    rig.headPivot.rotation.y = Math.sin(phase * 2.5) * 0.1;
+    rig.rightArmPivot.rotation.set(-1.95, 0, -0.28);
+    rig.leftArmPivot.rotation.set(-0.2, 0, -0.28);
+  } else if (action === "swafoto") {
+    rig.torso.rotation.y = -0.18;
+    rig.headPivot.rotation.z = 0.12;
+    rig.rightArmPivot.rotation.set(-1.82, 0, 0.36);
+    rig.leftArmPivot.rotation.set(-1.25, 0, -0.45);
+  } else if (action === "memotret") {
+    rig.torso.rotation.x = 0.05;
+    rig.headPivot.rotation.x = 0.08;
+    rig.rightArmPivot.rotation.set(-1.55, 0, -0.32);
+    rig.leftArmPivot.rotation.set(-1.52, 0, 0.32);
+  } else if (action === "melihat_jam") {
+    rig.headPivot.rotation.x = 0.26;
+    rig.headPivot.rotation.y = -0.18;
+    rig.leftArmPivot.rotation.set(-1.28, 0, 0.42);
+    rig.rightArmPivot.rotation.set(-0.1, 0, 0.24);
+  } else if (action === "makan" || action === "eat" || action === "minum" || action === "minum_gelas") {
+    const sip = Math.sin(phase * 5.2) * 0.22;
+    rig.headPivot.rotation.x = -0.12 + sip * 0.45;
+    rig.rightArmPivot.rotation.set(-1.72 + sip, 0, -0.26);
+    rig.leftArmPivot.rotation.set(-0.4, 0, -0.2);
+  } else if (action === "bernyanyi_mic") {
+    rig.hips.position.y = baseY + Math.abs(Math.sin(phase * 6)) * 0.05;
+    rig.torso.rotation.z = Math.sin(phase * 3) * 0.09;
+    rig.headPivot.rotation.x = -0.14;
+    rig.rightArmPivot.rotation.set(-1.62 + Math.sin(phase * 6) * 0.1, 0, -0.26);
+    rig.leftArmPivot.rotation.set(-0.95, 0, -0.68);
+  } else if (action === "main_gitar") {
+    rig.torso.rotation.y = -0.18;
+    rig.torso.rotation.z = Math.sin(phase * 5) * 0.06;
+    rig.leftArmPivot.rotation.set(-1.15, 0, -0.25);
+    rig.rightArmPivot.rotation.set(-0.92 + Math.sin(phase * 14) * 0.22, 0, -0.34);
+  } else if (action === "mengetuk" || action === "knock" || action === "memukul_palu") {
+    const knock = Math.sin(phase * 12) * 0.48;
+    rig.torso.rotation.x = 0.1;
+    rig.rightArmPivot.rotation.set(-1.58 + knock, 0, 0.1);
+    rig.leftArmPivot.rotation.set(-0.3, 0, -0.28);
+  } else if (action === "menggali_sekop" || action === "menyapu") {
+    const sweep = Math.sin(phase * 6.5) * 0.36;
+    rig.torso.rotation.x = 0.2;
+    rig.torso.rotation.y = sweep * 0.6;
+    rig.leftArmPivot.rotation.set(-0.98 + sweep * 0.4, 0, 0.22);
+    rig.rightArmPivot.rotation.set(-0.78 - sweep * 0.4, 0, -0.22);
+  } else if (action === "angkat_barbel") {
+    const lift = (Math.sin(phase * 3.5) + 1) * 0.5;
+    rig.hips.position.y = baseY - (1 - lift) * 0.08;
+    rig.leftArmPivot.rotation.set(-1.3 - lift * 1.45, 0, -0.58);
+    rig.rightArmPivot.rotation.set(-1.3 - lift * 1.45, 0, 0.58);
+  } else if (action === "angkat_dumbbell" || action === "pamer_otot" || action === "tinju_tarik_bawah") {
+    const curl = Math.sin(phase * 5.2);
+    rig.torso.rotation.x = -0.05;
+    rig.leftArmPivot.rotation.set(-1.45 - curl * 0.45, 0, -0.78);
+    rig.rightArmPivot.rotation.set(-1.45 + (action === "angkat_dumbbell" ? curl : -curl) * 0.45, 0, 0.78);
+  } else if (action === "meninju_bergantian") {
+    const punch = Math.sin(phase * 12);
+    rig.torso.rotation.y = -punch * 0.26;
+    rig.leftArmPivot.rotation.set(-1.45 - Math.max(0, punch) * 0.35, 0, 0.14);
+    rig.rightArmPivot.rotation.set(-1.45 - Math.max(0, -punch) * 0.35, 0, -0.14);
+  } else if (action === "menendang_depan") {
+    const kick = (Math.sin(phase * 5.5) + 1) * 0.5;
+    rig.torso.rotation.x = -0.14 * kick;
+    rig.rightLegPivot.rotation.x = -1.25 * kick - 0.15;
+    rig.leftLegPivot.rotation.x = 0.14 * kick;
+    rig.leftArmPivot.rotation.set(-0.5, 0, -0.58);
+    rig.rightArmPivot.rotation.set(0.35, 0, 0.58);
+  } else if (action === "memancing") {
+    rig.torso.rotation.x = -0.05;
+    rig.rightArmPivot.rotation.set(-1.25 + Math.sin(phase * 2.5) * 0.15, 0, 0.08);
+    rig.leftArmPivot.rotation.set(-0.98, 0, 0.28);
+  } else if (action === "memasak_panci" || action === "menyiram_tanaman" || action === "menyorot_senter" || action === "memakai_kaca_pembesar" || action === "membawa_payung" || action === "mengecat_roller") {
+    const sway = Math.sin(phase * 5.2) * 0.18;
+    rig.torso.rotation.x = action === "memakai_kaca_pembesar" || action === "menyiram_tanaman" ? 0.18 : 0.06;
+    if (action === "membawa_payung") {
+      rig.rightArmPivot.rotation.set(-1.95, 0, 0.36);
+    } else if (action === "mengecat_roller") {
+      rig.rightArmPivot.rotation.set(-1.55 + sway * 2.2, 0, 0.12);
+    } else if (action === "memasak_panci") {
+      rig.rightArmPivot.rotation.set(-1.18 + sway, 0, -0.22);
+      rig.leftArmPivot.rotation.set(-1.08, 0, 0.22);
+    } else {
+      rig.rightArmPivot.rotation.set(-1.38 + sway, 0, -0.14);
+    }
+  } else if (action === "berkacak_pinggang" || action === "tangan_di_pinggang" || action === "hands_on_hips" || action === "flex" || action === "bangga") {
+    rig.torso.rotation.x = -0.08;
+    rig.headPivot.rotation.x = -0.08;
+    rig.hips.position.y = baseY + Math.sin(phase * 2.8) * 0.025;
+    rig.leftArmPivot.rotation.set(-0.18, 0, -0.68);
+    rig.rightArmPivot.rotation.set(-0.18, 0, 0.68);
+  } else if (action === "melipat_tangan" || action === "memeluk_diri") {
+    rig.torso.rotation.x = action === "memeluk_diri" ? 0.1 : -0.04;
+    rig.leftArmPivot.rotation.set(-1.08, 0, 0.56);
+    rig.rightArmPivot.rotation.set(-1.08, 0, -0.56);
+  } else if (action === "tangan_belakang_punggung") {
+    rig.torso.rotation.x = -0.04;
+    rig.leftArmPivot.rotation.set(0.68, 0, 0.26);
+    rig.rightArmPivot.rotation.set(0.68, 0, -0.26);
+  } else if (action === "tangan_di_saku") {
+    rig.leftArmPivot.rotation.set(-0.15, 0, 0.12);
+    rig.rightArmPivot.rotation.set(-0.15, 0, -0.12);
+    rig.headPivot.rotation.z = 0.08;
+  } else if (action === "tangan_di_dada") {
+    rig.headPivot.rotation.x = 0.08;
+    rig.rightArmPivot.rotation.set(-1.18, 0, -0.44);
+    rig.leftArmPivot.rotation.set(0.05, 0, -0.22);
+  } else if (action === "tangan_hati") {
+    rig.leftArmPivot.rotation.set(-1.82, 0, 0.44);
+    rig.rightArmPivot.rotation.set(-1.82, 0, -0.44);
+    rig.headPivot.rotation.z = 0.08;
+  } else if (action === "tangan_di_telinga") {
+    rig.headPivot.rotation.z = -0.12;
+    rig.rightArmPivot.rotation.set(-1.82, 0, 0.26);
+  } else if (action === "tangan_di_atas_mata") {
+    rig.headPivot.rotation.x = -0.1;
+    rig.headPivot.rotation.y = Math.sin(phase * 2.2) * 0.28;
+    rig.rightArmPivot.rotation.set(-2.02, 0, -0.32);
+    rig.leftArmPivot.rotation.set(-0.2, 0, -0.58);
+  } else if (action === "menatap_langit") {
+    rig.torso.rotation.x = -0.12;
+    rig.headPivot.rotation.x = -0.42;
+    rig.leftArmPivot.rotation.set(0.28, 0, -0.28);
+    rig.rightArmPivot.rotation.set(0.28, 0, 0.28);
+  } else if (
+    action === "duduk" ||
+    action === "sit" ||
+    action === "duduk_berpikir" ||
+    action === "duduk_sedih" ||
+    action === "tertidur_duduk" ||
+    action === "duduk_laptop_samping" ||
+    action === "duduk_laptop_depan" ||
+    action === "duduk_bersila" ||
+    action === "duduk_tasyahud"
+  ) {
+    rig.hips.position.y = 0.24;
+    rig.leftLegPivot.rotation.x = -1.48;
+    rig.rightLegPivot.rotation.x = -1.48;
+    if (action === "duduk_bersila") {
+      rig.leftLegPivot.rotation.z = -0.38;
+      rig.rightLegPivot.rotation.z = 0.38;
+      rig.leftArmPivot.rotation.set(-0.58, 0, 0.14);
+      rig.rightArmPivot.rotation.set(-0.58, 0, -0.14);
+    } else if (action === "duduk_berpikir") {
+      rig.torso.rotation.x = 0.12;
+      rig.headPivot.rotation.z = 0.14;
+      rig.rightArmPivot.rotation.set(-1.62, 0, -0.28);
+      rig.leftArmPivot.rotation.set(-0.55, 0, 0.18);
+    } else if (action === "duduk_sedih") {
+      rig.torso.rotation.x = 0.28;
+      rig.headPivot.rotation.x = 0.32;
+      rig.leftArmPivot.rotation.set(-0.22, 0, -0.12);
+      rig.rightArmPivot.rotation.set(-0.22, 0, 0.12);
+    } else if (action === "tertidur_duduk") {
+      rig.torso.rotation.x = 0.2;
+      rig.headPivot.rotation.x = 0.38;
+      rig.headPivot.rotation.z = 0.22 + Math.sin(phase * 1.4) * 0.06;
+      rig.leftArmPivot.rotation.set(-0.35, 0, -0.1);
+      rig.rightArmPivot.rotation.set(-0.35, 0, 0.1);
+    } else if (action === "duduk_laptop_samping" || action === "duduk_laptop_depan") {
+      const type = Math.sin(phase * 16) * 0.08;
+      rig.torso.rotation.x = 0.1;
+      rig.headPivot.rotation.x = 0.2;
+      rig.leftArmPivot.rotation.set(-1.05 + type, 0, 0.2);
+      rig.rightArmPivot.rotation.set(-1.05 - type, 0, -0.2);
+    } else {
+      rig.torso.rotation.x = 0.04;
+      rig.leftArmPivot.rotation.set(-0.48, 0, -0.16);
+      rig.rightArmPivot.rotation.set(-0.48, 0, 0.16);
+    }
+  } else if (action === "tidur_kasur" || action === "berbaring_melamun") {
+    rig.hips.position.set(0, 0.36, 0.34);
+    rig.hips.rotation.x = -1.48;
+    if (action === "berbaring_melamun") {
+      rig.leftArmPivot.rotation.set(-2.25, 0, -0.32);
+      rig.rightArmPivot.rotation.set(-2.25, 0, 0.32);
+    } else {
+      rig.leftArmPivot.rotation.set(0, 0, -0.18);
+      rig.rightArmPivot.rotation.set(0, 0, 0.18);
+    }
+  } else if (action === "jongkok" || action === "crouch") {
+    rig.hips.position.y = 0.28;
+    rig.leftLegPivot.rotation.x = -1.08;
+    rig.rightLegPivot.rotation.x = -1.08;
+    rig.torso.rotation.x = 0.28;
+    rig.headPivot.rotation.x = -0.2;
+    rig.leftArmPivot.rotation.set(-0.62, 0, -0.22);
+    rig.rightArmPivot.rotation.set(-0.62, 0, 0.22);
+  } else if (action === "berlutut_satu_kaki") {
+    rig.hips.position.y = 0.32;
+    rig.leftLegPivot.rotation.x = -1.15;
+    rig.rightLegPivot.rotation.x = 0.52;
+    rig.torso.rotation.x = 0.12;
+    rig.leftArmPivot.rotation.set(-0.68, 0, -0.18);
+    rig.rightArmPivot.rotation.set(-0.68, 0, 0.18);
+  } else if (action === "berdoa") {
+    rig.headPivot.rotation.x = 0.16;
+    rig.leftArmPivot.rotation.set(-1.32, 0, 0.28);
+    rig.rightArmPivot.rotation.set(-1.32, 0, -0.28);
+  } else if (action === "takbir_sholat") {
+    rig.leftArmPivot.rotation.set(-1.85, 0, -0.28);
+    rig.rightArmPivot.rotation.set(-1.85, 0, 0.28);
+  } else if (action === "ruku_sholat") {
+    rig.hips.position.y = 0.48;
+    rig.torso.rotation.x = 1.24;
+    rig.headPivot.rotation.x = -0.1;
+    rig.leftArmPivot.rotation.set(-0.18, 0, -0.12);
+    rig.rightArmPivot.rotation.set(-0.18, 0, 0.12);
+  } else if (action === "sujud_sholat") {
+    rig.hips.position.y = 0.22;
+    rig.leftLegPivot.rotation.x = -1.48;
+    rig.rightLegPivot.rotation.x = -1.48;
+    rig.torso.rotation.x = 1.28;
+    rig.headPivot.rotation.x = 0.2;
+    rig.leftArmPivot.rotation.set(-2.0, 0, 0.18);
+    rig.rightArmPivot.rotation.set(-2.0, 0, -0.18);
+  } else if (action === "melambai" || action === "wave" || action === "memanggil_tangan") {
+    rig.rightArmPivot.rotation.set(-2.45, 0, 0.46 + Math.sin(phase * 10) * 0.34);
+    rig.leftArmPivot.rotation.set(0.06, 0, -0.26);
+    rig.headPivot.rotation.z = -0.09;
+    rig.hips.position.y = baseY + Math.abs(Math.sin(phase * 4.2)) * 0.045;
+  } else if (action === "jempol" || action === "acungkan_jempol" || action === "tanda_ok" || action === "tanda_damai" || action === "salute" || action === "hormat" || action === "mempersilakan") {
+    rig.torso.rotation.y = action === "mempersilakan" ? -0.18 : -0.1;
+    if (action === "salute" || action === "hormat") {
+      rig.rightArmPivot.rotation.set(-2.12, 0, -0.28);
+    } else if (action === "mempersilakan") {
+      rig.rightArmPivot.rotation.set(-1.12, 0, 0.52);
+    } else {
+      rig.rightArmPivot.rotation.set(-1.42, 0, 0.28);
+    }
+    rig.headPivot.rotation.z = -0.06;
+    rig.hips.position.y = baseY + Math.abs(Math.sin(phase * 3.6)) * 0.03;
+  } else if (action === "tepuk_tangan" || action === "bertepuk_tangan" || action === "clap") {
     const clap = Math.sin(phase * 14) * 0.22;
-    rig.rightArmPivot.rotation.x = -1.1;
-    rig.rightArmPivot.rotation.z = 0.42 + clap;
-    rig.leftArmPivot.rotation.x = -1.1;
-    rig.leftArmPivot.rotation.z = -0.42 - clap;
+    rig.rightArmPivot.rotation.set(-1.28, 0, -0.34 - clap);
+    rig.leftArmPivot.rotation.set(-1.28, 0, 0.34 + clap);
     rig.hips.position.y = baseY + Math.abs(Math.sin(phase * 7)) * 0.045;
   } else if (action === "angkat_bahu" || action === "shrug") {
-    rig.leftArmPivot.rotation.x = -0.46;
-    rig.leftArmPivot.rotation.z = 0.68;
-    rig.rightArmPivot.rotation.x = -0.46;
-    rig.rightArmPivot.rotation.z = -0.68;
-    rig.headPivot.rotation.z = 0.14;
-  } else if (action === "joget" || action === "merayakan" || action === "dance") {
-    const bounce = Math.abs(Math.sin(phase * 9)) * 0.13;
+    rig.leftArmPivot.rotation.set(-0.48, 0, -0.78);
+    rig.rightArmPivot.rotation.set(-0.48, 0, 0.78);
+    rig.headPivot.rotation.z = 0.16;
+  } else if (action === "joget" || action === "berjoget" || action === "merayakan" || action === "dance" || action === "menikmati_musik") {
+    const bounce = Math.abs(Math.sin(phase * 8.6)) * 0.14;
     rig.hips.position.y = baseY + bounce;
-    rig.torso.rotation.z = Math.sin(phase * 4.5) * 0.11;
-    rig.leftArmPivot.rotation.x = -2.15 + Math.sin(phase * 9) * 0.32;
-    rig.leftArmPivot.rotation.z = 0.42;
-    rig.rightArmPivot.rotation.x = -2.15 - Math.sin(phase * 9) * 0.32;
-    rig.rightArmPivot.rotation.z = -0.42;
-  } else if (action === "mengangguk" || action === "nod") {
-    rig.headPivot.rotation.x = Math.sin(phase * 8) * 0.22;
-    rig.hips.position.y = baseY + Math.sin(phase * 2.5) * 0.02;
+    rig.torso.rotation.z = Math.sin(phase * 4.5) * 0.14;
+    rig.headPivot.rotation.z = -Math.sin(phase * 4.5) * 0.16;
+    rig.leftArmPivot.rotation.set(-2.1 + Math.sin(phase * 9) * 0.45, 0, -0.52);
+    rig.rightArmPivot.rotation.set(-2.1 - Math.sin(phase * 9) * 0.45, 0, 0.52);
+  } else if (action === "mengangguk" || action === "mengangguk_setuju" || action === "nod") {
+    rig.headPivot.rotation.x = Math.sin(phase * 8.5) * 0.28;
+    rig.hips.position.y = baseY + Math.sin(phase * 2.5) * 0.025;
   } else if (action === "geleng" || action === "shake_head") {
-    rig.headPivot.rotation.y = Math.sin(phase * 9) * 0.3;
+    rig.headPivot.rotation.y = Math.sin(phase * 9) * 0.34;
     rig.hips.position.y = baseY + Math.sin(phase * 2.5) * 0.02;
   } else if (action === "look_around" || action === "menoleh" || action === "celingak") {
-    rig.headPivot.rotation.y = Math.sin(phase * 3.1) * 0.42;
-    rig.torso.rotation.y = Math.sin(phase * 1.8) * 0.12;
-  } else if (action === "tutup_muka" || action === "facepalm" || action === "menepuk_dahi") {
-    rig.headPivot.rotation.x = 0.18;
-    if (action === "facepalm" || action === "menepuk_dahi") {
-      rig.rightArmPivot.rotation.x = -1.95;
-      rig.rightArmPivot.rotation.z = 0.28;
-      rig.leftArmPivot.rotation.z = 0.22;
-    } else {
-      rig.leftArmPivot.rotation.x = -1.9;
-      rig.leftArmPivot.rotation.z = -0.32;
-      rig.rightArmPivot.rotation.x = -1.9;
-      rig.rightArmPivot.rotation.z = 0.32;
-    }
-  } else if (action === "shh" || action === "bisik") {
-    rig.torso.rotation.x = 0.10;
-    rig.rightArmPivot.rotation.x = -1.78;
-    rig.rightArmPivot.rotation.z = 0.26;
-    rig.leftArmPivot.rotation.x = -0.35;
-    rig.headPivot.rotation.y = Math.sin(phase * 2.5) * 0.08;
+    rig.headPivot.rotation.y = Math.sin(phase * 3.1) * 0.46;
+    rig.torso.rotation.y = Math.sin(phase * 1.8) * 0.14;
+  } else if (action === "shh" || action === "bisik" || action === "berbisik" || action === "telunjuk_di_mulut") {
+    rig.torso.rotation.x = 0.1;
+    rig.rightArmPivot.rotation.set(-1.78, 0, -0.26);
+    rig.leftArmPivot.rotation.set(-0.25, 0, -0.32);
+    rig.headPivot.rotation.y = Math.sin(phase * 2.5) * 0.1;
   } else if (action === "sujud_lelah" || action === "bow" || action === "membungkuk") {
-    rig.hips.position.y = baseY - 0.10;
-    rig.torso.rotation.x = 0.34;
-    rig.headPivot.rotation.x = 0.24;
-    rig.leftArmPivot.rotation.x = 0.18;
-    rig.rightArmPivot.rotation.x = 0.18;
-  } else if (action === "mengendap" || action === "sneak") {
-    const step = Math.sin(phase * 6);
-    rig.hips.position.y = baseY - 0.06 + Math.abs(step) * 0.035;
-    rig.torso.rotation.x = 0.18;
-    rig.leftLegPivot.rotation.x = step * 0.38;
-    rig.rightLegPivot.rotation.x = -step * 0.38;
-    rig.leftArmPivot.rotation.x = -0.6;
-    rig.rightArmPivot.rotation.x = -0.6;
-  } else if (action === "push" || action === "pull" || action === "mendorong" || action === "menarik") {
-    const dir = action === "pull" || action === "menarik" ? -1 : 1;
-    const effort = Math.sin(phase * 7) * 0.14;
-    rig.torso.rotation.x = 0.20 * dir + effort * 0.4;
-    rig.leftArmPivot.rotation.x = -1.42 + effort;
-    rig.rightArmPivot.rotation.x = -1.42 + effort;
-  } else if (action === "throw" || action === "lempar") {
-    const swing = Math.sin(Math.min(1, p * 2.4) * Math.PI);
-    rig.torso.rotation.y = -0.25 + swing * 0.5;
-    rig.rightArmPivot.rotation.x = -2.3 + swing * 1.4;
-  } else if (action === "bicara") {
-    rig.torso.rotation.y = Math.sin(phase * 3.1) * 0.07;
+    rig.hips.position.y = baseY - 0.08;
+    rig.torso.rotation.x = 0.48;
+    rig.headPivot.rotation.x = 0.22;
+    rig.leftArmPivot.rotation.set(0.16, 0, -0.22);
+    rig.rightArmPivot.rotation.set(0.16, 0, 0.22);
+  } else if (action === "push" || action === "pull" || action === "mendorong" || action === "mendorong_benda" || action === "menarik" || action === "menarik_tali") {
+    const isPull = action === "pull" || action === "menarik" || action === "menarik_tali";
+    const effort = Math.sin(phase * 7) * 0.16;
+    rig.torso.rotation.x = (isPull ? -0.24 : 0.26) + effort * 0.4;
+    rig.leftLegPivot.rotation.x = isPull ? -0.38 : 0.34;
+    rig.rightLegPivot.rotation.x = isPull ? 0.32 : -0.34;
+    rig.leftArmPivot.rotation.set(-1.45 + effort, 0, 0.14);
+    rig.rightArmPivot.rotation.set(-1.45 + effort, 0, -0.14);
+  } else if (action === "throw" || action === "lempar" || action === "melempar_bola") {
+    const swing = Math.sin(phase * 5.2);
+    rig.torso.rotation.y = -0.3 * swing;
+    rig.rightArmPivot.rotation.set(-1.65 - swing * 0.95, 0, 0.32);
+    rig.leftArmPivot.rotation.set(-0.6, 0, -0.36);
+  } else if (action === "bicara" || action === "menjelaskan_dua_tangan") {
+    rig.torso.rotation.y = Math.sin(phase * 3.1) * 0.08;
     rig.headPivot.rotation.x = Math.sin(phase * 6.5) * 0.06;
-    rig.headPivot.rotation.y = Math.sin(phase * 2.4) * 0.09;
-    rig.rightArmPivot.rotation.x = -0.72 + Math.sin(phase * 6) * 0.3;
-    rig.rightArmPivot.rotation.z = -0.26;
-    rig.leftArmPivot.rotation.x = -0.4 + Math.cos(phase * 5) * 0.2;
-    rig.leftArmPivot.rotation.z = 0.24;
+    rig.headPivot.rotation.y = Math.sin(phase * 2.4) * 0.1;
+    rig.rightArmPivot.rotation.set(-0.92 + Math.sin(phase * 6) * 0.32, 0, 0.34);
+    rig.leftArmPivot.rotation.set(-0.78 + Math.cos(phase * 5) * 0.28, 0, -0.34);
   } else {
     // lively idle breathing
     rig.hips.position.y = baseY + Math.sin(phase * 2.5) * 0.022;
     rig.headPivot.rotation.y = Math.sin(phase * 1.4) * 0.08;
-    rig.leftArmPivot.rotation.x = Math.sin(phase * 2.2) * 0.05;
-    rig.rightArmPivot.rotation.x = -Math.sin(phase * 2.2) * 0.05;
+    rig.leftArmPivot.rotation.set(Math.sin(phase * 2.2) * 0.05, 0, -0.22);
+    rig.rightArmPivot.rotation.set(-Math.sin(phase * 2.2) * 0.05, 0, 0.22);
   }
 }
 
@@ -3455,93 +3798,98 @@ function inferFromScene(
   let heroExpr: BlockyExpression = "bicara";
   let heroProp: BlockyPropId = "none";
 
+  const hasExplicitPreset = Boolean(rawPosePreset && rawPosePreset !== "auto");
+  if (hasExplicitPreset) {
+    heroAction = rawPosePreset === "berdiri" ? "idle" : rawPosePreset;
+  }
+
   if (/\b(tutup muka|menutup muka|facepalm|menepuk dahi|tepok jidat|malu banget)\b/.test(poseHint)) {
-    heroAction = "tutup_muka";
+    if (!hasExplicitPreset) heroAction = "tutup_muka";
     heroExpr = "malu";
   } else if (/\b(berkacak pinggang|tangan di pinggang|hands on hips|nyebelin|sombong)\b/.test(poseHint)) {
-    heroAction = "berkacak_pinggang";
+    if (!hasExplicitPreset) heroAction = "berkacak_pinggang";
     heroExpr = "bangga";
   } else if (/\b(angkat bahu|shrug|gak tau|entah|masa bodo)\b/.test(poseHint)) {
-    heroAction = "angkat_bahu";
+    if (!hasExplicitPreset) heroAction = "angkat_bahu";
     heroExpr = "bingung";
   } else if (/\b(gemetar|takut|merinding|ngeri|seram|ketakutan|tremble|scared)\b/.test(poseHint)) {
-    heroAction = "takut";
+    if (!hasExplicitPreset) heroAction = "takut";
     heroExpr = "panik";
   } else if (/\b(kaget|syok|panik|astaga|waduh|terkejut|melongo|anjir|buset|shock)\b/.test(poseHint)) {
-    heroAction = "kaget";
+    if (!hasExplicitPreset) heroAction = "kaget";
     heroExpr = "kaget";
   } else if (/\b(marah|kesal|ngamuk|teriak|omelan|emosi|geram|bentak|sebel|angry)\b/.test(poseHint)) {
-    heroAction = "marah";
+    if (!hasExplicitPreset) heroAction = "marah";
     heroExpr = "marah";
   } else if (/\b(nangis|menangis|air mata|cry)\b/.test(poseHint)) {
-    heroAction = "nangis";
+    if (!hasExplicitPreset) heroAction = "nangis";
     heroExpr = "sedih";
   } else if (/\b(sedih|kecewa|gagal|lemas|capek|pusing|menghela napas|sad)\b/.test(poseHint)) {
-    heroAction = "sedih";
+    if (!hasExplicitPreset) heroAction = "sedih";
     heroExpr = "sedih";
   } else if (/\b(tepuk tangan|bertepuk|applause|clap)\b/.test(poseHint)) {
-    heroAction = "tepuk_tangan";
+    if (!hasExplicitPreset) heroAction = "tepuk_tangan";
     heroExpr = "senang";
   } else if (/\b(melompat|lompat|loncat|jump|hop)\b/.test(poseHint)) {
-    heroAction = "lompat";
+    if (!hasExplicitPreset) heroAction = "lompat";
     heroExpr = "senang";
   } else if (/\b(ketawa|tertawa|ngakak|senang|hore|berhasil|cuan|girang|bersorak|laugh)\b/.test(poseHint)) {
-    heroAction = "tertawa";
+    if (!hasExplicitPreset) heroAction = "tertawa";
     heroExpr = "senang";
   } else if (/\b(melambai|dadah|halo|hai|permisi|wave)\b/.test(poseHint)) {
-    heroAction = "melambai";
+    if (!hasExplicitPreset) heroAction = "melambai";
     heroExpr = "senang";
   } else if (/\b(jempol|mantap|oke banget|sip|keren)\b/.test(poseHint)) {
-    heroAction = "jempol";
+    if (!hasExplicitPreset) heroAction = "jempol";
     heroExpr = "bangga";
   } else if (/\b(geleng|bukan|enggak|tidak mau|menolak|shake head)\b/.test(poseHint)) {
-    heroAction = "geleng";
+    if (!hasExplicitPreset) heroAction = "geleng";
     heroExpr = "curiga";
   } else if (/\b(angguk|mengangguk|setuju|iya bener|nod)\b/.test(poseHint)) {
-    heroAction = "mengangguk";
+    if (!hasExplicitPreset) heroAction = "mengangguk";
     heroExpr = "senang";
   } else if (/\b(mengendap|pelan pelan|sembunyi|sneak)\b/.test(poseHint)) {
-    heroAction = "mengendap";
+    if (!hasExplicitPreset) heroAction = "mengendap";
     heroExpr = "curiga";
   } else if (/\b(duduk|sit)\b/.test(poseHint)) {
-    heroAction = "duduk";
+    if (!hasExplicitPreset) heroAction = "duduk";
     heroExpr = "normal";
   } else if (/\b(jongkok|crouch)\b/.test(poseHint)) {
-    heroAction = "jongkok";
+    if (!hasExplicitPreset) heroAction = "jongkok";
     heroExpr = "curiga";
   } else if (/\b(ketuk|mengetuk|tok tok|knock)\b/.test(poseHint)) {
-    heroAction = "mengetuk";
+    if (!hasExplicitPreset) heroAction = "mengetuk";
     heroExpr = "curiga";
   } else if (/\b(lari|berlari|kabur|kejar|buru-buru|run)\b/.test(poseHint)) {
-    heroAction = "berlari";
+    if (!hasExplicitPreset) heroAction = "berlari";
     heroExpr = "kaget";
   } else if (/\b(jalan|berjalan|melangkah|pulang|pergi|walk)\b/.test(poseHint)) {
-    heroAction = "berjalan";
+    if (!hasExplicitPreset) heroAction = "berjalan";
     heroExpr = "normal";
   } else if (/\b(serahkan|kasih|menerima|terima paket|ambil paket|pegang|membawa|bawa kardus|give|hold)\b/.test(poseHint)) {
-    heroAction = "pegang";
+    if (!hasExplicitPreset) heroAction = "pegang";
     heroExpr = "bicara";
   } else if (/\b(bisik|berbisik|rahasia|ssst|shh)\b/.test(poseHint)) {
-    heroAction = "bisik";
+    if (!hasExplicitPreset) heroAction = "bisik";
     heroExpr = "curiga";
   } else if (/\b(makan|minum|seruput|nyemil|suap|eat)\b/.test(poseHint)) {
-    heroAction = "makan";
+    if (!hasExplicitPreset) heroAction = "makan";
     heroExpr = "senang";
   } else if (/\b(main hp|scroll|chat|wa|tiktok|notif|telepon|hape|hp)\b/.test(poseHint)) {
-    heroAction = "main_hp";
+    if (!hasExplicitPreset) heroAction = "main_hp";
     heroExpr = "curiga";
     heroProp = "hp";
   } else if (/\b(garuk kepala|pusing mikir|bingung banget)\b/.test(poseHint)) {
-    heroAction = "garuk_kepala";
+    if (!hasExplicitPreset) heroAction = "garuk_kepala";
     heroExpr = "bingung";
   } else if (/\b(celingak|menoleh|mencari|lihat sekitar|look around)\b/.test(poseHint)) {
-    heroAction = "menoleh";
+    if (!hasExplicitPreset) heroAction = "menoleh";
     heroExpr = "curiga";
   } else if (/\b(pikir|berpikir|bingung|curiga|aneh|misteri|kenapa|heran|think)\b/.test(poseHint)) {
-    heroAction = "berpikir";
+    if (!hasExplicitPreset) heroAction = "berpikir";
     heroExpr = "curiga";
   } else if (/\b(nunjuk|menunjuk|tunjuk|lihat tuh|itu dia|point)\b/.test(poseHint)) {
-    heroAction = "nunjuk";
+    if (!hasExplicitPreset) heroAction = "nunjuk";
     heroExpr = "bicara";
   }
 
@@ -4317,8 +4665,9 @@ export function renderBlocky3dCharacterThumb(
   character: CharacterPreset,
   globalTime = 0.35,
   options?: {
-    action?: BlockyAction;
+    action?: BlockyAction | string;
     expression?: BlockyExpression;
+    prop?: BlockyPropId | string;
     background?: "studio" | "warm";
   }
 ): boolean {
@@ -4357,8 +4706,22 @@ export function renderBlocky3dCharacterThumb(
             ? "kakak"
             : "hero";
 
-  const action: BlockyAction = options?.action || "melambai";
+  const action: string = options?.action || "melambai";
+  const actionLower = action.toLowerCase();
   const expr: BlockyExpression = options?.expression || "senang";
+  const prop: string =
+    options?.prop !== undefined
+      ? options.prop
+      : role === "ayah" && (actionLower === "berdiri" || actionLower === "idle" || actionLower === "bicara")
+        ? "kopi"
+        : "none";
+
+  // Show side-angled silhouette clearly for locomotion, seated, kicking, bowing & lying poses
+  const isSidePose =
+    /^(berjalan|berjalan_lesu|berjalan_percaya_diri|berlari|mengendap_endap|memanjat|naik_sepeda|duduk_laptop_samping|menendang_depan|mendorong_benda|menarik_tali|ruku_sholat|sujud_sholat|membungkuk|tidur_kasur|berbaring_melamun)$/.test(
+      actionLower
+    );
+
   const actorSpec: BlockyActorSpec = {
     id: character.id,
     role: character.id === "blocky_3d_cowok_santai" ? "raka" : role,
@@ -4369,14 +4732,14 @@ export function renderBlocky3dCharacterThumb(
     hairColor: character.hairOrHeadwearColor || "#1E1B18",
     x: 0,
     z: 0,
-    rotY: 0.24 + Math.sin(globalTime * 1.1) * 0.14,
+    rotY: isSidePose ? 0.82 : 0.22 + Math.sin(globalTime * 1.1) * 0.14,
     action,
     expression: expr,
-    prop: role === "ayah" ? "kopi" : role === "ibu" ? "none" : "none",
+    prop,
   };
 
   const actorsGroup = eng.actorsGroup;
-  const rig = buildBlockyActor(eng, actorSpec, 0, action === "bicara" ? Math.abs(Math.sin(globalTime * 11)) * 0.7 : 0, 0, 0.12);
+  const rig = buildBlockyActor(eng, actorSpec, 0, actionLower === "bicara" || actionLower === "berteriak" ? Math.abs(Math.sin(globalTime * 11)) * 0.7 : 0, 0, 0.12);
   rig.root.position.set(0, 0, 0);
   rig.root.rotation.y = actorSpec.rotY ?? 0.22;
   poseBlockyActor(rig, action, globalTime, 2.4, 0);
@@ -4384,11 +4747,13 @@ export function renderBlocky3dCharacterThumb(
 
   const aspect = rw / rh;
   const cam = eng.camera;
-  cam.fov = 36;
+  cam.fov = 38;
   cam.aspect = aspect;
   cam.updateProjectionMatrix();
-  cam.position.set(0.24, 1.18, aspect < 0.9 ? 3.25 : 2.75);
-  cam.lookAt(0, 0.94, 0);
+  const wideForPose = /^(merentangkan_tangan|melompat_girang|kaget|bersorak|tidur_kasur|berbaring_melamun|sujud_sholat|ruku_sholat|peregangan|angkat_barbel|menendang_depan)$/.test(actionLower);
+  const camDist = (aspect < 0.9 ? 3.55 : 3.05) + (wideForPose ? 0.5 : 0);
+  cam.position.set(0.24, isSidePose ? 1.12 : 1.24, camDist);
+  cam.lookAt(0, isSidePose ? 0.86 : 0.98, 0);
 
   let ok = false;
   try {
