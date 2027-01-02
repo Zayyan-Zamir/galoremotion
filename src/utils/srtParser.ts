@@ -352,7 +352,7 @@ const PRESET_CYCLE: MotionPreset[] = [
   "kinetic_type",
 ];
 
-const MOOD_CYCLE: SceneMood[] = ["paper", "dusk", "paper", "night"];
+const MOOD_CYCLE: SceneMood[] = ["paper"];
 
 function pickIllustrationFromText(text: string): Illustration2dId {
   const lower = text.toLowerCase();

@@ -4857,7 +4857,7 @@ async function createServer() {
           ? s.bullets.map((b) => String(b || "").trim()).filter(Boolean)
           : [];
         const rawMood = String(s.sceneMood || "").toLowerCase();
-        const sceneMood = moods.includes(rawMood) ? rawMood : moods[idx % moods.length];
+        const sceneMood = moods.includes(rawMood) ? rawMood : moods[0];
         const rawDur = Number(s.durationSec);
         const durationSec = Number.isFinite(rawDur) && rawDur > 0 ? Math.max(2.5, Math.min(10, rawDur)) : 4.25;
         const emphasis = String(s.emphasis || "").trim();

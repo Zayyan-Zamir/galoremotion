@@ -272,12 +272,16 @@ ${CONVERSATIONAL_CRAFT_RULES.map((r) => `- ${r}`).join("\n")}
 - "speakerVoice": ${isSitcomMovie ? 'WAJIB isi nama suara Gemini yang KONSISTEN per tokoh dari: "Puck", "Fenrir", "Charon", "Orus", "Zephyr" (cowok) atau "Aoede", "Kore", "Leda" (cewek).' : 'kosongkan "" atau nama suara sesuai tokoh.'}
 - "narasi": ${isSitcomMovie ? "kalimat DIALOG langsung yang diucapkan tokoh di scene ini (natural, ceplas-ceplos, tanpa awalan nama tokoh karena nama sudah di field speakerName)." : "kalimat ucapan narator per scene yang nyambung mulus dengan scene sebelum & sesudahnya."}
 - "emphasis": SATU kata paling penting dari "narasi" scene itu (tulis persis seperti di teks) untuk sorotan subtitle & micro zoom-punch kamera saat kata itu diucapkan.
-- "camera": arah gerak kamera panggung dari daftar: "push", "pull", "pan-left", "pan-right", "tilt-up", "tilt-down", "roll", "orbit", "crash", "handheld", "shake". ATURAN KETAT: dua scene berurutan DILARANG memakai "camera" yang sama! Pakai "crash" atau "shake" hanya untuk momen hook atau kejut (maksimal 1x tiap 4 scene), "orbit"/"push" untuk fokus penting, dan "pan-left"/"pan-right"/"tilt-up"/"tilt-down" untuk perpindahan alur.
+- "camera": ${
+    isSitcomMovie || isClayMovie
+      ? 'WAJIB utamakan "pull" / "push" / "pan-left" / "pan-right" dengan framing WIDE (jauh) agar SELURUH karakter masuk utuh di dalam frame tanpa terpotong dan saling berjarak aman (tidak menumpuk). Hindari "crash" atau close-up ekstrem pada adegan 2+ karakter.'
+      : 'arah gerak kamera panggung dari daftar: "push", "pull", "pan-left", "pan-right", "tilt-up", "tilt-down", "roll", "orbit", "crash", "handheld", "shake". ATURAN KETAT: dua scene berurutan DILARANG memakai "camera" yang sama! Pakai "crash" atau "shake" hanya untuk momen hook atau kejut (maksimal 1x tiap 4 scene), "orbit"/"push" untuk fokus penting, dan "pan-left"/"pan-right"/"tilt-up"/"tilt-down" untuk perpindahan alur.'
+  }
 - "visualAction": ${
     isSitcomMovie
-      ? `arahan adegan komedi 3D Blocky 1-2 kalimat: jenis shot (Wide/Medium/Close-up/Over-shoulder/Crash), latar rumah/tempat Indonesia (ruang tamu/dapur/kamar/warung/jalan), siapa tokoh yang ngomong & reaksi tokoh lain di frame, ekspresi wajah hidup (kaget melotot, marah, senyum licik, bingung, keringat dingin), dan properti (HP, sapu, mangkok, paket, kopi, uang).`
+      ? `arahan adegan komedi 3D Blocky 1-2 kalimat: pakai shot WIDE agar semua tokoh & latar terlihat jelas tanpa terpotong/menumpuk, tetapkan SATU latar tempat Indonesia yang KONSISTEN di semua scene (mis. "teras" untuk cerita paket/COD/kurir, "ruang tamu", "dapur", "kamar", "warung"), sebutkan siapa yang bicara, reaksi tokoh lain, POSE tubuh spesifik (melambai, menunjuk, mengetuk, memegang, duduk, jongkok, kaget, marah, tertawa, nangis, takut, tutup muka, berkacak pinggang, angkat bahu, geleng, mengangguk, garuk kepala, berjalan, berlari), ekspresi hidup, dan properti (HP, sapu, mangkok, paket, kopi, uang).`
       : isClayMovie
-        ? `arahan adegan film pendek 1-2 kalimat: jenis shot (Wide/Medium/Close-up), aksi karakter 2D clay tanpa wajah${opts.characterMode === "preset" && opts.characterName ? ` (${opts.characterName}: ${opts.characterDescription || ""})` : ""} (postur bahu, kemiringan kepala mulus, gerakan tangan plastisin), benda properti diorama, dan pencahayaan. WAJIB FACELESS: dilarang menggambar mata, alis, hidung, atau mulut pada karakter clay maupun benda.`
+        ? `arahan adegan film pendek 1-2 kalimat: jenis shot (utamakan Wide agar semua karakter masuk frame), aksi karakter 2D clay tanpa wajah${opts.characterMode === "preset" && opts.characterName ? ` (${opts.characterName}: ${opts.characterDescription || ""})` : ""} (postur bahu, kemiringan kepala mulus, gerakan tangan plastisin), benda properti diorama, dan pencahayaan konsisten. WAJIB FACELESS: dilarang menggambar mata, alis, hidung, atau mulut pada karakter clay maupun benda.`
         : opts.characterMode === "preset" && opts.characterName
           ? `deskripsikan 1 kalimat pendek adegan karakter 2D FACELESS "${opts.characterName}" (${opts.characterDescription || ""}) yang berpose/berinteraksi dengan BENDA NYATA sesuai kata kunci narasi (mis. menunjuk grafik, memegang cangkir, melangkah). WAJIB FACELESS: kepala mulus tanpa mata, alis, hidung, atau mulut.`
           : opts.characterMode === "auto"
@@ -291,7 +295,11 @@ ${CONVERSATIONAL_CRAFT_RULES.map((r) => `- ${r}`).join("\n")}
       : 'variasi dinamis sepanjang video dari: "kinetic_type", "flowchart", "stat_counter", "split_compare", "photo_showcase", "checklist", "quote_callout". DILARANG memakai preset yang sama pada 2 scene berturut-turut agar komposisi panggung terus berganti.'
   }
 - "illustration2d": pilih satu ID motif vektor paling relevan dari: "cat_box", "cozy_bed", "note_question", "stress_corner", "shield_wall", "heat_warm", "laptop_tabs", "clock_timer", "coffee_steam", "food_promo", "chart_growth", "lightbulb_idea", "brain_focus", "phone_viral", "money_save", "rocket_boost", "science_flask", "megaphone_cta", "heart_care", "book_story".
-- "sceneMood": selingi secara alami di antara "paper", "dusk", "night" agar visual kontras antar scene.
+- "sceneMood": ${
+    isSitcomMovie || isClayMovie
+      ? 'WAJIB KONSISTEN — gunakan SATU nilai yang SAMA persis di SEMUA scene selama cerita masih di waktu & tempat yang sama (default: "paper" untuk siang/ruangan terang). DILARANG mengganti-ganti "paper" → "dusk" → "night" antar scene!'
+      : 'gunakan "paper" sebagai default yang konsisten; hanya pakai "dusk" atau "night" jika topik memang membutuhkan kontras suasana.'
+  }
 - "statValue" & "statLabel": isi angka/fakta singkat + label 2-4 kata jika "motionPreset" adalah "stat_counter" (atau "" bila bukan).
 - "bullets": WAJIB isi 2-3 poin singkat untuk "checklist"/"flowchart"; WAJIB isi tepat 2 poin ["Cara lama...", "Solusi baru..."] untuk "split_compare"; atau [] untuk preset lain.
 - "photoIndex": angka 0..${Math.max(0, photoCount - 1)} jika "motionPreset" adalah "photo_showcase", atau -1.

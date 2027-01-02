@@ -18,10 +18,9 @@ function stripCommentsForCheck(code: string): string {
     .replace(/\/\*[\s\S]*?\*\//g, " ");
 }
 
-export function resolveEffectiveMoodKey(mood?: SceneMood, sceneIndex = 0): "paper" | "dusk" | "night" {
+export function resolveEffectiveMoodKey(mood?: SceneMood, _sceneIndex = 0): "paper" | "dusk" | "night" {
   if (mood === "paper" || mood === "dusk" || mood === "night") return mood;
-  const cycle: ("paper" | "dusk" | "night")[] = ["paper", "dusk", "night"];
-  return cycle[sceneIndex % cycle.length];
+  return "paper";
 }
 
 export function resolveMoodLabel(mood?: SceneMood, sceneIndex = 0): string {
@@ -412,6 +411,10 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
 - **Subtitle & Navigasi**: subtitle tebal putih dengan sorotan kata aktif kuning (\`#EAB308\`) + outline gelap tajam (\`#141020\`) serta titik paginasi minimalis di tepi bawah.`
     : "";
 
+  const isPortraitRatio = project.aspectRatio !== "16:9";
+  const twoActorGap = isPortraitRatio ? 0.78 : 1.06;
+  const threeActorGap = isPortraitRatio ? 1.18 : 1.52;
+
   const blockyStoryDirectorBlock = isBlockyStoryStyle
     ? `
 ## Gaya Khusus: 3D Blocky Story — Pastel Cel-Shaded 2.5D Diorama (WAJIB Panggil \`s.blocky(...)\`!)
@@ -419,33 +422,33 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
 - **Format Panggilan \`s.blocky({ ... })\`**:
   \`\`\`js
   s.blocky({
-    environment: "teras", // pilih: "teras" (paket/COD/kurir/depan rumah) | "ruang_tamu" | "kamar" | "dapur" | "jalan" | "kantor" | "studio"
-    mood: "day", // pilih 9 mood pastel diorama: "day" | "interior" | "golden" | "overcast" | "dream" | "dusk" | "night" | "dark" | "eerie"
-    camera: "wide", // utamakan: "wide" | "full" | "medium" (hindari closeup/over_shoulder untuk 2+ karakter!)
-    speakingActorIndex: 0, // indeks aktor yang bibirnya bergerak berbicara (0, 1, atau 2)
+    environment: "teras", // WAJIB SAMA di semua scene selama lokasi cerita sama! ("teras" | "ruang_tamu" | "kamar" | "dapur" | "jalan" | "kantor" | "studio")
+    mood: "day", // WAJIB SAMA di semua scene! ("day" untuk luar/teras, "interior" untuk dalam ruangan)
+    camera: "wide", // WAJIB "wide" untuk cerita pendek / adegan 2+ karakter agar semua karakter masuk utuh tanpa terpotong!
+    speakingActorIndex: 0, // indeks aktor yang bibirnya bergerak berbicara (0, 1, atau 2) — WAJIB cocok dengan nama pembicara!
     actors: [
       {
-        role: "hero", // konsisten antar scene! Mis: "hero", "ibu", "ayah", "kakak", "dino", "teman"
+        role: "Raka", // nama/peran konsisten antar scene! Mis: "Raka", "Ibu", "Pak Darmo", "Bang Ujang", "Dino"
         archetype: "cowok_biasa", // "cowok_biasa" | "cowok_modis" | "cowok_berjaket" | "cowok_muslim" | "cewek_biasa" | "cewek_modis" | "cewek_berhijab" | "cewek_bercadar" | "dino_kostum"
-        shirtColor: "#0EA5E9",
-        pantsColor: "#1E293B",
-        x: -0.68,
+        shirtColor: "#8F9199",
+        pantsColor: "#26211F",
+        x: -${twoActorGap},
         z: 0.12,
-        rotY: 0.50, // WAJIB POSITIF (+) untuk aktor kiri agar menghadap ke kanan (ke arah lawan main!)
-        action: s.p < 0.5 ? "bicara" : "kaget", // "idle" | "bicara" | "berjalan" | "berlari" | "kaget" | "marah" | "sedih" | "tertawa" | "berpikir" | "nunjuk" | "main_hp" | "duduk" | "melambai" | "jempol" | "tepuk_tangan" | "angkat_bahu" | "joget" | "mengangguk" | "geleng" | "tutup_muka" | "sujud_lelah" | "merayakan" | "mengendap"
+        rotY: ${isPortraitRatio ? "0.52" : "0.56"}, // WAJIB POSITIF (+) untuk aktor kiri agar menghadap ke kanan (ke arah lawan main!)
+        action: s.p < 0.5 ? "bicara" : "kaget", // pose: "idle" | "bicara" | "berjalan" | "berlari" | "kaget" | "takut" | "marah" | "sedih" | "nangis" | "tertawa" | "lompat" | "berpikir" | "garuk_kepala" | "nunjuk" | "pegang" | "main_hp" | "makan" | "mengetuk" | "berkacak_pinggang" | "duduk" | "jongkok" | "melambai" | "jempol" | "tepuk_tangan" | "angkat_bahu" | "joget" | "mengangguk" | "geleng" | "menoleh" | "tutup_muka" | "facepalm" | "bisik" | "sujud_lelah" | "mengendap" | "push" | "pull" | "lempar"
         expression: s.p < 0.5 ? "bicara" : "panik", // "normal" | "bicara" | "kaget" | "marah" | "sedih" | "senang" | "curiga" | "tidur" | "panik" | "malu" | "bangga" | "bingung" | "mengantuk" | "sinis" | "jijik" | "terharu"
-        prop: "hp", // "none" | "hp" | "uang" | "mangkok" | "sapu" | "buku" | "laptop" | "kopi" | "kado" | "mic"
+        prop: "none", // "none" | "hp" | "uang" | "mangkok" | "sapu" | "buku" | "laptop" | "kopi" | "kado" | "mic"
       },
       {
-        role: "ibu",
+        role: "Ibu",
         archetype: "cewek_berhijab",
         shirtColor: "#EC4899",
         pantsColor: "#4C1D95",
         hairColor: "#F43F5E",
-        x: 0.68,
+        x: ${twoActorGap},
         z: 0.08,
-        rotY: -0.50, // WAJIB NEGATIF (-) untuk aktor kanan agar menghadap ke kiri (saling berhadapan!)
-        action: "marah",
+        rotY: -${isPortraitRatio ? "0.52" : "0.56"}, // WAJIB NEGATIF (-) untuk aktor kanan agar menghadap ke kiri (saling berhadapan!)
+        action: "berkacak_pinggang",
         expression: "marah",
         prop: "sapu",
       }
@@ -454,27 +457,58 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
   \`\`\`
 - **Aturan Visual & Staging Diorama 2.5D**:
   - **PILIH LATAR LOGIS**: cerita paket COD / kurir / antar paket / depan rumah WAJIB pakai \`environment: "teras"\` (BUKAN \`"jalan"\`!).
-  - **KONSISTENSI LATAR & MOOD WAJIB**: Pakai \`environment\` dan \`mood\` yang SAMA persis di seluruh video selama cerita masih di lokasi & waktu yang sama! JANGAN ganti \`mood\` ke \`"night"\` cuma karena dialog menyebut "semalam" atau "tengah malam"!
+  - **KONSISTENSI LATAR & MOOD MUTLAK**: SEMUA scene dalam 1 cerita pendek WAJIB memakai \`environment\` dan \`mood\` yang SAMA persis (JANGAN selang-seling \`paper\` / \`dusk\` / \`night\`!). Hanya pindah tempat/waktu bila narasi secara eksplisit menyebut "pindah ke..." atau "hari sudah malam".
   - Tetapkan warna baju, warna kulit, rambut & \`archetype\` yang SAMA persis untuk tokoh yang sama di seluruh scene.
-  - **Aktor 2+ WAJIB Saling Berhadapan & Berjarak Aman**: aktor kiri \`x: -0.68, rotY: 0.50\`, aktor kanan \`x: 0.68, rotY: -0.50\`; untuk 3 aktor pakai \`x: -1.04 (rotY: 0.54)\`, \`0 (z: -0.38)\`, \`+1.04 (rotY: -0.54)\`.
+  - **KAMERA WAJIB WIDE**: gunakan \`camera: "wide"\` untuk semua adegan cerita pendek (terutama saat ada 2+ karakter) supaya seluruh tubuh karakter dan latar terlihat utuh tanpa terpotong.
+  - **JARAK AMAN ANTI-NUMPUK & SALING BERHADAPAN**:
+    - 1 aktor: \`x: 0, z: 0.14, rotY: 0.12\`
+    - 2 aktor: kiri \`x: -${twoActorGap}, z: 0.12, rotY: ${isPortraitRatio ? "0.52" : "0.56"}\`, kanan \`x: ${twoActorGap}, z: 0.08, rotY: -${isPortraitRatio ? "0.52" : "0.56"}\`
+    - 3 aktor: kiri \`x: -${threeActorGap}, z: 0.18, rotY: ${isPortraitRatio ? "0.54" : "0.58"}\`, tengah-belakang \`x: 0, z: -0.46, rotY: 0\`, kanan \`x: ${threeActorGap}, z: 0.18, rotY: -${isPortraitRatio ? "0.54" : "0.58"}\`
+  - **POSE HARUS SESUAI ADEGAN**: sesuaikan \`action\` setiap aktor dengan kata kerja/situasi narasi (jangan pakai \`"bicara"\` atau \`"idle"\` datar di semua scene!), dan beri pose reaksi pada tokoh yang sedang mendengarkan.
   - **JANGAN Gambar Properti 2D Melayang di Depan Wajah**: gunakan \`prop\` 3D bawaan (\`"hp"\`, \`"kado"\`, \`"uang"\`, \`"buku"\`, \`"kopi"\`, dll.) dan jangan menumpuk kotak/clipboard/kendaraan 2D di depan wajah tokoh!
-  - **Kamera Lebih Wide agar Latar Terlihat Jelas**: utamakan \`"wide"\`, \`"full"\`, dan \`"medium"\` (terutama saat ada 2+ karakter dalam scene!).
   - **Zona aman**: jaga wajah tokoh di area 60% atas frame supaya subtitle di bawah (sekitar 72–82%) tidak pernah menutup wajah.
-  - **Reaksi & sebab-akibat**: beri ekspresi/aksi pada tokoh yang sedang mendengarkan, ubah aksi/ekspresi di tengah scene memakai \`s.p\` (misal \`"idle"\` → \`"panik"\` saat plot twist di \`s.p >= 0.55\`) disertai \`s.sfx(...)\`.
   - **Subtitle ringkas**: jaga tampilan maksimal 4 kata per baris saat menggambar \`s.drawSubtitle(1120)\`, kontras tinggi di atas gradasi bawah tipis, dan tanpa watermark/logo buatan di dalam frame.`
     : "";
+
+  const isLockedStoryMode = isBlockyStoryStyle || isClayShortMovie;
+  const lockedStoryMoodKey: "paper" | "dusk" | "night" = (() => {
+    if (!isLockedStoryMode) return "paper";
+    // Ignore accidental cycling ("paper" -> "dusk" -> "night") in scenes; only use "night" if majority genuinely describes night/horror
+    const nightHits = scenes.filter((sc) =>
+      /\b(horor|hantu|setan|listrik mati|lampu padam|malam hari ini|suasana malam|gelap gulita|hutan angker)\b/i.test(
+        `${sc.headline || ""} ${sc.narasi || ""} ${sc.visualAction || ""}`
+      )
+    ).length;
+    if (nightHits >= Math.max(2, Math.ceil(scenes.length * 0.5))) return "night";
+    return "paper";
+  })();
+
+  const lockedStoryEnvHint = (() => {
+    if (!isBlockyStoryStyle) return "";
+    const allText = scenes.map((sc) => `${sc.headline || ""} ${sc.narasi || ""} ${sc.visualAction || ""}`).join(" ").toLowerCase();
+    if (/\b(paket|cod|kurir|kardus|antar paket|terima paket|ongkir|resi|checkout|depan rumah|teras|pagar|bel rumah|ketok pintu|halaman rumah)\b/.test(allText)) return "teras";
+    if (/\b(kamar|kasur|selimut|bantal|bangun tidur)\b/.test(allText)) return "kamar";
+    if (/\b(dapur|kompor|panci|kulkas|wajan|memasak|masak di dapur)\b/.test(allText)) return "dapur";
+    if (/\b(kantor|meja kerja|rapat kantor|deadline kantor|kelas|kampus)\b/.test(allText)) return "kantor";
+    if (/\b(di jalan|jalanan|gang|pasar|taman|halte|trotoar)\b/.test(allText)) return "jalan";
+    return "ruang_tamu";
+  })();
 
   const taskHeader =
     targetScenes.length === 1
       ? `Tulis ulang kode untuk SCENE ${start + 1} berikut agar tampil luar biasa memukau dan sesuai narasi.`
-      : `Tulis kode untuk ${targetScenes.length} scene berikut. Setiap scene berdiri sendiri (hanya melihat \`s\` dan \`ctx\`). Variasikan komposisi dan gerakan antar scene secara kreatif (jangan monoton!), tapi jaga palet dan bahasa visual tetap satu video.`;
+      : isLockedStoryMode
+        ? `Tulis kode untuk ${targetScenes.length} scene berikut. WAJIB pakai SATU latar (${lockedStoryEnvHint || "sesuai cerita"}) & SATU mood (${lockedStoryMoodKey === "night" ? "night" : lockedStoryEnvHint === "teras" || lockedStoryEnvHint === "jalan" ? "day" : "interior"}) yang SAMA PERSIS di SEMUA scene, kamera "wide", dan jarak antar karakter aman tanpa menumpuk/terpotong!`
+        : `Tulis kode untuk ${targetScenes.length} scene berikut. Setiap scene berdiri sendiri (hanya melihat \`s\` dan \`ctx\`). Variasikan komposisi dan gerakan antar scene secara kreatif (jangan monoton!), tapi jaga palet dan bahasa visual tetap satu video.`;
 
   const sceneTasks = targetScenes
     .map((sc, idx) => {
       const num = start + idx + 1;
       const dur = Number((Math.max(1.5, Number(sc.durationSec) || 4)).toFixed(2));
       const visualIdea = (sc.visualAction || sc.headline || sc.narasi || "").trim();
-      const moodLabel = resolveMoodLabel(sc.sceneMood, start + idx);
+      const moodLabel = isLockedStoryMode
+        ? resolveMoodLabel(lockedStoryMoodKey, 0) + " (KONSISTEN DI SEMUA SCENE — dilarang diganti ke dusk/night!)"
+        : resolveMoodLabel(sc.sceneMood, start + idx);
       const timingLine = formatWordTimingsLine(sc);
       const revLine =
         revisionInstruction && revisionInstruction.trim()
@@ -487,13 +521,19 @@ export function buildBatchScenePromptParts(opts: BuildBatchPromptOptions): Batch
       const speakerLine = sc.speakerName?.trim()
         ? `\n- Tokoh pembicara scene ini: "${sc.speakerName.trim()}"${isBlockyStoryStyle ? " (WAJIB arahkan `speakingActorIndex` ke aktor ini agar bibirnya bergerak berbicara & reaksi tokoh lain selaras!)" : ""}`
         : "";
+      const cameraLine = isLockedStoryMode
+        ? `\n- Kamera wajib: "wide" (semua karakter utuh di dalam frame, jarak aman 2 aktor x=±${twoActorGap} / 3 aktor x=±${threeActorGap} & 0, tidak saling menumpuk!)`
+        : "";
+      const envLine = isBlockyStoryStyle
+        ? `\n- Environment wajib (sama di semua scene): "${lockedStoryEnvHint}"`
+        : "";
       return `### SCENE ${num}
 - Teks narasi (diucapkan & tampil sebagai subtitle): "${(sc.narasi || sc.headline || "").trim()}"
 - Ide visual: ${visualIdea}
 - Kata kunci sorot (emphasis): ${sc.emphasis || "(pilih kata terpenting di kalimat)"}
 - Tema latar: ${moodLabel}
 - Durasi: ${dur} detik (gerakan mengisi seluruh durasi ini)
-- Waktu kata diucapkan (detik dari awal scene): ${timingLine}${speakerLine}${poseLine}${revLine}`;
+- Waktu kata diucapkan (detik dari awal scene): ${timingLine}${envLine}${cameraLine}${speakerLine}${poseLine}${revLine}`;
     })
     .join("\n\n");
 

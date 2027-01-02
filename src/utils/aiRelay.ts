@@ -346,7 +346,7 @@ export function parseScriptBundleResponse(rawText: string): {
     const sceneMood: SceneMood =
       rawMood === "paper" || rawMood === "dusk" || rawMood === "night"
         ? (rawMood as SceneMood)
-        : moods[idx % moods.length];
+        : "paper";
     const bullets = Array.isArray(obj.bullets) ? obj.bullets.map((b) => String(b).trim()).filter(Boolean) : [];
     const narasi = String(obj.narasi || obj.script || obj.text || "").trim();
     const fallbackHeadline =

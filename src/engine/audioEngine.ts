@@ -443,6 +443,226 @@ export function findSilenceCutSec(
   return Math.min(safeMax, Math.max(safeMin, bestSec));
 }
 
+/**
+ * Globally optimal multi-scene audio cutter using stereo-averaged RMS energy,
+ * active speech bounds detection (ignores leading/trailing dead silence),
+ * and Dynamic Programming over real inter-sentence pause valleys so every
+ * uploaded voiceover splits cleanly at true scene boundaries without drifting.
+ */
+export function splitAudioBufferBySceneWeights(
+  buffer: AudioBuffer,
+  weights: number[]
+): { start: number; end: number }[] {
+  const count = weights.length;
+  const totalDur = Math.max(0.2, buffer.duration);
+  if (count <= 0) return [];
+  if (count === 1) return [{ start: 0, end: totalDur }];
+
+  const safeWeights = weights.map((w) => (Number.isFinite(w) && w > 0 ? w : 1));
+  const totalWeight = safeWeights.reduce((a, b) => a + b, 0) || count;
+
+  const sampleRate = buffer.sampleRate;
+  const numCh = Math.max(1, buffer.numberOfChannels);
+  const channels: Float32Array[] = [];
+  for (let c = 0; c < numCh; c++) channels.push(buffer.getChannelData(c));
+  const totalSamples = channels[0].length;
+
+  const stepSec = 0.02;
+  const stepSamples = Math.max(1, Math.floor(sampleRate * stepSec));
+  const winSamples = Math.max(1, Math.floor(sampleRate * 0.04));
+
+  const rms: number[] = [];
+  for (let idx = 0; idx + winSamples <= totalSamples; idx += stepSamples) {
+    let sumSq = 0;
+    for (let j = 0; j < winSamples; j++) {
+      let s = 0;
+      for (let c = 0; c < numCh; c++) s += channels[c][idx + j] ?? 0;
+      s /= numCh;
+      sumSq += s * s;
+    }
+    rms.push(Math.sqrt(sumSq / winSamples));
+  }
+
+  if (rms.length < 10) {
+    const out: { start: number; end: number }[] = [];
+    let cur = 0;
+    for (let i = 0; i < count; i++) {
+      const end = i === count - 1 ? totalDur : Math.min(totalDur, cur + (safeWeights[i] / totalWeight) * totalDur);
+      out.push({ start: cur, end });
+      cur = end;
+    }
+    return out;
+  }
+
+  // Adaptive energy thresholds based on real waveform percentiles
+  const sorted = [...rms].sort((a, b) => a - b);
+  const p10 = sorted[Math.floor(sorted.length * 0.10)] ?? 0;
+  const p90 = sorted[Math.floor(sorted.length * 0.90)] ?? 0.05;
+  const span = Math.max(0.004, p90 - p10);
+  const activeThresh = p10 + span * 0.14;
+  const valleyThresh = p10 + span * 0.19;
+
+  // Detect real speech start & end (prevents leading/trailing silence from skewing proportions!)
+  let firstActive = 0;
+  while (firstActive < rms.length - 1 && rms[firstActive] < activeThresh) firstActive++;
+  let lastActive = rms.length - 1;
+  while (lastActive > firstActive && rms[lastActive] < activeThresh) lastActive--;
+
+  const speechStart = Math.max(0, firstActive * stepSec - 0.08);
+  const speechEnd = Math.min(totalDur, (lastActive + 1) * stepSec + 0.12);
+  const activeDur = Math.max(0.4 * count, speechEnd - speechStart);
+
+  // Expected cut timestamps distributed over the ACTUAL active speech span
+  const expectedCuts: number[] = [];
+  let cumW = 0;
+  for (let i = 0; i < count - 1; i++) {
+    cumW += safeWeights[i];
+    expectedCuts.push(speechStart + (cumW / totalWeight) * activeDur);
+  }
+
+  // Extract all real inter-sentence pause valleys inside [speechStart, speechEnd]
+  interface PauseValley {
+    midSec: number;
+    durSec: number;
+    depthBonus: number;
+  }
+  const valleys: PauseValley[] = [];
+  const startF = Math.max(0, Math.floor(speechStart / stepSec));
+  const endF = Math.min(rms.length, Math.ceil(speechEnd / stepSec));
+
+  let runStart = -1;
+  let runMin = Infinity;
+  let runSum = 0;
+  for (let f = startF; f <= endF; f++) {
+    const isQuiet = f < endF && rms[f] <= valleyThresh;
+    if (isQuiet) {
+      if (runStart < 0) {
+        runStart = f;
+        runMin = rms[f];
+        runSum = rms[f];
+      } else {
+        if (rms[f] < runMin) runMin = rms[f];
+        runSum += rms[f];
+      }
+    } else if (runStart >= 0) {
+      const runLen = f - runStart;
+      const durSec = runLen * stepSec;
+      // Only treat pauses >= 60ms as real cut candidates (ignores tiny plosive gaps inside words)
+      if (durSec >= 0.06) {
+        const avgRms = runSum / runLen;
+        const quietRatio = 1 - Math.min(1, Math.max(0, (avgRms - p10) / span));
+        valleys.push({
+          midSec: (runStart + runLen * 0.5) * stepSec,
+          durSec,
+          depthBonus: Math.min(2.2, durSec * 2.8) + quietRatio * 0.9,
+        });
+      }
+      runStart = -1;
+    }
+  }
+
+  // Merge valleys separated by < 50ms of tiny breath/click noise
+  const merged: PauseValley[] = [];
+  for (const v of valleys) {
+    const prev = merged[merged.length - 1];
+    if (prev && v.midSec - (prev.midSec + prev.durSec * 0.5) < 0.05) {
+      const newStart = prev.midSec - prev.durSec * 0.5;
+      const newEnd = v.midSec + v.durSec * 0.5;
+      prev.durSec = newEnd - newStart;
+      prev.midSec = (newStart + newEnd) * 0.5;
+      prev.depthBonus = Math.max(prev.depthBonus, v.depthBonus) + 0.25;
+    } else {
+      merged.push({ ...v });
+    }
+  }
+
+  const numCuts = count - 1;
+  const minSegDur = Math.min(0.65, (activeDur / count) * 0.45);
+  let chosenCuts: number[] | null = null;
+
+  // Global Dynamic Programming over silence valleys when enough true pauses exist
+  if (merged.length >= numCuts) {
+    const M = merged.length;
+    const avgSceneDur = activeDur / count;
+    const INF = 1e9;
+    const dp: number[][] = Array.from({ length: numCuts }, () => new Array(M).fill(INF));
+    const parent: number[][] = Array.from({ length: numCuts }, () => new Array(M).fill(-1));
+
+    const cutCost = (cutIdx: number, v: PauseValley) => {
+      const err = Math.abs(v.midSec - expectedCuts[cutIdx]);
+      // Penalize drifting far from expected weighted timestamp while strongly rewarding clear pauses
+      const normErr = err / Math.max(0.8, avgSceneDur * 0.65);
+      return normErr * normErr * 1.15 - v.depthBonus;
+    };
+
+    for (let j = 0; j < M; j++) {
+      if (merged[j].midSec - speechStart >= minSegDur) {
+        dp[0][j] = cutCost(0, merged[j]);
+      }
+    }
+
+    for (let i = 1; i < numCuts; i++) {
+      for (let j = i; j < M; j++) {
+        if (speechEnd - merged[j].midSec < minSegDur * (numCuts - i)) continue;
+        const cHere = cutCost(i, merged[j]);
+        for (let k = i - 1; k < j; k++) {
+          if (dp[i - 1][k] >= INF) continue;
+          const gap = merged[j].midSec - merged[k].midSec;
+          if (gap < minSegDur) continue;
+          // Mild segment duration ratio penalty keeps cuts naturally balanced with script length
+          const expectedGap = (safeWeights[i] / totalWeight) * activeDur;
+          const gapErr = Math.abs(gap - expectedGap) / Math.max(0.8, expectedGap * 0.7);
+          const cand = dp[i - 1][k] + cHere + gapErr * 0.45;
+          if (cand < dp[i][j]) {
+            dp[i][j] = cand;
+            parent[i][j] = k;
+          }
+        }
+      }
+    }
+
+    let bestLast = -1;
+    let bestTotal = INF;
+    for (let j = numCuts - 1; j < M; j++) {
+      if (dp[numCuts - 1][j] < bestTotal && speechEnd - merged[j].midSec >= minSegDur) {
+        bestTotal = dp[numCuts - 1][j];
+        bestLast = j;
+      }
+    }
+
+    if (bestLast >= 0) {
+      chosenCuts = new Array(numCuts);
+      let idx = bestLast;
+      for (let i = numCuts - 1; i >= 0; i--) {
+        chosenCuts[i] = merged[idx].midSec;
+        idx = parent[i][idx];
+      }
+    }
+  }
+
+  // Fallback to local silence snapping along active-span expected cuts
+  if (!chosenCuts) {
+    chosenCuts = [];
+    let prev = 0;
+    for (let i = 0; i < numCuts; i++) {
+      const remaining = count - 1 - i;
+      const maxHere = totalDur - minSegDur * remaining;
+      const snapped = findSilenceCutSec(buffer, expectedCuts[i], prev + minSegDur, maxHere);
+      chosenCuts.push(snapped);
+      prev = snapped;
+    }
+  }
+
+  const out: { start: number; end: number }[] = [];
+  let cursor = 0;
+  for (let i = 0; i < count; i++) {
+    const end = i === count - 1 ? totalDur : chosenCuts[i];
+    out.push({ start: cursor, end: Math.max(cursor + 0.1, end) });
+    cursor = end;
+  }
+  return out;
+}
+
 export interface AudioSegmentRange {
   /** Offset in seconds relative to trimStart (0..selectedDuration) */
   startSec: number;

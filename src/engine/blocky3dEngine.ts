@@ -2231,7 +2231,7 @@ function poseBlockyActor(
   rig.leftLegPivot.rotation.set(0, 0, 0);
   rig.rightLegPivot.rotation.set(0, 0, 0);
 
-  if (action === "berjalan" || action === "jalan") {
+  if (action === "berjalan" || action === "jalan" || action === "walk" || action === "melangkah") {
     const stride = Math.sin(phase * 6.5);
     rig.leftLegPivot.rotation.x = stride * 0.5;
     rig.rightLegPivot.rotation.x = -stride * 0.5;
@@ -2240,7 +2240,7 @@ function poseBlockyActor(
     rig.hips.position.y = baseY + Math.abs(stride) * 0.055;
     rig.torso.rotation.x = 0.05;
     rig.headPivot.rotation.y = Math.sin(phase * 2.2) * 0.08;
-  } else if (action === "berlari" || action === "lari") {
+  } else if (action === "berlari" || action === "lari" || action === "run" || action === "kabur") {
     const stride = Math.sin(phase * 12);
     rig.leftLegPivot.rotation.x = stride * 0.8;
     rig.rightLegPivot.rotation.x = -stride * 0.8;
@@ -2249,18 +2249,29 @@ function poseBlockyActor(
     rig.hips.position.y = baseY + Math.abs(stride) * 0.12;
     rig.torso.rotation.x = 0.2;
     rig.headPivot.rotation.x = -0.12;
-  } else if (action === "kaget" || action === "syok") {
+  } else if (action === "kaget" || action === "syok" || action === "shocked" || action === "startle" || action === "panik") {
     const burst = Math.exp(-Math.max(0, t - 0.15) * 3.5);
-    const jump = Math.sin(Math.min(1, p * 3.2) * Math.PI) * 0.28;
+    const jump = Math.sin(Math.min(1, p * 3.2) * Math.PI) * 0.24;
     rig.hips.position.y = baseY + jump;
-    rig.torso.rotation.x = -0.18 * (0.4 + burst * 0.6);
-    rig.headPivot.rotation.x = -0.14;
+    rig.torso.rotation.x = -0.16 * (0.4 + burst * 0.6);
+    rig.headPivot.rotation.x = -0.12;
     rig.headPivot.rotation.z = Math.sin(phase * 24) * 0.06 * burst;
-    rig.leftArmPivot.rotation.x = -2.1;
-    rig.leftArmPivot.rotation.z = 0.48;
-    rig.rightArmPivot.rotation.x = -2.1;
-    rig.rightArmPivot.rotation.z = -0.48;
-  } else if (action === "marah" || action === "mengomel") {
+    rig.leftArmPivot.rotation.x = -2.05;
+    rig.leftArmPivot.rotation.z = 0.52;
+    rig.rightArmPivot.rotation.x = -2.05;
+    rig.rightArmPivot.rotation.z = -0.52;
+  } else if (action === "takut" || action === "gemetar" || action === "scared" || action === "tremble") {
+    const shiver = Math.sin(phase * 34) * 0.04;
+    rig.hips.position.y = baseY - 0.04;
+    rig.hips.rotation.z = shiver;
+    rig.torso.rotation.x = 0.12;
+    rig.headPivot.rotation.z = shiver * 1.4;
+    rig.headPivot.rotation.x = 0.10;
+    rig.leftArmPivot.rotation.x = -1.25;
+    rig.leftArmPivot.rotation.z = -0.24;
+    rig.rightArmPivot.rotation.x = -1.25;
+    rig.rightArmPivot.rotation.z = 0.24;
+  } else if (action === "marah" || action === "mengomel" || action === "angry" || action === "teriak") {
     const jab = Math.sin(phase * 11) * 0.22;
     rig.torso.rotation.x = 0.14;
     rig.torso.rotation.z = Math.sin(phase * 15) * 0.04;
@@ -2270,72 +2281,112 @@ function poseBlockyActor(
     rig.leftArmPivot.rotation.x = -0.48 + Math.cos(phase * 9) * 0.18;
     rig.leftArmPivot.rotation.z = 0.34;
     rig.hips.position.y = baseY + Math.abs(Math.sin(phase * 8)) * 0.04;
-  } else if (action === "sedih" || action === "lemas") {
-    rig.hips.position.y = baseY - 0.03;
-    rig.torso.rotation.x = 0.18;
-    rig.headPivot.rotation.x = 0.26;
+  } else if (action === "sedih" || action === "lemas" || action === "sad" || action === "cry" || action === "nangis" || action === "slump") {
+    const sob = action === "cry" || action === "nangis" ? Math.abs(Math.sin(phase * 9)) * 0.03 : 0;
+    rig.hips.position.y = baseY - 0.04 - sob;
+    rig.torso.rotation.x = 0.20;
+    rig.headPivot.rotation.x = 0.28 + sob * 1.2;
     rig.headPivot.rotation.z = Math.sin(phase * 1.8) * 0.06;
-    rig.leftArmPivot.rotation.x = 0.15;
-    rig.rightArmPivot.rotation.x = 0.15;
-  } else if (action === "tertawa" || action === "girang") {
-    const bounce = Math.abs(Math.sin(phase * 8.5)) * 0.14;
+    if (action === "cry" || action === "nangis") {
+      rig.leftArmPivot.rotation.x = -1.75;
+      rig.leftArmPivot.rotation.z = -0.28;
+      rig.rightArmPivot.rotation.x = -1.75;
+      rig.rightArmPivot.rotation.z = 0.28;
+    } else {
+      rig.leftArmPivot.rotation.x = 0.14;
+      rig.rightArmPivot.rotation.x = 0.14;
+    }
+  } else if (action === "tertawa" || action === "girang" || action === "laugh" || action === "cheer" || action === "lompat" || action === "jump" || action === "hop" || action === "melompat_girang") {
+    const bounce = Math.abs(Math.sin(phase * 8.5)) * (action === "lompat" || action === "jump" || action === "melompat_girang" ? 0.24 : 0.13);
     rig.hips.position.y = baseY + bounce;
-    rig.torso.rotation.x = -0.1;
-    rig.headPivot.rotation.x = -0.18 + Math.sin(phase * 14) * 0.07;
-    rig.leftArmPivot.rotation.x = -2.25 + Math.sin(phase * 10) * 0.28;
+    rig.torso.rotation.x = -0.09;
+    rig.headPivot.rotation.x = -0.16 + Math.sin(phase * 14) * 0.07;
+    rig.leftArmPivot.rotation.x = -2.2 + Math.sin(phase * 10) * 0.26;
     rig.leftArmPivot.rotation.z = 0.44;
-    rig.rightArmPivot.rotation.x = -2.25 - Math.sin(phase * 10) * 0.28;
+    rig.rightArmPivot.rotation.x = -2.2 - Math.sin(phase * 10) * 0.26;
     rig.rightArmPivot.rotation.z = -0.44;
-  } else if (action === "berpikir" || action === "bingung") {
+  } else if (action === "berpikir" || action === "bingung" || action === "think" || action === "garuk_kepala" || action === "curious") {
     rig.headPivot.rotation.z = 0.16 + Math.sin(phase * 2) * 0.04;
     rig.headPivot.rotation.y = Math.sin(phase * 1.6) * 0.1;
-    rig.rightArmPivot.rotation.x = -1.55;
+    rig.rightArmPivot.rotation.x = action === "garuk_kepala" ? -2.25 + Math.sin(phase * 12) * 0.12 : -1.55;
     rig.rightArmPivot.rotation.z = 0.32;
     rig.leftArmPivot.rotation.x = -0.35;
-    rig.leftArmPivot.rotation.z = -0.18;
-  } else if (action === "nunjuk") {
+    rig.leftArmPivot.rotation.z = 0.18;
+  } else if (action === "nunjuk" || action === "menunjuk" || action === "point" || action === "reach") {
     rig.torso.rotation.y = -0.16;
     rig.rightArmPivot.rotation.x = -1.48 + Math.sin(phase * 5) * 0.08;
     rig.rightArmPivot.rotation.z = -0.08;
     rig.leftArmPivot.rotation.z = 0.26;
-  } else if (action === "main_hp") {
+  } else if (action === "pegang" || action === "hold" || action === "pick" || action === "give" || action === "put" || action === "swap" || action === "menyerahkan" || action === "terima" || action === "kasih") {
+    const push = action === "give" || action === "menyerahkan" || action === "kasih" ? Math.sin(Math.min(1, p * 2.2) * Math.PI * 0.5) * 0.35 : 0;
+    rig.torso.rotation.x = 0.06 + push * 0.18;
+    rig.rightArmPivot.rotation.x = -1.08 - push * 0.42;
+    rig.rightArmPivot.rotation.z = 0.18;
+    rig.leftArmPivot.rotation.x = -0.96 - push * 0.38;
+    rig.leftArmPivot.rotation.z = -0.18;
+  } else if (action === "main_hp" || action === "type" || action === "mengetik") {
     rig.headPivot.rotation.x = 0.22 + Math.sin(phase * 3) * 0.04;
-    rig.rightArmPivot.rotation.x = -1.0;
+    rig.rightArmPivot.rotation.x = -1.02 + (action === "type" || action === "mengetik" ? Math.sin(phase * 18) * 0.08 : 0);
     rig.rightArmPivot.rotation.z = 0.26;
-    rig.leftArmPivot.rotation.x = -0.9;
+    rig.leftArmPivot.rotation.x = -0.92 + (action === "type" || action === "mengetik" ? Math.cos(phase * 18) * 0.08 : 0);
     rig.leftArmPivot.rotation.z = -0.22;
-  } else if (action === "duduk") {
+  } else if (action === "makan" || action === "eat" || action === "minum") {
+    const bite = Math.sin(phase * 6) * 0.24;
+    rig.headPivot.rotation.x = 0.08 + bite * 0.22;
+    rig.rightArmPivot.rotation.x = -1.55 + bite;
+    rig.rightArmPivot.rotation.z = 0.26;
+    rig.leftArmPivot.rotation.x = -0.45;
+  } else if (action === "mengetuk" || action === "knock") {
+    const knock = Math.sin(phase * 13) * 0.34;
+    rig.torso.rotation.x = 0.08;
+    rig.rightArmPivot.rotation.x = -1.45 + knock;
+    rig.rightArmPivot.rotation.z = -0.05;
+  } else if (action === "berkacak_pinggang" || action === "tangan_di_pinggang" || action === "hands_on_hips" || action === "flex") {
+    rig.torso.rotation.x = -0.04;
+    rig.headPivot.rotation.x = -0.05;
+    rig.hips.position.y = baseY + Math.sin(phase * 2.8) * 0.02;
+    rig.leftArmPivot.rotation.set(-0.25, 0, 0.72);
+    rig.rightArmPivot.rotation.set(-0.25, 0, -0.72);
+  } else if (action === "duduk" || action === "sit") {
     rig.hips.position.y = 0.26;
     rig.leftLegPivot.rotation.x = -1.35;
     rig.rightLegPivot.rotation.x = -1.35;
     rig.torso.rotation.x = 0.05;
     rig.leftArmPivot.rotation.x = -0.45;
     rig.rightArmPivot.rotation.x = -0.45;
-  } else if (action === "melambai") {
+  } else if (action === "jongkok" || action === "crouch") {
+    rig.hips.position.y = 0.30;
+    rig.leftLegPivot.rotation.x = -0.95;
+    rig.rightLegPivot.rotation.x = -0.95;
+    rig.torso.rotation.x = 0.24;
+    rig.headPivot.rotation.x = -0.18;
+    rig.leftArmPivot.rotation.x = -0.55;
+    rig.rightArmPivot.rotation.x = -0.55;
+  } else if (action === "melambai" || action === "wave") {
     rig.rightArmPivot.rotation.x = -2.42;
     rig.rightArmPivot.rotation.z = -0.48 + Math.sin(phase * 10) * 0.36;
     rig.headPivot.rotation.z = -0.07;
     rig.hips.position.y = baseY + Math.abs(Math.sin(phase * 4)) * 0.04;
-  } else if (action === "jempol") {
-    rig.torso.rotation.y = -0.14;
-    rig.rightArmPivot.rotation.x = -1.2;
-    rig.rightArmPivot.rotation.z = -0.18;
-    rig.headPivot.rotation.z = -0.06;
-    rig.hips.position.y = baseY + Math.abs(Math.sin(phase * 3.5)) * 0.03;
-  } else if (action === "tepuk_tangan") {
+  } else if (action === "jempol" || action === "acungkan_jempol" || action === "salute" || action === "hormat") {
+    rig.torso.rotation.y = -0.12;
+    rig.rightArmPivot.rotation.x = action === "salute" || action === "hormat" ? -2.08 : -1.25;
+    rig.rightArmPivot.rotation.z = action === "salute" || action === "hormat" ? 0.22 : -0.18;
+    rig.headPivot.rotation.z = -0.05;
+    rig.hips.position.y = baseY + Math.abs(Math.sin(phase * 3.5)) * 0.025;
+  } else if (action === "tepuk_tangan" || action === "clap") {
     const clap = Math.sin(phase * 14) * 0.22;
     rig.rightArmPivot.rotation.x = -1.1;
     rig.rightArmPivot.rotation.z = 0.42 + clap;
     rig.leftArmPivot.rotation.x = -1.1;
     rig.leftArmPivot.rotation.z = -0.42 - clap;
     rig.hips.position.y = baseY + Math.abs(Math.sin(phase * 7)) * 0.045;
-  } else if (action === "angkat_bahu") {
+  } else if (action === "angkat_bahu" || action === "shrug") {
     rig.leftArmPivot.rotation.x = -0.46;
-    rig.leftArmPivot.rotation.z = 0.62;
+    rig.leftArmPivot.rotation.z = 0.68;
     rig.rightArmPivot.rotation.x = -0.46;
-    rig.rightArmPivot.rotation.z = -0.62;
+    rig.rightArmPivot.rotation.z = -0.68;
     rig.headPivot.rotation.z = 0.14;
-  } else if (action === "joget" || action === "merayakan") {
+  } else if (action === "joget" || action === "merayakan" || action === "dance") {
     const bounce = Math.abs(Math.sin(phase * 9)) * 0.13;
     rig.hips.position.y = baseY + bounce;
     rig.torso.rotation.z = Math.sin(phase * 4.5) * 0.11;
@@ -2343,25 +2394,40 @@ function poseBlockyActor(
     rig.leftArmPivot.rotation.z = 0.42;
     rig.rightArmPivot.rotation.x = -2.15 - Math.sin(phase * 9) * 0.32;
     rig.rightArmPivot.rotation.z = -0.42;
-  } else if (action === "mengangguk") {
+  } else if (action === "mengangguk" || action === "nod") {
     rig.headPivot.rotation.x = Math.sin(phase * 8) * 0.22;
     rig.hips.position.y = baseY + Math.sin(phase * 2.5) * 0.02;
-  } else if (action === "geleng") {
+  } else if (action === "geleng" || action === "shake_head") {
     rig.headPivot.rotation.y = Math.sin(phase * 9) * 0.3;
     rig.hips.position.y = baseY + Math.sin(phase * 2.5) * 0.02;
-  } else if (action === "tutup_muka") {
+  } else if (action === "look_around" || action === "menoleh" || action === "celingak") {
+    rig.headPivot.rotation.y = Math.sin(phase * 3.1) * 0.42;
+    rig.torso.rotation.y = Math.sin(phase * 1.8) * 0.12;
+  } else if (action === "tutup_muka" || action === "facepalm" || action === "menepuk_dahi") {
     rig.headPivot.rotation.x = 0.18;
-    rig.leftArmPivot.rotation.x = -1.9;
-    rig.leftArmPivot.rotation.z = -0.32;
-    rig.rightArmPivot.rotation.x = -1.9;
-    rig.rightArmPivot.rotation.z = 0.32;
-  } else if (action === "sujud_lelah") {
-    rig.hips.position.y = baseY - 0.12;
-    rig.torso.rotation.x = 0.28;
+    if (action === "facepalm" || action === "menepuk_dahi") {
+      rig.rightArmPivot.rotation.x = -1.95;
+      rig.rightArmPivot.rotation.z = 0.28;
+      rig.leftArmPivot.rotation.z = 0.22;
+    } else {
+      rig.leftArmPivot.rotation.x = -1.9;
+      rig.leftArmPivot.rotation.z = -0.32;
+      rig.rightArmPivot.rotation.x = -1.9;
+      rig.rightArmPivot.rotation.z = 0.32;
+    }
+  } else if (action === "shh" || action === "bisik") {
+    rig.torso.rotation.x = 0.10;
+    rig.rightArmPivot.rotation.x = -1.78;
+    rig.rightArmPivot.rotation.z = 0.26;
+    rig.leftArmPivot.rotation.x = -0.35;
+    rig.headPivot.rotation.y = Math.sin(phase * 2.5) * 0.08;
+  } else if (action === "sujud_lelah" || action === "bow" || action === "membungkuk") {
+    rig.hips.position.y = baseY - 0.10;
+    rig.torso.rotation.x = 0.34;
     rig.headPivot.rotation.x = 0.24;
     rig.leftArmPivot.rotation.x = 0.18;
     rig.rightArmPivot.rotation.x = 0.18;
-  } else if (action === "mengendap") {
+  } else if (action === "mengendap" || action === "sneak") {
     const step = Math.sin(phase * 6);
     rig.hips.position.y = baseY - 0.06 + Math.abs(step) * 0.035;
     rig.torso.rotation.x = 0.18;
@@ -2369,6 +2435,16 @@ function poseBlockyActor(
     rig.rightLegPivot.rotation.x = -step * 0.38;
     rig.leftArmPivot.rotation.x = -0.6;
     rig.rightArmPivot.rotation.x = -0.6;
+  } else if (action === "push" || action === "pull" || action === "mendorong" || action === "menarik") {
+    const dir = action === "pull" || action === "menarik" ? -1 : 1;
+    const effort = Math.sin(phase * 7) * 0.14;
+    rig.torso.rotation.x = 0.20 * dir + effort * 0.4;
+    rig.leftArmPivot.rotation.x = -1.42 + effort;
+    rig.rightArmPivot.rotation.x = -1.42 + effort;
+  } else if (action === "throw" || action === "lempar") {
+    const swing = Math.sin(Math.min(1, p * 2.4) * Math.PI);
+    rig.torso.rotation.y = -0.25 + swing * 0.5;
+    rig.rightArmPivot.rotation.x = -2.3 + swing * 1.4;
   } else if (action === "bicara") {
     rig.torso.rotation.y = Math.sin(phase * 3.1) * 0.07;
     rig.headPivot.rotation.x = Math.sin(phase * 6.5) * 0.06;
@@ -3372,50 +3448,111 @@ function inferFromScene(
   const rawMood = String(director?.mood || scene.sceneMood || "auto").toLowerCase();
   const mood = resolveConsistentMood(allScenes, sceneIndex, scene, environment, rawMood);
 
-  // 3. Resolve Hero Action & Expression & Prop
-  const poseHint = `${scene.characterPose || ""} ${text}`;
-  let heroAction: BlockyAction = "bicara";
+  // 3. Resolve Hero Action & Expression & Prop accurately from scene.characterPose + visualAction + narasi
+  const rawPosePreset = String(scene.characterPose || "").toLowerCase().trim();
+  const poseHint = `${rawPosePreset && rawPosePreset !== "auto" ? rawPosePreset.replace(/_/g, " ") : ""} ${scene.visualAction || ""} ${text}`.toLowerCase();
+  let heroAction: string = "bicara";
   let heroExpr: BlockyExpression = "bicara";
   let heroProp: BlockyPropId = "none";
 
-  if (/\bkaget|syok|panik|astaga|waduh|terkejut|melongo|anjir|buset\b/.test(poseHint)) {
+  if (/\b(tutup muka|menutup muka|facepalm|menepuk dahi|tepok jidat|malu banget)\b/.test(poseHint)) {
+    heroAction = "tutup_muka";
+    heroExpr = "malu";
+  } else if (/\b(berkacak pinggang|tangan di pinggang|hands on hips|nyebelin|sombong)\b/.test(poseHint)) {
+    heroAction = "berkacak_pinggang";
+    heroExpr = "bangga";
+  } else if (/\b(angkat bahu|shrug|gak tau|entah|masa bodo)\b/.test(poseHint)) {
+    heroAction = "angkat_bahu";
+    heroExpr = "bingung";
+  } else if (/\b(gemetar|takut|merinding|ngeri|seram|ketakutan|tremble|scared)\b/.test(poseHint)) {
+    heroAction = "takut";
+    heroExpr = "panik";
+  } else if (/\b(kaget|syok|panik|astaga|waduh|terkejut|melongo|anjir|buset|shock)\b/.test(poseHint)) {
     heroAction = "kaget";
     heroExpr = "kaget";
-  } else if (/\bmarah|kesal|ngamuk|teriak|omelan|emosi|geram\b/.test(poseHint)) {
+  } else if (/\b(marah|kesal|ngamuk|teriak|omelan|emosi|geram|bentak|sebel|angry)\b/.test(poseHint)) {
     heroAction = "marah";
     heroExpr = "marah";
-  } else if (/\bsedih|nangis|kecewa|gagal|lemas|capek|pusing\b/.test(poseHint)) {
+  } else if (/\b(nangis|menangis|air mata|cry)\b/.test(poseHint)) {
+    heroAction = "nangis";
+    heroExpr = "sedih";
+  } else if (/\b(sedih|kecewa|gagal|lemas|capek|pusing|menghela napas|sad)\b/.test(poseHint)) {
     heroAction = "sedih";
     heroExpr = "sedih";
-  } else if (/\bketawa|tertawa|ngakak|senang|hore|berhasil|cuan|girang\b/.test(poseHint)) {
+  } else if (/\b(tepuk tangan|bertepuk|applause|clap)\b/.test(poseHint)) {
+    heroAction = "tepuk_tangan";
+    heroExpr = "senang";
+  } else if (/\b(melompat|lompat|loncat|jump|hop)\b/.test(poseHint)) {
+    heroAction = "lompat";
+    heroExpr = "senang";
+  } else if (/\b(ketawa|tertawa|ngakak|senang|hore|berhasil|cuan|girang|bersorak|laugh)\b/.test(poseHint)) {
     heroAction = "tertawa";
     heroExpr = "senang";
-  } else if (/\blari|kabur|kejar|buru-buru\b/.test(poseHint)) {
+  } else if (/\b(melambai|dadah|halo|hai|permisi|wave)\b/.test(poseHint)) {
+    heroAction = "melambai";
+    heroExpr = "senang";
+  } else if (/\b(jempol|mantap|oke banget|sip|keren)\b/.test(poseHint)) {
+    heroAction = "jempol";
+    heroExpr = "bangga";
+  } else if (/\b(geleng|bukan|enggak|tidak mau|menolak|shake head)\b/.test(poseHint)) {
+    heroAction = "geleng";
+    heroExpr = "curiga";
+  } else if (/\b(angguk|mengangguk|setuju|iya bener|nod)\b/.test(poseHint)) {
+    heroAction = "mengangguk";
+    heroExpr = "senang";
+  } else if (/\b(mengendap|pelan pelan|sembunyi|sneak)\b/.test(poseHint)) {
+    heroAction = "mengendap";
+    heroExpr = "curiga";
+  } else if (/\b(duduk|sit)\b/.test(poseHint)) {
+    heroAction = "duduk";
+    heroExpr = "normal";
+  } else if (/\b(jongkok|crouch)\b/.test(poseHint)) {
+    heroAction = "jongkok";
+    heroExpr = "curiga";
+  } else if (/\b(ketuk|mengetuk|tok tok|knock)\b/.test(poseHint)) {
+    heroAction = "mengetuk";
+    heroExpr = "curiga";
+  } else if (/\b(lari|berlari|kabur|kejar|buru-buru|run)\b/.test(poseHint)) {
     heroAction = "berlari";
     heroExpr = "kaget";
-  } else if (/\bjalan|melangkah|pulang|pergi\b/.test(poseHint)) {
+  } else if (/\b(jalan|berjalan|melangkah|pulang|pergi|walk)\b/.test(poseHint)) {
     heroAction = "berjalan";
     heroExpr = "normal";
-  } else if (/\bmain hp|scroll|chat|wa|tiktok|notif|telepon|hp\b/.test(poseHint)) {
+  } else if (/\b(serahkan|kasih|menerima|terima paket|ambil paket|pegang|membawa|bawa kardus|give|hold)\b/.test(poseHint)) {
+    heroAction = "pegang";
+    heroExpr = "bicara";
+  } else if (/\b(bisik|berbisik|rahasia|ssst|shh)\b/.test(poseHint)) {
+    heroAction = "bisik";
+    heroExpr = "curiga";
+  } else if (/\b(makan|minum|seruput|nyemil|suap|eat)\b/.test(poseHint)) {
+    heroAction = "makan";
+    heroExpr = "senang";
+  } else if (/\b(main hp|scroll|chat|wa|tiktok|notif|telepon|hape|hp)\b/.test(poseHint)) {
     heroAction = "main_hp";
     heroExpr = "curiga";
     heroProp = "hp";
-  } else if (/\bpikir|bingung|curiga|aneh|misteri|kenapa\b/.test(poseHint)) {
+  } else if (/\b(garuk kepala|pusing mikir|bingung banget)\b/.test(poseHint)) {
+    heroAction = "garuk_kepala";
+    heroExpr = "bingung";
+  } else if (/\b(celingak|menoleh|mencari|lihat sekitar|look around)\b/.test(poseHint)) {
+    heroAction = "menoleh";
+    heroExpr = "curiga";
+  } else if (/\b(pikir|berpikir|bingung|curiga|aneh|misteri|kenapa|heran|think)\b/.test(poseHint)) {
     heroAction = "berpikir";
     heroExpr = "curiga";
-  } else if (/\bnunjuk|tunjuk|lihat\b/.test(poseHint)) {
+  } else if (/\b(nunjuk|menunjuk|tunjuk|lihat tuh|itu dia|point)\b/.test(poseHint)) {
     heroAction = "nunjuk";
     heroExpr = "bicara";
   }
 
   if (heroProp === "none") {
-    if (/\buang|rupiah|gaji|dompet|cuan|bayar|duit\b/.test(text)) heroProp = "uang";
-    else if (/\bseblak|bakso|makan|mie|mangkok|lapar\b/.test(text)) heroProp = "mangkok";
-    else if (/\bsapu|bersih|beberes\b/.test(text)) heroProp = "sapu";
-    else if (/\bkopi|teh|minum|gelas\b/.test(text)) heroProp = "kopi";
-    else if (/\bbuku|belajar|tugas|ujian\b/.test(text)) heroProp = "buku";
-    else if (/\bkado|hadiah|paket\b/.test(text)) heroProp = "kado";
-    else if (/\bhape|hp|chat|notif\b/.test(text)) heroProp = "hp";
+    if (/\b(uang|rupiah|gaji|dompet|cuan|bayar|duit|kembalian)\b/.test(text)) heroProp = "uang";
+    else if (/\b(seblak|bakso|makan|mie|mangkok|lapar)\b/.test(text)) heroProp = "mangkok";
+    else if (/\b(sapu|bersih|beberes)\b/.test(text)) heroProp = "sapu";
+    else if (/\b(kopi|teh|minum|gelas)\b/.test(text)) heroProp = "kopi";
+    else if (/\b(buku|belajar|tugas|ujian|catatan)\b/.test(text)) heroProp = "buku";
+    else if (/\b(kado|hadiah|paket|kardus|kotak)\b/.test(text)) heroProp = "kado";
+    else if (/\b(hape|hp|chat|notif|telepon)\b/.test(text)) heroProp = "hp";
   }
 
   // 4. Story-level Cast Registry & Guaranteed Speaker-to-Character Matching
@@ -3607,7 +3744,7 @@ function inferFromScene(
     const orderedEntries = Array.from(selectedEntries.values()).sort((a, b) => a.orderIndex - b.orderIndex);
     actors = orderedEntries.map((entry) => {
       const isSp = entry.key === activeEntry.key;
-      const spAction: BlockyAction =
+      const spAction: BlockyAction | string =
         heroAction === "berpikir" ? "bicara" : heroAction;
       return {
         id: entry.id,
@@ -3743,7 +3880,22 @@ function inferFromScene(
           a.expression = "bicara";
         }
       } else {
-        if (a.action === "bicara") a.action = "idle";
+        // Contextual listener reaction poses so non-speaking actors feel alive in the scene!
+        if (a.action === "bicara" || !a.action || a.action === "idle") {
+          if (heroAction === "marah") {
+            a.action = "takut";
+            a.expression = "panik";
+          } else if (heroAction === "kaget" || heroAction === "takut") {
+            a.action = "berpikir";
+            a.expression = "bingung";
+          } else if (heroAction === "tertawa" || heroAction === "lompat" || heroAction === "tepuk_tangan") {
+            a.action = "mengangguk";
+            a.expression = "senang";
+          } else {
+            a.action = "idle";
+            if (!a.expression || a.expression === "bicara") a.expression = "curiga";
+          }
+        }
         if (a.expression === "bicara") a.expression = "curiga";
       }
     });
@@ -3752,7 +3904,7 @@ function inferFromScene(
   // Enforce clean non-overlapping separation AND conversational facing-each-other rotY for ALL 2+ actor scenes
   // (including AI @advanced director.actors where actors sometimes overlap or face the same side!)
   if (actors.length === 2) {
-    const minSep = isPortrait ? 1.34 : 1.62;
+    const minSep = isPortrait ? 1.56 : 2.12;
     const ax0 = Number.isFinite(actors[0].x) ? Number(actors[0].x) : -minSep * 0.5;
     const ax1 = Number.isFinite(actors[1].x) ? Number(actors[1].x) : minSep * 0.5;
     const leftIdx = ax0 <= ax1 ? 0 : 1;
@@ -3765,18 +3917,18 @@ function inferFromScene(
     actors[leftIdx].z = 0.12;
     actors[rightIdx].z = 0.08;
     // Force crisp 3/4 facing-each-other angles (+rotY = look right toward partner, -rotY = look left toward partner)
-    actors[leftIdx].rotY = isPortrait ? 0.50 : 0.56;
-    actors[rightIdx].rotY = isPortrait ? -0.50 : -0.56;
+    actors[leftIdx].rotY = isPortrait ? 0.52 : 0.56;
+    actors[rightIdx].rotY = isPortrait ? -0.52 : -0.56;
   } else if (actors.length >= 3) {
-    const spread = isPortrait ? 1.04 : 1.38;
+    const spread = isPortrait ? 1.18 : 1.52;
     const order = [0, 1, 2].sort(
       (i, j) => (Number(actors[i].x) || 0) - (Number(actors[j].x) || 0)
     );
     actors[order[0]].x = -spread;
-    actors[order[0]].z = 0.16;
+    actors[order[0]].z = 0.18;
     actors[order[0]].rotY = isPortrait ? 0.54 : 0.58;
     actors[order[1]].x = 0;
-    actors[order[1]].z = -0.38;
+    actors[order[1]].z = -0.46;
     actors[order[1]].rotY =
       resolvedSpeakingIdx === order[0]
         ? -0.22
@@ -3784,21 +3936,27 @@ function inferFromScene(
           ? 0.22
           : 0;
     actors[order[2]].x = spread;
-    actors[order[2]].z = 0.16;
+    actors[order[2]].z = 0.18;
     actors[order[2]].rotY = isPortrait ? -0.54 : -0.58;
   }
 
-  // 5. Camera framing (prefer wide/full/medium so the background diorama is always clearly visible!)
+  // 5. Camera framing — ALWAYS prefer wide for multi-actor short-story scenes so nobody clips or overlaps!
   const rawCam = String(director?.camera || scene.camera || "auto").toLowerCase();
   let cameraShot: BlockyCameraShot = actors.length > 1 ? "wide" : sceneIndex % 2 === 0 ? "wide" : "full";
-  if (rawCam === "closeup" || rawCam === "crash") {
-    cameraShot = actors.length > 1 ? "full" : rawCam === "crash" ? "crash" : "closeup";
+  if (actors.length > 1) {
+    // Keep multi-character frames cleanly wide/full so all actors + background read without cropping
+    if (rawCam === "shake") cameraShot = "shake";
+    else if (rawCam === "pan_left" || rawCam === "pan-left") cameraShot = "pan_left";
+    else if (rawCam === "pan_right" || rawCam === "pan-right") cameraShot = "pan_right";
+    else cameraShot = "wide";
+  } else if (rawCam === "closeup" || rawCam === "crash") {
+    cameraShot = rawCam === "crash" ? "crash" : "closeup";
   } else if (rawCam === "extreme") {
-    cameraShot = actors.length > 1 ? "medium" : "extreme";
+    cameraShot = "extreme";
   } else if (rawCam === "wide" || rawCam === "pull") cameraShot = "wide";
   else if (rawCam === "full") cameraShot = "full";
   else if (rawCam === "medium") cameraShot = "medium";
-  else if (rawCam === "over_shoulder") cameraShot = actors.length > 1 ? "wide" : "over_shoulder";
+  else if (rawCam === "over_shoulder") cameraShot = "over_shoulder";
   else if (rawCam === "low_angle" || rawCam === "tilt-up") cameraShot = "low_angle";
   else if (rawCam === "shake") cameraShot = "shake";
   else if (rawCam === "orbit") cameraShot = "orbit";
@@ -3994,14 +4152,14 @@ export function renderBlocky3dFrame(
     const ax = a.x ?? 0;
     const az = a.z ?? 0;
     const sc = a.scale ?? 1;
-    const halfBodyW = 0.62 * sc;
+    const halfBodyW = 0.70 * sc;
     minActorX = Math.min(minActorX, ax - halfBodyW);
     maxActorX = Math.max(maxActorX, ax + halfBodyW);
     avgActorZ += az;
   });
   const hasActors = actors.length > 0 && Number.isFinite(minActorX);
   const actorMidX = hasActors ? (minActorX + maxActorX) * 0.5 : spec.cameraFocusX;
-  const actorSpanHalf = hasActors ? (maxActorX - minActorX) * 0.5 : 0.66;
+  const actorSpanHalf = hasActors ? (maxActorX - minActorX) * 0.5 : 0.72;
   const actorMidZ = hasActors ? avgActorZ / actors.length : spec.cameraFocusZ;
 
   const fx = actors.length > 1 ? actorMidX : spec.cameraFocusX;
@@ -4026,8 +4184,8 @@ export function renderBlocky3dFrame(
     cam.position.set(heroX + 0.2, 1.48, heroZ + ((isPortrait ? 4.9 : 4.2) - snapEase * 1.25));
     _v2.set(heroX, 1.22, heroZ);
   } else if (shot === "wide") {
-    cam.position.set(fx + (-0.65 + ease * 1.3), 1.92, fz + (isPortrait ? 6.2 : 5.6));
-    _v2.set(fx, 0.86, fz - 0.35);
+    cam.position.set(fx + (-0.55 + ease * 1.1), 1.98, fz + (isPortrait ? 6.6 : 5.9));
+    _v2.set(fx, 0.88, fz - 0.35);
   } else if (shot === "low_angle") {
     cam.position.set(fx + (0.6 - ease * 0.35), 0.72, fz + (isPortrait ? 4.8 : 4.2));
     _v2.set(fx, 1.16, fz);
@@ -4042,10 +4200,10 @@ export function renderBlocky3dFrame(
   } else if (shot === "shake") {
     const sx = Math.sin(globalTime * 42) * 0.08;
     const sy = Math.cos(globalTime * 36) * 0.07;
-    cam.position.set(fx + 0.18 + sx, 1.64 + sy, fz + (isPortrait ? 5.0 : 4.3));
+    cam.position.set(fx + 0.18 + sx, 1.64 + sy, fz + (isPortrait ? 5.4 : 4.7));
     _v2.set(fx + sx * 0.5, 0.92 + sy * 0.5, fz);
   } else if (shot === "full") {
-    cam.position.set(fx + (-0.35 + ease * 0.45), 1.72, fz + (isPortrait ? 5.5 : 4.9));
+    cam.position.set(fx + (-0.35 + ease * 0.45), 1.76, fz + (isPortrait ? 5.8 : 5.1));
     _v2.set(fx, 0.88, fz);
   } else if (shot === "extreme") {
     const heroX = actors[0]?.x ?? 0;
@@ -4059,11 +4217,11 @@ export function renderBlocky3dFrame(
     cam.position.set(fx - 0.16, 1.74, fz + (isPortrait ? 4.6 : 4.1) + ease * 1.15);
     _v2.set(fx, 0.90, fz);
   } else if (shot === "pan_left") {
-    cam.position.set(fx + (0.85 - ease * 1.7), 1.68, fz + (isPortrait ? 5.3 : 4.7));
-    _v2.set(fx + (0.18 - ease * 0.36), 0.92, fz);
+    cam.position.set(fx + (0.75 - ease * 1.5), 1.72, fz + (isPortrait ? 5.7 : 5.0));
+    _v2.set(fx + (0.14 - ease * 0.28), 0.92, fz);
   } else if (shot === "pan_right") {
-    cam.position.set(fx + (-0.85 + ease * 1.7), 1.68, fz + (isPortrait ? 5.3 : 4.7));
-    _v2.set(fx + (-0.18 + ease * 0.36), 0.92, fz);
+    cam.position.set(fx + (-0.75 + ease * 1.5), 1.72, fz + (isPortrait ? 5.7 : 5.0));
+    _v2.set(fx + (-0.14 + ease * 0.28), 0.92, fz);
   } else {
     // medium-wide sitcom framing (shows background clearly + faces in upper safe zone above subtitles)
     const pan = (sceneIndex % 2 === 0 ? 1 : -1) * (ease - 0.5) * 0.45;
@@ -4073,7 +4231,7 @@ export function renderBlocky3dFrame(
 
   // Safe-fit auto-pullback: guarantee ALL characters stay comfortably inside frame with visible background margins
   const hwFactor = Math.tan(THREE.MathUtils.degToRad(fov * 0.5)) * aspect;
-  const padMult = actors.length >= 3 ? 1.16 : actors.length === 2 ? 1.24 : 1.48;
+  const padMult = actors.length >= 3 ? 1.24 : actors.length === 2 ? 1.32 : 1.50;
   const minFitDist = (actorSpanHalf * padMult) / Math.max(0.18, hwFactor);
   const dx = cam.position.x - _v2.x;
   const dz = cam.position.z - _v2.z;

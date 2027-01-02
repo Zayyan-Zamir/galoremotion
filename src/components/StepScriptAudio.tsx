@@ -44,8 +44,8 @@ import {
   decodeMediaBlobToAudioBuffer,
   encodeCloneReferenceWavDataUrl,
   estimateIndonesianSpeechWeight,
-  findSilenceCutSec,
   sliceAudioBufferToWavDataUrl,
+  splitAudioBufferBySceneWeights,
 } from "../engine/audioEngine";
 import { CHARACTER_POSES } from "../engine/characterRenderer";
 import { ILLUSTRATION_2D_OPTIONS, inferIllustration2d } from "../engine/illustration2d";
@@ -512,8 +512,10 @@ ${humanized}
 
   const addBlankScene = () => {
     if (project.scenes.length >= MAX_SCENES) return;
-    const moods: SceneMood[] = ["paper", "dusk", "night"];
-    const cameras: CameraMotion[] = ["push", "pan-right", "pull", "tilt-up", "orbit", "pan-left"];
+    const prevMood = project.scenes[project.scenes.length - 1]?.sceneMood;
+    const consistentMood: SceneMood =
+      prevMood === "paper" || prevMood === "dusk" || prevMood === "night" ? prevMood : "paper";
+    const cameras: CameraMotion[] = ["pull", "pan-right", "pan-left", "push", "orbit", "tilt-up"];
     const newScene: SceneItem = {
       id: `sc-${Date.now()}`,
       headline: "Poin Tambahan",
@@ -522,7 +524,7 @@ ${humanized}
       motionPreset: project.scenes.length % 2 === 1 ? "quote_callout" : "kinetic_type",
       camera: cameras[project.scenes.length % cameras.length],
       illustration2d: "auto",
-      sceneMood: moods[project.scenes.length % moods.length],
+      sceneMood: consistentMood,
       statValue: "",
       statLabel: "",
       bullets: [],
@@ -545,8 +547,10 @@ ${humanized}
       return;
     }
 
-    const moods: SceneMood[] = ["paper", "dusk", "night"];
-    const cameras: CameraMotion[] = ["push", "pan-right", "pull", "tilt-up", "crash", "pan-left", "orbit", "tilt-down"];
+    const prevMood = project.scenes[project.scenes.length - 1]?.sceneMood;
+    const consistentMood: SceneMood =
+      prevMood === "paper" || prevMood === "dusk" || prevMood === "night" ? prevMood : "paper";
+    const cameras: CameraMotion[] = ["pull", "pan-right", "pan-left", "push", "orbit", "tilt-up", "tilt-down"];
     const startIdx = project.scenes.length;
     const added: SceneItem[] = lines.slice(0, remaining).map((line, idx) => {
       const words = line.replace(/[.,!?;:"'()]+/g, " ").trim().split(/\s+/).filter(Boolean);
@@ -559,7 +563,7 @@ ${humanized}
         motionPreset: idx % 3 === 1 ? "quote_callout" : "kinetic_type",
         camera: cameras[(startIdx + idx) % cameras.length],
         illustration2d: "auto",
-        sceneMood: moods[(startIdx + idx) % moods.length],
+        sceneMood: consistentMood,
         statValue: "",
         statLabel: "",
         bullets: [],
@@ -1263,21 +1267,11 @@ ${humanized}
         const totalSecAudio = Math.max(1, audioBuffer.duration);
 
         const weights = chunk.map((sc) => estimateIndonesianSpeechWeight(sc.narasi || sc.headline || ""));
-        const totalWeight = weights.reduce((a, b) => a + b, 0);
-
-        let cursor = 0;
+        const ranges = splitAudioBufferBySceneWeights(audioBuffer, weights);
         const slicedMap = new Map<string, { dataUrl: string; durationSec: number; wordTimings: SceneItem["wordTimings"] }>();
 
         for (let i = 0; i < chunk.length; i++) {
-          const share = (weights[i] / totalWeight) * totalSecAudio;
-          const start = cursor;
-          const rawEnd = cursor + share;
-          const end =
-            i === chunk.length - 1
-              ? totalSecAudio
-              : findSilenceCutSec(audioBuffer, rawEnd, start + 0.8, totalSecAudio - 0.6);
-          cursor = end;
-
+          const { start, end } = ranges[i];
           const { dataUrl } = await sliceAudioBufferToWavDataUrl(audioBuffer, start, end);
           const aligned = await analyzeAudioAndComputeWordTimings({
             ...chunk[i],
@@ -1357,22 +1351,13 @@ ${humanized}
       return;
     }
 
-    // Split proportionally across all scenes based on Indonesian syllable + pause weight, snapped to real silence valleys
+    // Split accurately across all scenes using global DP over real silence valleys & active speech bounds
     const weights = project.scenes.map((sc) => estimateIndonesianSpeechWeight(sc.narasi || sc.headline || ""));
-    const totalWeight = weights.reduce((a, b) => a + b, 0);
+    const ranges = splitAudioBufferBySceneWeights(buffer, weights);
 
-    let cursor = 0;
     const updatedScenes: SceneItem[] = [];
     for (let i = 0; i < project.scenes.length; i++) {
-      const share = (weights[i] / totalWeight) * totalAudioSec;
-      const start = cursor;
-      const rawEnd = cursor + share;
-      const end =
-        i === project.scenes.length - 1
-          ? totalAudioSec
-          : findSilenceCutSec(buffer, rawEnd, start + 0.8, totalAudioSec - 0.6);
-      cursor = end;
-
+      const { start, end } = ranges[i];
       const { dataUrl } = await sliceAudioBufferToWavDataUrl(buffer, start, end);
       const aligned = await analyzeAudioAndComputeWordTimings({
         ...project.scenes[i],
