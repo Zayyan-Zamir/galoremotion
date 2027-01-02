@@ -2000,7 +2000,7 @@ function buildPropMesh(eng: EngineSingleton, prop: BlockyPropId): THREE.Group | 
 
 function buildBlockyBicycle(
   eng: EngineSingleton,
-  opts: { frameColor?: string; isRusty?: boolean; isFlat?: boolean; wheelSpin?: number } = {}
+  opts: { frameColor?: string; isRusty?: boolean; isFlat?: boolean; wheelSpin?: number; hideKickstand?: boolean; rattleAmt?: number } = {}
 ): THREE.Group {
   const bike = new THREE.Group();
   const isRusty = Boolean(opts.isRusty);
@@ -2126,8 +2126,14 @@ function buildBlockyBicycle(
   padR.position.set(0.15, -0.16, 0);
   crank.add(pArmL, pArmR, padL, padR);
 
-  // Kickstand resting down flush on the alley floor
-  addTube([0.05, 0.36, -0.24], [0.24, 0.02, -0.28], 0.016, barMat);
+  // Kickstand resting down flush on the alley floor (tucked away when actively riding!)
+  if (!opts.hideKickstand) {
+    addTube([0.05, 0.36, -0.24], [0.24, 0.02, -0.28], 0.016, barMat);
+  }
+
+  if (opts.rattleAmt) {
+    frameBody.rotation.z = opts.rattleAmt;
+  }
 
   frameBody.add(gripL, gripR, bell, headlamp, saddle, rack, chainGuard, crank);
   bike.add(frameBody);
@@ -2152,7 +2158,7 @@ function buildBlockyBicycle(
 
 function buildBlockyMotorbike(
   eng: EngineSingleton,
-  opts: { bodyColor?: string; isOjol?: boolean; isFlat?: boolean; wheelSpin?: number } = {}
+  opts: { bodyColor?: string; isOjol?: boolean; isFlat?: boolean; wheelSpin?: number; hideKickstand?: boolean } = {}
 ): THREE.Group {
   const moto = new THREE.Group();
   const isOjol = Boolean(opts.isOjol);
@@ -2258,18 +2264,20 @@ function buildBlockyMotorbike(
   const stemR = stemL.clone();
   stemR.position.x = 0.28;
 
-  // Exhaust muffler + kickstand
+  // Exhaust muffler + kickstand (tucked away when actively riding!)
   const exhaust = new THREE.Mesh(getCylinderGeometry(eng, 0.065, 0.055, 0.62, 10), metalMat);
   exhaust.rotation.x = Math.PI / 2 + 0.12;
   exhaust.position.set(0.3, 0.34, -0.46);
-  const stand = new THREE.Mesh(getCylinderGeometry(eng, 0.018, 0.018, 0.42, 6), metalMat);
-  stand.position.set(-0.22, 0.21, -0.05);
-  stand.rotation.z = -0.35;
-
   chassis.add(
     deck, frontFairing, fender, rearBody, seat, headlamp, tailLamp,
-    plateRear, barCover, handle, mirrorL, mirrorR, stemL, stemR, exhaust, stand
+    plateRear, barCover, handle, mirrorL, mirrorR, stemL, stemR, exhaust
   );
+  if (!opts.hideKickstand) {
+    const stand = new THREE.Mesh(getCylinderGeometry(eng, 0.018, 0.018, 0.42, 6), metalMat);
+    stand.position.set(-0.22, 0.21, -0.05);
+    stand.rotation.z = -0.35;
+    chassis.add(stand);
+  }
 
   // Optional Ojol green courier top box!
   if (isOjol) {
@@ -2972,7 +2980,10 @@ function buildBlockyActor(
   const rightArm = makeArm(armX, 1, true);
   torso.add(leftArm.pivot, rightArm.pivot);
 
-  const propId = (actor.prop as BlockyPropId) || "none";
+  const propId: BlockyPropId =
+    actor.action === "naik_sepeda" || actor.action === "naik_motor"
+      ? "none"
+      : ((actor.prop as BlockyPropId) || "none");
   const propMesh = buildPropMesh(eng, propId);
   if (propMesh) {
     rightArm.mount.add(propMesh);
@@ -3079,14 +3090,27 @@ function poseBlockyActor(
     rig.leftLegPivot.rotation.x = -0.55 - climb * 0.45;
     rig.rightLegPivot.rotation.x = -0.55 + climb * 0.45;
   } else if (action === "naik_sepeda") {
+    // Seated flush ON the vintage ontel saddle, hands gripping wide handlebars, legs pumping pedals!
     const pedal = Math.sin(phase * 8.5);
-    rig.hips.position.y = 0.32;
-    rig.torso.rotation.x = 0.28;
-    rig.headPivot.rotation.x = -0.22;
-    rig.leftArmPivot.rotation.set(-1.18, 0, 0.18);
-    rig.rightArmPivot.rotation.set(-1.18, 0, -0.18);
-    rig.leftLegPivot.rotation.x = -1.05 + pedal * 0.46;
-    rig.rightLegPivot.rotation.x = -1.05 - pedal * 0.46;
+    const bounce = Math.abs(Math.sin(phase * 8.5)) * 0.018;
+    rig.hips.position.y = 0.96 + bounce;
+    rig.torso.rotation.x = 0.32;
+    rig.torso.rotation.z = Math.sin(phase * 8.5) * 0.03;
+    rig.headPivot.rotation.x = -0.24;
+    rig.leftArmPivot.rotation.set(-0.95 + pedal * 0.04, 0, 0.16);
+    rig.rightArmPivot.rotation.set(-0.95 - pedal * 0.04, 0, -0.16);
+    rig.leftLegPivot.rotation.set(-0.46 + pedal * 0.34, 0, -0.10);
+    rig.rightLegPivot.rotation.set(-0.46 - pedal * 0.34, 0, 0.10);
+  } else if (action === "naik_motor") {
+    // Seated comfortably ON the matic scooter seat, hands gripping handlebars, feet resting on footboard
+    const idleVib = Math.sin(phase * 18) * 0.008;
+    rig.hips.position.y = 0.94 + idleVib;
+    rig.torso.rotation.x = 0.22;
+    rig.headPivot.rotation.x = -0.16;
+    rig.leftArmPivot.rotation.set(-1.06, 0, 0.14);
+    rig.rightArmPivot.rotation.set(-1.06, 0, -0.14);
+    rig.leftLegPivot.rotation.set(-0.58, 0, -0.14);
+    rig.rightLegPivot.rotation.set(-0.58, 0, 0.14);
   } else if (action === "kaget" || action === "syok" || action === "shocked" || action === "startle" || action === "panik") {
     const burst = Math.exp(-Math.max(0, t - 0.12) * 2.2);
     const jump = Math.abs(Math.sin(phase * 5.2)) * 0.22;
@@ -5221,6 +5245,39 @@ function inferFromScene(
     heroAction = rawPosePreset === "berdiri" ? "idle" : rawPosePreset;
   }
 
+  // Story-level theme detection upfront so riding scenes mount actor cleanly onto bicycle/motorbike!
+  const fullStoryText = (
+    allScenes && allScenes.length > 0
+      ? allScenes.map(getSceneText).join(" ")
+      : text
+  ).toLowerCase();
+  const isBikeStory =
+    /\b(sepeda ontel|ontel|gowes|digowes|menggowes|rantai|bel sepeda|naik sepeda|menaiki sepeda|sepeda tua|sepeda)\b/.test(
+      fullStoryText
+    ) && !/\bsepeda motor\b/.test(fullStoryText);
+  const isMotorStory =
+    /\b(sepeda motor|naik motor|motor matic|motornya|driver ojol|ojol|gojek|grab|beat|vario|nmax|scoopy|bonceng|helm|knalpot)\b/.test(
+      fullStoryText
+    );
+  const isStoppedBesideVehicle =
+    /\b(berhenti|turun dari|nuntun|menuntun|ban kempes|ban bocor|tambal|parkir|berdiri di samping|jalan kaki|kempis)\b/.test(
+      text
+    );
+  const wantsRideBike =
+    !isStoppedBesideVehicle &&
+    (/\b(naik sepeda|naik ontel|menaiki sepeda|mengayuh|menggowes|kayuh|gowes|digowes|kretek|muter.*sepeda|berangkat.*sepeda|pulang.*sepeda|melaju.*sepeda)\b/.test(
+      poseHint
+    ) ||
+      (isBikeStory &&
+        /\b(berangkat|melaju|muter|jalan|bel sepeda|kring|menyusul|dari belakang|ke sekolah|pulang)\b/.test(text)));
+  const wantsRideMotor =
+    !isStoppedBesideVehicle &&
+    (/\b(naik motor|mengendarai motor|bawa motor|gas motor|ngebut|bonceng|melaju.*motor|berangkat.*motor|pulang.*motor)\b/.test(
+      poseHint
+    ) ||
+      (isMotorStory &&
+        /\b(berangkat|melaju|muter|jalan|klakson|ke sekolah|ke kantor|pulang)\b/.test(text)));
+
   if (/\b(tutup muka|menutup muka|facepalm|menepuk dahi|tepok jidat|malu banget)\b/.test(poseHint)) {
     if (!hasExplicitPreset) heroAction = "tutup_muka";
     heroExpr = "malu";
@@ -5332,12 +5389,7 @@ function inferFromScene(
     if (heroProp === "buku" || heroProp === "hp") heroProp = "none";
   }
 
-  // Story-level theme detection: School Uniform + Backpack + Vintage Bicycle / Motorbike / Car / Street-food Cart
-  const fullStoryText = (
-    allScenes && allScenes.length > 0
-      ? allScenes.map(getSceneText).join(" ")
-      : text
-  ).toLowerCase();
+  // Story-level uniform/car/cart detection (isBikeStory & isMotorStory already resolved above)
   const isSchoolStory =
     /\b(sekolah|berangkat sekolah|ke sekolah|pulang sekolah|ketua kelas|teman sekelas|anak kelas|gerbang|seragam|ujian|guru|murid|siswa|smp|sma|sd)\b/.test(
       fullStoryText
@@ -5348,14 +5400,6 @@ function inferFromScene(
       : /\b(sma|smk|putih abu)\b/.test(fullStoryText)
         ? "sma"
         : "smp";
-  const isBikeStory =
-    /\b(sepeda ontel|ontel|gowes|digowes|rantai|bel sepeda|naik sepeda|sepeda tua|sepeda)\b/.test(
-      fullStoryText
-    ) && !/\bsepeda motor\b/.test(fullStoryText);
-  const isMotorStory =
-    /\b(sepeda motor|naik motor|motor matic|motornya|driver ojol|ojol|gojek|grab|beat|vario|nmax|scoopy|bonceng|helm|knalpot)\b/.test(
-      fullStoryText
-    );
   const isOjolStory = /\b(ojol|gojek|grab|ojek online|driver)\b/.test(fullStoryText);
   const isCarStory = /\b(mobil|nyetir|setir|sedan|angkot|taksi|suv|parkir mobil)\b/.test(fullStoryText);
   const isCartStory = /\b(gerobak|tukang bakso|mie ayam|gorengan|ketoprak|siomay|nasi goreng gerobak)\b/.test(fullStoryText);
@@ -5370,6 +5414,16 @@ function inferFromScene(
     }
     return false;
   })();
+
+  if (!hasExplicitPreset) {
+    if (wantsRideBike && !flatAlreadyOccurred) {
+      heroAction = "naik_sepeda";
+      if (heroExpr === "normal") heroExpr = "senang";
+    } else if (wantsRideMotor && !flatAlreadyOccurred) {
+      heroAction = "naik_motor";
+      if (heroExpr === "normal") heroExpr = "senang";
+    }
+  }
 
   // 4. Story-level Cast Registry & Guaranteed Speaker-to-Character Matching
   const speakerRaw = String(scene.speakerName || "").trim();
@@ -5675,7 +5729,13 @@ function inferFromScene(
     }
 
     if (speakerRaw && resolvedSpeakingIdx > 0) {
-      heroActor.action = heroAction === "kaget" || heroAction === "sedih" ? heroAction : "idle";
+      heroActor.action =
+        heroAction === "kaget" ||
+        heroAction === "sedih" ||
+        heroAction === "naik_sepeda" ||
+        heroAction === "naik_motor"
+          ? heroAction
+          : "idle";
       heroActor.expression = heroExpr === "kaget" || heroExpr === "sedih" || heroExpr === "marah" ? heroExpr : "curiga";
     } else if (speakerRaw && resolvedSpeakingIdx === 0 && heroActor.action === "idle") {
       heroActor.action = "bicara";
@@ -5719,8 +5779,17 @@ function inferFromScene(
 
   // Enforce clean non-overlapping separation AND conversational facing-each-other rotY for ALL 2+ actor scenes
   // (including AI @advanced director.actors where actors sometimes overlap or face the same side!)
-  if (actors.length === 2) {
-    const minSep = isPortrait ? 1.56 : 2.12;
+  const anyActorHasVehicle = isBikeStory || isMotorStory || isCarStory || isCartStory || actors.some((a) => Boolean(a.bike || (a.vehicle && a.vehicle !== "none")));
+  if (actors.length === 1) {
+    if (
+      (actors[0].action === "naik_sepeda" || actors[0].action === "naik_motor" || wantsRideBike || wantsRideMotor) &&
+      Math.abs(actors[0].rotY ?? 0) < 0.35
+    ) {
+      // Crisp 3/4 side-front angle when riding solo so BOTH full bike profile & character face read clearly!
+      actors[0].rotY = sceneIndex % 2 === 0 ? 0.62 : -0.62;
+    }
+  } else if (actors.length === 2) {
+    const minSep = anyActorHasVehicle ? (isPortrait ? 1.85 : 2.38) : isPortrait ? 1.56 : 2.12;
     const ax0 = Number.isFinite(actors[0].x) ? Number(actors[0].x) : -minSep * 0.5;
     const ax1 = Number.isFinite(actors[1].x) ? Number(actors[1].x) : minSep * 0.5;
     const leftIdx = ax0 <= ax1 ? 0 : 1;
@@ -5793,6 +5862,15 @@ function inferFromScene(
           a.vehicle = "mobil";
         } else if (isCartStory && (!a.vehicle || a.vehicle === "none") && idx === 0) {
           a.vehicle = "gerobak";
+        }
+        // Always mount hero ON the bicycle / motorbike whenever the script describes actively riding (even if bike was preset)
+        if (idx === 0 && !flatAlreadyOccurred) {
+          const canOverride = !a.action || a.action === "idle" || a.action === "bicara" || a.action === "berjalan" || a.action === "berlari";
+          if (wantsRideBike && (a.bike || a.vehicle === "sepeda") && canOverride) {
+            a.action = "naik_sepeda";
+          } else if (wantsRideMotor && (a.vehicle === "motor" || a.vehicle === "ojol") && canOverride) {
+            a.action = "naik_motor";
+          }
         }
       }
       // Keep hand clear when actively riding/driving/pushing vehicles
@@ -6013,78 +6091,156 @@ export function renderBlocky3dFrame(
     const finalZ = actorSpec.z ?? 0;
 
     const rig = buildBlockyActor(eng, actorSpec, idx, mouthOpen, blinkAmt, gazeX);
-    rig.root.position.set(finalX, 0, finalZ);
-    rig.root.rotation.y = actorSpec.rotY ?? 0;
     const sc = actorSpec.scale ?? 1;
+    const rideRotY = actorSpec.rotY ?? 0.62;
     rig.root.scale.set(sc, sc, sc);
+
+    const vehicleType = actorSpec.vehicle && actorSpec.vehicle !== "none" ? actorSpec.vehicle : null;
+    const hasBike = Boolean(actorSpec.bike || vehicleType === "sepeda");
+    const hasMotor = vehicleType === "motor" || vehicleType === "ojol";
 
     const activeAction =
       isFriendArriving && idx > 0 && enterEase < 0.92
-        ? "berjalan"
+        ? hasBike
+          ? "naik_sepeda"
+          : hasMotor
+            ? "naik_motor"
+            : "berjalan"
         : String(actorSpec.action || "idle");
-    poseBlockyActor(rig, activeAction, t, dur, sceneIndex * 3 + idx);
-    actorsGroup.add(rig.root);
+    const activeActionLower = activeAction.toLowerCase().trim();
+    const isRidingThisBike = activeActionLower === "naik_sepeda" && hasBike;
+    const isRidingThisMotor = activeActionLower === "naik_motor" && hasMotor;
 
-    // Mount composite 3D vehicle (bicycle, motorbike/ojol, car, or street-food cart) neatly beside character!
-    const vehicleType = actorSpec.vehicle && actorSpec.vehicle !== "none" ? actorSpec.vehicle : null;
-    if (vehicleType === "motor" || vehicleType === "ojol") {
-      const wheelSpin =
-        !actorSpec.vehicleFlat && (isMovingScene || (isFriendArriving && idx > 0 && enterEase < 0.95))
-          ? globalTime * 8.5 + idx
-          : 0;
-      const motoMesh = buildBlockyMotorbike(eng, {
-        bodyColor: actorSpec.vehicleColor || (vehicleType === "ojol" ? "#16A34A" : idx === 0 ? "#DC2626" : "#2563EB"),
-        isOjol: vehicleType === "ojol",
-        isFlat: Boolean(actorSpec.vehicleFlat),
-        wheelSpin,
-      });
-      const sideSign = actors.length > 1 ? (ax < avgGroupX ? -1 : 1) : 1;
-      motoMesh.position.set(finalX + sideSign * 1.12, 0, finalZ - 0.62);
-      motoMesh.rotation.y = sideSign > 0 ? Math.PI * 0.44 : -Math.PI * 0.44;
-      const mScale = actors.length > 1 ? 0.94 : 1.05;
-      motoMesh.scale.set(mScale, mScale, mScale);
-      actorsGroup.add(motoMesh);
-    } else if (vehicleType === "mobil") {
-      const wheelSpin = isMovingScene ? globalTime * 6.5 : 0;
-      const carMesh = buildBlockyCar(eng, {
-        bodyColor: actorSpec.vehicleColor || "#38BDF8",
-        wheelSpin,
-      });
-      const sideSign = actors.length > 1 ? (ax < avgGroupX ? -1 : 1) : 1;
-      carMesh.position.set(finalX + sideSign * 1.75, 0, finalZ - 1.55);
-      carMesh.rotation.y = sideSign > 0 ? Math.PI * 0.42 : -Math.PI * 0.42;
-      carMesh.scale.set(0.84, 0.84, 0.84);
-      actorsGroup.add(carMesh);
-    } else if (vehicleType === "gerobak") {
-      const cartMesh = buildBlockyCart(eng, {
-        awningColor: actorSpec.vehicleColor || "#DC2626",
-      });
-      const sideSign = actors.length > 1 ? (ax < avgGroupX ? -1 : 1) : 1;
-      cartMesh.position.set(finalX + sideSign * 1.48, 0, finalZ - 0.95);
-      cartMesh.rotation.y = sideSign > 0 ? -0.26 : 0.26;
-      cartMesh.scale.set(0.86, 0.86, 0.86);
-      actorsGroup.add(cartMesh);
-    } else if (actorSpec.bike || vehicleType === "sepeda") {
+    // Gentle forward cruise drift when solo rider is actively pedaling / cruising
+    const cruiseDrift =
+      actors.length === 1 && (isRidingThisBike || isRidingThisMotor)
+        ? (Math.min(1, Math.max(0, progress)) - 0.5) * 0.42
+        : 0;
+    const baseRideX = finalX + Math.sin(rideRotY) * cruiseDrift;
+    const baseRideZ = finalZ + Math.cos(rideRotY) * cruiseDrift;
+
+    if (isRidingThisBike) {
+      const bScale = (actors.length > 1 ? 1.02 : 1.08) * sc;
       const bikeMode = typeof actorSpec.bike === "string" ? actorSpec.bike : actorSpec.vehicleFlat ? "flat" : "normal";
       const isFlat = bikeMode === "flat" || bikeMode === "rusty_flat";
       const isRusty = bikeMode === "rusty" || bikeMode === "rusty_flat";
-      const wheelSpin =
-        !isFlat && (isMovingScene || (isFriendArriving && idx > 0 && enterEase < 0.95))
-          ? globalTime * 6.5 + idx
-          : 0;
+      const phase = t + (sceneIndex * 3 + idx) * 1.7;
+      const wheelSpin = !isFlat ? phase * 8.5 : 0;
+      const rattleAmt = isRusty && !isFlat ? Math.sin(phase * 26) * 0.032 : 0;
+
       const bikeMesh = buildBlockyBicycle(eng, {
         frameColor: actorSpec.vehicleColor || (idx === 0 ? "#0F766E" : "#7C2D12"),
         isRusty,
         isFlat,
         wheelSpin,
+        hideKickstand: true,
+        rattleAmt,
       });
-      // Place bike cleanly beside/slightly behind actor in readable 3/4 side silhouette so it NEVER obscures their face!
-      const sideSign = actors.length > 1 ? (ax < avgGroupX ? -1 : 1) : 1;
-      bikeMesh.position.set(finalX + sideSign * 0.98, 0, finalZ - 0.56);
-      bikeMesh.rotation.y = sideSign > 0 ? Math.PI * 0.44 : -Math.PI * 0.44;
-      const bScale = actors.length > 1 ? 0.96 : 1.06;
+      bikeMesh.position.set(baseRideX, 0, baseRideZ);
+      bikeMesh.rotation.y = rideRotY;
       bikeMesh.scale.set(bScale, bScale, bScale);
       actorsGroup.add(bikeMesh);
+
+      // Mount actor cleanly ON the leather saddle so hands grip handlebars & feet pump pedals!
+      const saddleLocalZ = -0.22 * bScale;
+      rig.root.position.set(
+        baseRideX + Math.sin(rideRotY) * saddleLocalZ,
+        isFlat ? -0.09 * sc : 0,
+        baseRideZ + Math.cos(rideRotY) * saddleLocalZ
+      );
+      rig.root.rotation.y = rideRotY;
+      poseBlockyActor(rig, "naik_sepeda", t, dur, sceneIndex * 3 + idx);
+      actorsGroup.add(rig.root);
+    } else if (isRidingThisMotor) {
+      const mScale = (actors.length > 1 ? 1.02 : 1.08) * sc;
+      const wheelSpin = !actorSpec.vehicleFlat ? (t + (sceneIndex * 3 + idx) * 1.7) * 9.5 : 0;
+      const motoMesh = buildBlockyMotorbike(eng, {
+        bodyColor: actorSpec.vehicleColor || (vehicleType === "ojol" ? "#16A34A" : idx === 0 ? "#DC2626" : "#2563EB"),
+        isOjol: vehicleType === "ojol",
+        isFlat: Boolean(actorSpec.vehicleFlat),
+        wheelSpin,
+        hideKickstand: true,
+      });
+      motoMesh.position.set(baseRideX, 0, baseRideZ);
+      motoMesh.rotation.y = rideRotY;
+      motoMesh.scale.set(mScale, mScale, mScale);
+      actorsGroup.add(motoMesh);
+
+      // Mount actor cleanly ON the rider part of the scooter seat so hands grip handlebars & feet rest on footboard!
+      const seatLocalZ = -0.14 * mScale;
+      rig.root.position.set(
+        baseRideX + Math.sin(rideRotY) * seatLocalZ,
+        actorSpec.vehicleFlat ? -0.06 * sc : 0,
+        baseRideZ + Math.cos(rideRotY) * seatLocalZ
+      );
+      rig.root.rotation.y = rideRotY;
+      poseBlockyActor(rig, "naik_motor", t, dur, sceneIndex * 3 + idx);
+      actorsGroup.add(rig.root);
+    } else {
+      rig.root.position.set(finalX, 0, finalZ);
+      rig.root.rotation.y = actorSpec.rotY ?? 0;
+      poseBlockyActor(rig, activeAction, t, dur, sceneIndex * 3 + idx);
+      actorsGroup.add(rig.root);
+
+      // Parked / stopped / beside-character vehicle mounting (when not actively riding it)
+      if (hasMotor) {
+        const wheelSpin =
+          !actorSpec.vehicleFlat && (isMovingScene || (isFriendArriving && idx > 0 && enterEase < 0.95))
+            ? globalTime * 8.5 + idx
+            : 0;
+        const motoMesh = buildBlockyMotorbike(eng, {
+          bodyColor: actorSpec.vehicleColor || (vehicleType === "ojol" ? "#16A34A" : idx === 0 ? "#DC2626" : "#2563EB"),
+          isOjol: vehicleType === "ojol",
+          isFlat: Boolean(actorSpec.vehicleFlat),
+          wheelSpin,
+        });
+        const sideSign = actors.length > 1 ? (ax < avgGroupX ? -1 : 1) : 1;
+        motoMesh.position.set(finalX + sideSign * 1.12, 0, finalZ - 0.62);
+        motoMesh.rotation.y = sideSign > 0 ? Math.PI * 0.44 : -Math.PI * 0.44;
+        const mScale = actors.length > 1 ? 0.94 : 1.05;
+        motoMesh.scale.set(mScale, mScale, mScale);
+        actorsGroup.add(motoMesh);
+      } else if (vehicleType === "mobil") {
+        const wheelSpin = isMovingScene ? globalTime * 6.5 : 0;
+        const carMesh = buildBlockyCar(eng, {
+          bodyColor: actorSpec.vehicleColor || "#38BDF8",
+          wheelSpin,
+        });
+        const sideSign = actors.length > 1 ? (ax < avgGroupX ? -1 : 1) : 1;
+        carMesh.position.set(finalX + sideSign * 1.75, 0, finalZ - 1.55);
+        carMesh.rotation.y = sideSign > 0 ? Math.PI * 0.42 : -Math.PI * 0.42;
+        carMesh.scale.set(0.84, 0.84, 0.84);
+        actorsGroup.add(carMesh);
+      } else if (vehicleType === "gerobak") {
+        const cartMesh = buildBlockyCart(eng, {
+          awningColor: actorSpec.vehicleColor || "#DC2626",
+        });
+        const sideSign = actors.length > 1 ? (ax < avgGroupX ? -1 : 1) : 1;
+        cartMesh.position.set(finalX + sideSign * 1.48, 0, finalZ - 0.95);
+        cartMesh.rotation.y = sideSign > 0 ? -0.26 : 0.26;
+        cartMesh.scale.set(0.86, 0.86, 0.86);
+        actorsGroup.add(cartMesh);
+      } else if (hasBike) {
+        const bikeMode = typeof actorSpec.bike === "string" ? actorSpec.bike : actorSpec.vehicleFlat ? "flat" : "normal";
+        const isFlat = bikeMode === "flat" || bikeMode === "rusty_flat";
+        const isRusty = bikeMode === "rusty" || bikeMode === "rusty_flat";
+        const wheelSpin =
+          !isFlat && (isMovingScene || (isFriendArriving && idx > 0 && enterEase < 0.95))
+            ? globalTime * 6.5 + idx
+            : 0;
+        const bikeMesh = buildBlockyBicycle(eng, {
+          frameColor: actorSpec.vehicleColor || (idx === 0 ? "#0F766E" : "#7C2D12"),
+          isRusty,
+          isFlat,
+          wheelSpin,
+        });
+        const sideSign = actors.length > 1 ? (ax < avgGroupX ? -1 : 1) : 1;
+        bikeMesh.position.set(finalX + sideSign * 0.98, 0, finalZ - 0.56);
+        bikeMesh.rotation.y = sideSign > 0 ? Math.PI * 0.44 : -Math.PI * 0.44;
+        const bScale = actors.length > 1 ? 0.96 : 1.06;
+        bikeMesh.scale.set(bScale, bScale, bScale);
+        actorsGroup.add(bikeMesh);
+      }
     }
   });
 
@@ -6097,7 +6253,7 @@ export function renderBlocky3dFrame(
     cam.updateProjectionMatrix();
   }
 
-  // Compute exact horizontal bounds across all actors to guarantee nobody ever clips out of frame
+  // Compute exact horizontal bounds across all actors (including vehicles) to guarantee nobody ever clips out of frame
   let minActorX = Infinity;
   let maxActorX = -Infinity;
   let avgActorZ = 0;
@@ -6105,7 +6261,8 @@ export function renderBlocky3dFrame(
     const ax = a.x ?? 0;
     const az = a.z ?? 0;
     const sc = a.scale ?? 1;
-    const halfBodyW = 0.70 * sc;
+    const hasVeh = Boolean(a.bike || (a.vehicle && a.vehicle !== "none"));
+    const halfBodyW = (a.vehicle === "mobil" ? 1.45 : hasVeh ? 0.98 : 0.7) * sc;
     minActorX = Math.min(minActorX, ax - halfBodyW);
     maxActorX = Math.max(maxActorX, ax + halfBodyW);
     avgActorZ += az;
@@ -6350,8 +6507,25 @@ export function renderBlocky3dCharacterThumb(
 
   const actorsGroup = eng.actorsGroup;
   const rig = buildBlockyActor(eng, actorSpec, 0, actionLower === "bicara" || actionLower === "berteriak" ? Math.abs(Math.sin(globalTime * 11)) * 0.7 : 0, 0, 0.12);
-  rig.root.position.set(0, 0, 0);
-  rig.root.rotation.y = actorSpec.rotY ?? 0.22;
+  const thumbRotY = actorSpec.rotY ?? 0.22;
+  if (actionLower === "naik_sepeda") {
+    const bikeMesh = buildBlockyBicycle(eng, {
+      frameColor: "#0F766E",
+      isRusty: false,
+      isFlat: false,
+      wheelSpin: globalTime * 8.5,
+      hideKickstand: true,
+    });
+    bikeMesh.position.set(0, 0, 0);
+    bikeMesh.rotation.y = thumbRotY;
+    bikeMesh.scale.set(1.06, 1.06, 1.06);
+    actorsGroup.add(bikeMesh);
+    const saddleZ = -0.22 * 1.06;
+    rig.root.position.set(Math.sin(thumbRotY) * saddleZ, 0, Math.cos(thumbRotY) * saddleZ);
+  } else {
+    rig.root.position.set(0, 0, 0);
+  }
+  rig.root.rotation.y = thumbRotY;
   poseBlockyActor(rig, action, globalTime, 2.4, 0);
   actorsGroup.add(rig.root);
 
@@ -6360,10 +6534,10 @@ export function renderBlocky3dCharacterThumb(
   cam.fov = 38;
   cam.aspect = aspect;
   cam.updateProjectionMatrix();
-  const wideForPose = /^(merentangkan_tangan|melompat_girang|kaget|bersorak|tidur_kasur|berbaring_melamun|sujud_sholat|ruku_sholat|peregangan|angkat_barbel|menendang_depan)$/.test(actionLower);
-  const camDist = (aspect < 0.9 ? 3.55 : 3.05) + (wideForPose ? 0.5 : 0);
-  cam.position.set(0.24, isSidePose ? 1.12 : 1.24, camDist);
-  cam.lookAt(0, isSidePose ? 0.86 : 0.98, 0);
+  const wideForPose = /^(merentangkan_tangan|melompat_girang|kaget|bersorak|tidur_kasur|berbaring_melamun|sujud_sholat|ruku_sholat|peregangan|angkat_barbel|menendang_depan|naik_sepeda)$/.test(actionLower);
+  const camDist = (aspect < 0.9 ? 3.55 : 3.05) + (wideForPose ? 0.55 : 0);
+  cam.position.set(0.24, actionLower === "naik_sepeda" ? 1.38 : isSidePose ? 1.12 : 1.24, camDist);
+  cam.lookAt(0, actionLower === "naik_sepeda" ? 1.04 : isSidePose ? 0.86 : 0.98, 0);
 
   let ok = false;
   try {
